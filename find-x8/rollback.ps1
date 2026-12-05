@@ -1,19 +1,28 @@
 <#
 .SYNOPSIS
-    Complete rollback script for OPPO Find X8 tuning.
+    Exact, state-aware rollback script for OPPO Find X8 tuning.
 .DESCRIPTION
     Reverts all changes made by tune.ps1:
-    - Verifies installed packages and unfreezes them safely
-    - Resets App Standby Buckets back to automatic
-    - Clears custom Quick-Doze settings back to factory default
-    - Disables AdGuard Private DNS
-    - Re-enables system tracing
+    - Verifies single authorized ADB device before modifying anything
+    - If state-snapshot.json exists, restores the EXACT pre-tuning state:
+      * Re-enables only packages newly disabled by tune.ps1 (preserves apps that were already off)
+      * Restores each app's exact prior Standby Bucket
+      * Clears POST_NOTIFICATIONS flags and re-grants only if originally granted
+      * Restores exact prior Private DNS, Doze, error reporting, and tracing values
+    - If state-snapshot.json is missing, safely falls back to stock defaults
+    - Optional -DryRun to preview rollback actions without changing anything
+.EXAMPLE
+    .\rollback.ps1
+    .\rollback.ps1 -DryRun
 #>
 
 [CmdletBinding()]
-param()
+param(
+    [switch]$DryRun
+)
 
 $ErrorActionPreference = "Continue"
+$SnapshotPath = Join-Path $PSScriptRoot "state-snapshot.json"
 
 function Find-Adb {
     if (Get-Command adb -ErrorAction SilentlyContinue) {
@@ -21,8 +30,12 @@ function Find-Adb {
     }
     $candidates = @(
         "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe",
+        "$env:LOCALAPPDATA\Microsoft\WinGet\Links\adb.exe",
         "$env:ProgramFiles\Android\platform-tools\adb.exe",
-        "$env:SystemDrive\platform-tools\adb.exe"
+        "$env:SystemDrive\platform-tools\adb.exe",
+        "$env:USERPROFILE\platform-tools\adb.exe",
+        "$env:USERPROFILE\Downloads\platform-tools\adb.exe",
+        "$env:USERPROFILE\Desktop\platform-tools\adb.exe"
     )
     foreach ($path in $candidates) {
         if (Test-Path $path) {
@@ -32,89 +45,231 @@ function Find-Adb {
     throw "ADB was not found in PATH or standard directories."
 }
 
-$Adb = Find-Adb
-Write-Host "Using ADB: $Adb" -ForegroundColor Cyan
+function Invoke-Adb {
+    param(
+        [Parameter(Mandatory)][string[]]$Arguments,
+        [switch]$RawOutput
+    )
+    $raw = & $script:Adb @Arguments 2>&1 | ForEach-Object { $_.ToString() }
+    $clean = @($raw | Where-Object {
+        $_ -notmatch "^\* daemon not running" -and
+        $_ -notmatch "^\* daemon started successfully"
+    })
+    if ($RawOutput) {
+        return $clean
+    }
+    return (($clean -join "`n").Trim())
+}
 
-# Fetch currently installed packages to ensure zero-failure execution
-Write-Host "`nScanning installed packages on device..." -ForegroundColor Gray
-$installedRaw = & $Adb shell pm list packages -u 2>$null
-$installedPackages = @($installedRaw | ForEach-Object { ($_ -replace "^package:", "").Trim() })
+function Invoke-AdbShell {
+    param(
+        [Parameter(Mandatory)][string]$Command,
+        [switch]$AsLines
+    )
+    $res = Invoke-Adb -Arguments @("shell", $Command) -RawOutput
+    if ($AsLines) {
+        return @($res | Where-Object { $_ -ne "" })
+    }
+    return (($res -join "`n").Trim())
+}
 
-# 1. Unfreeze all packages
-Write-Host "`n[1/4] Re-enabling frozen packages..." -ForegroundColor Yellow
-$packagesToEnable = @(
-    "com.oplus.logkit",
-    "com.debug.loggerui",
-    "com.oplus.statistics.rom",
-    "com.oplus.postmanservice",
-    "com.oplus.trafficmonitor",
-    "com.oplus.member",
-    "com.oplus.tips",
-    "com.oplus.contentportal",
-    "com.oplus.upgradeguide",
-    "com.heytap.colorfulengine",
-    "com.google.android.feedback",
-    "com.google.android.printservice.recommendation"
-)
+# =====================================================================
+# PREFLIGHT CHECK
+# =====================================================================
+$script:Adb = Find-Adb
+Write-Host "Using ADB: $script:Adb" -ForegroundColor Cyan
+if ($DryRun) {
+    Write-Host "[DRY RUN] No changes will be written to your phone." -ForegroundColor Magenta
+}
+
+$deviceLines = @(Invoke-Adb -Arguments @("devices", "-l") -RawOutput | Where-Object {
+    $_ -and $_ -notmatch "^List of devices attached"
+})
+$readyDevices = @($deviceLines | Where-Object { $_ -match "\bdevice\b" })
+if ($readyDevices.Count -eq 0) {
+    Write-Error "No authorized device connected via ADB. Connect your phone, enable USB Debugging, and authorize this PC."
+    return
+}
+if ($readyDevices.Count -gt 1) {
+    Write-Error "Multiple ADB devices connected. Disconnect extra devices so only your Find X8 is attached."
+    return
+}
+
+$installedPackages = @(Invoke-AdbShell "pm list packages --user 0 -u" -AsLines | ForEach-Object { ($_ -replace "^package:", "").Trim() })
+$disabledNow       = @(Invoke-AdbShell "pm list packages --user 0 -d" -AsLines | ForEach-Object { ($_ -replace "^package:", "").Trim() })
+
+$hasSnapshot = Test-Path $SnapshotPath
+$snapshot = $null
+if ($hasSnapshot) {
+    try {
+        $snapshot = Get-Content -Path $SnapshotPath -Raw -Encoding UTF8 | ConvertFrom-Json
+        Write-Host "Loaded pre-tuning snapshot from $($snapshot.capturedAt)." -ForegroundColor Green
+    } catch {
+        Write-Host "Snapshot file could not be parsed; falling back to stock defaults." -ForegroundColor DarkYellow
+        $hasSnapshot = $false
+    }
+} else {
+    Write-Host "No state-snapshot.json found; restoring safe stock defaults." -ForegroundColor DarkYellow
+}
+
+# =====================================================================
+# [1/4] RE-ENABLE PACKAGES
+# =====================================================================
+Write-Host "`n[1/4] Re-enabling packages disabled by tuning..." -ForegroundColor Yellow
+$packagesToEnable = if ($hasSnapshot) {
+    @($snapshot.newlyDisabled)
+} else {
+    @(
+        "com.oplus.logkit", "com.debug.loggerui", "com.oplus.statistics.rom",
+        "com.oplus.postmanservice", "com.oplus.trafficmonitor", "com.oplus.onetrace",
+        "com.oplus.member",
+        "com.oplus.tips", "com.oplus.contentportal", "com.oplus.upgradeguide",
+        "com.heytap.colorfulengine", "com.heytap.pictorial", "com.heytap.store",
+        "com.nearme.gamecenter", "com.finshell.fin",
+        "com.google.android.feedback", "com.google.android.printservice.recommendation"
+    )
+}
+
 foreach ($pkg in $packagesToEnable) {
-    if ($installedPackages -contains $pkg) {
-        try {
-            $res = & $Adb shell pm enable $pkg 2>$null
-            Write-Host "  $pkg -> $res" -ForegroundColor Gray
-        } catch {
-            Write-Host "  $pkg -> [WARN] Unable to enable, skipping." -ForegroundColor DarkYellow
+    if (-not $pkg) { continue }
+    if (-not ($disabledNow -contains $pkg)) {
+        Write-Host "  $pkg -> [SKIPPED] already enabled or not present" -ForegroundColor DarkGray
+        continue
+    }
+    if ($DryRun) {
+        Write-Host "  $pkg -> [DRY RUN] would enable" -ForegroundColor Gray
+        continue
+    }
+    $res = Invoke-AdbShell "pm enable $pkg"
+    Write-Host "  $pkg -> $res" -ForegroundColor Gray
+}
+
+# =====================================================================
+# [2/4] RESTORE APP STORE NOTIFICATION PERMISSIONS
+# =====================================================================
+Write-Host "`n[2/4] Restoring app store notification permissions..." -ForegroundColor Yellow
+if ($hasSnapshot -and $snapshot.mutedNotifications) {
+    foreach ($prop in $snapshot.mutedNotifications.PSObject.Properties) {
+        $store = $prop.Name
+        $wasGranted = [bool]$prop.Value
+        if (-not ($installedPackages -contains $store)) { continue }
+        if ($DryRun) {
+            Write-Host "  $store -> [DRY RUN] would clear USER_FIXED flags (grant=$wasGranted)" -ForegroundColor Gray
+            continue
         }
+        $null = Invoke-AdbShell "pm clear-permission-flags $store android.permission.POST_NOTIFICATIONS user-set user-fixed"
+        if ($wasGranted) {
+            $null = Invoke-AdbShell "pm grant $store android.permission.POST_NOTIFICATIONS"
+        }
+        Write-Host "  $store -> notification permission restored (wasGranted=$wasGranted)" -ForegroundColor Gray
+    }
+} else {
+    foreach ($store in @("com.heytap.market", "com.oppo.market", "com.nearme.gamecenter", "com.indus.appstore")) {
+        if (-not ($installedPackages -contains $store)) { continue }
+        if ($DryRun) {
+            Write-Host "  $store -> [DRY RUN] would clear USER_FIXED flags" -ForegroundColor Gray
+            continue
+        }
+        $null = Invoke-AdbShell "pm clear-permission-flags $store android.permission.POST_NOTIFICATIONS user-set user-fixed"
+        Write-Host "  $store -> permission flags cleared" -ForegroundColor Gray
+    }
+}
+
+# =====================================================================
+# [3/4] RESTORE STANDBY BUCKETS
+# =====================================================================
+Write-Host "`n[3/4] Restoring App Standby Buckets..." -ForegroundColor Yellow
+if ($hasSnapshot -and $snapshot.previousBuckets) {
+    foreach ($prop in $snapshot.previousBuckets.PSObject.Properties) {
+        $app = $prop.Name
+        $priorBucket = $prop.Value
+        if (-not ($installedPackages -contains $app) -or -not $priorBucket) { continue }
+        if ($DryRun) {
+            Write-Host "  $app -> [DRY RUN] would restore bucket '$priorBucket'" -ForegroundColor Gray
+            continue
+        }
+        $null = Invoke-AdbShell "am set-standby-bucket $app $priorBucket"
+        Write-Host "  $app -> $priorBucket" -ForegroundColor Gray
+    }
+} else {
+    $fallbackApps = @(
+        "in.amazon.mShop.android.shopping", "com.flipkart.android", "com.zeptoconsumerapp",
+        "com.grofers.customerapp", "com.jio.myjio", "com.olx.southasia", "com.localzi.nxtmeal",
+        "waterwala.com.prime", "app.slikk.club", "com.firstclub.app", "com.ubercab",
+        "com.olacabs.customer", "com.rapido.passenger", "com.ownly.customer", "com.confirmtkt.lite",
+        "org.cris.aikyam", "com.zoomcar", "com.nic.mparivahan", "in.gov.umang.negd.g2c",
+        "com.digilocker.android", "com.cleartrip.android", "com.app.abhibus", "in.redbus.android",
+        "com.sbi.lotusintouch", "com.ge.capital.konysbiapp", "com.iob.iobconnect",
+        "com.dreamplug.androidapp", "com.mobikwik_new", "com.msf.angelmobile", "com.tvscs.tvscreditapp",
+        "com.earlysalary.android", "com.paypal.android.p2pmobile", "com.Splitwise.SplitwiseMobile",
+        "icici.lombard.ghi", "com.indeed.android.jobsearch", "naukriApp.appModules.login",
+        "com.internshala.app", "com.linkedin.android", "com.azure.authenticator",
+        "oracle.idm.mobile.authenticator", "com.google.android.apps.authenticator2",
+        "com.dts.freefiremax", "com.valvesoftware.android.steam.community",
+        "com.njaistudio.jp_kanji_game", "com.njaistudio.japanese_kotoba", "com.mindtwisted.kanjistudy",
+        "com.duolingo", "free.programming.programming", "com.udemy.android",
+        "com.duckduckgo.mobile.android", "com.stremio.one", "org.videolan.vlc",
+        "com.github.libretube", "org.schabi.newpipe", "com.wallpaperscraft.wallpaper",
+        "com.rma.bsnl", "com.act.mobile.apps", "com.tvsm.connect", "com.samsung.android.oneconnect",
+        "com.msi.mymsi", "com.xsquarestudio.forcelte", "com.zoho.payroll", "com.greytip.ghress",
+        "com.microsoft.office.officehubrow", "com.heytap.market", "com.oppo.market",
+        "com.nearme.gamecenter", "com.indus.appstore",
+        "com.application.zomato", "in.swiggy.android", "in.swiggy.android.instamart",
+        "com.makemytrip", "org.digiyatra.org", "in.startv.hotstar", "com.netflix.mediaclient",
+        "com.openai.chatgpt", "com.github.android", "com.jndapp.cartoon.crayon.iconpack",
+        "com.instagram.basel"
+    )
+    foreach ($app in $fallbackApps) {
+        if (-not ($installedPackages -contains $app)) { continue }
+        if ($DryRun) { continue }
+        $null = Invoke-AdbShell "am set-standby-bucket $app active"
+    }
+    Write-Host "  Standby buckets reset to active." -ForegroundColor Green
+}
+
+# =====================================================================
+# [4/4] RESTORE SYSTEM SETTINGS & TRACING
+# =====================================================================
+Write-Host "`n[4/4] Restoring system settings & kernel tracing..." -ForegroundColor Yellow
+if ($DryRun) {
+    Write-Host "  [DRY RUN] Would restore device_idle_constants, send_action_app_error, private_dns, persist.traced.enable" -ForegroundColor DarkGray
+} else {
+    if ($hasSnapshot -and $snapshot.previousSettings) {
+        $prev = $snapshot.previousSettings
+        if ([string]::IsNullOrWhiteSpace($prev.device_idle_constants) -or $prev.device_idle_constants -eq "null") {
+            $null = Invoke-AdbShell "settings delete global device_idle_constants"
+        } else {
+            $null = Invoke-AdbShell "settings put global device_idle_constants $($prev.device_idle_constants)"
+        }
+
+        if ([string]::IsNullOrWhiteSpace($prev.send_action_app_error) -or $prev.send_action_app_error -eq "null") {
+            $null = Invoke-AdbShell "settings delete global send_action_app_error"
+        } else {
+            $null = Invoke-AdbShell "settings put global send_action_app_error $($prev.send_action_app_error)"
+        }
+
+        if ([string]::IsNullOrWhiteSpace($prev.private_dns_mode) -or $prev.private_dns_mode -eq "null") {
+            $null = Invoke-AdbShell "settings put global private_dns_mode opportunistic"
+        } else {
+            $null = Invoke-AdbShell "settings put global private_dns_mode $($prev.private_dns_mode)"
+        }
+
+        if ([string]::IsNullOrWhiteSpace($prev.private_dns_specifier) -or $prev.private_dns_specifier -eq "null") {
+            $null = Invoke-AdbShell "settings delete global private_dns_specifier"
+        } else {
+            $null = Invoke-AdbShell "settings put global private_dns_specifier $($prev.private_dns_specifier)"
+        }
+
+        $tracedVal = if ([string]::IsNullOrWhiteSpace($prev.persist_traced_enable)) { "1" } else { $prev.persist_traced_enable }
+        $null = Invoke-AdbShell "setprop persist.traced.enable $tracedVal"
     } else {
-        Write-Host "  $pkg -> [SKIPPED] not installed" -ForegroundColor DarkGray
+        $null = Invoke-AdbShell "settings delete global device_idle_constants"
+        $null = Invoke-AdbShell "settings delete global send_action_app_error"
+        $null = Invoke-AdbShell "settings put global private_dns_mode opportunistic"
+        $null = Invoke-AdbShell "settings delete global private_dns_specifier"
+        $null = Invoke-AdbShell "setprop persist.traced.enable 1"
     }
+    Write-Host "  Settings and kernel tracing restored." -ForegroundColor Green
 }
 
-# 2. Reset Standby Buckets to Active / Automatic
-Write-Host "`n[2/4] Resetting Standby Buckets to default..." -ForegroundColor Yellow
-$allApps = @(
-    "in.amazon.mShop.android.shopping", "com.flipkart.android", "com.zeptoconsumerapp",
-    "com.grofers.customerapp", "com.jio.myjio", "com.olx.southasia", "com.localzi.nxtmeal",
-    "waterwala.com.prime", "app.slikk.club", "com.firstclub.app", "com.ubercab",
-    "com.olacabs.customer", "com.rapido.passenger", "com.ownly.customer", "com.confirmtkt.lite",
-    "org.cris.aikyam", "com.zoomcar", "com.nic.mparivahan", "in.gov.umang.negd.g2c",
-    "com.digilocker.android", "com.cleartrip.android", "com.app.abhibus", "in.redbus.android",
-    "com.sbi.lotusintouch", "com.ge.capital.konysbiapp", "com.iob.iobconnect",
-    "com.dreamplug.androidapp", "com.mobikwik_new", "com.msf.angelmobile", "com.tvscs.tvscreditapp",
-    "com.earlysalary.android", "com.paypal.android.p2pmobile", "com.Splitwise.SplitwiseMobile",
-    "icici.lombard.ghi", "com.indeed.android.jobsearch", "naukriApp.appModules.login",
-    "com.internshala.app", "com.linkedin.android", "com.azure.authenticator",
-    "oracle.idm.mobile.authenticator", "com.google.android.apps.authenticator2",
-    "com.dts.freefiremax", "com.valvesoftware.android.steam.community",
-    "com.njaistudio.jp_kanji_game", "com.njaistudio.japanese_kotoba", "com.mindtwisted.kanjistudy",
-    "com.duolingo", "free.programming.programming", "com.udemy.android",
-    "com.duckduckgo.mobile.android", "com.stremio.one", "org.videolan.vlc",
-    "com.github.libretube", "org.schabi.newpipe", "com.wallpaperscraft.wallpaper",
-    "com.rma.bsnl", "com.act.mobile.apps", "com.tvsm.connect", "com.samsung.android.oneconnect",
-    "com.msi.mymsi", "com.xsquarestudio.forcelte", "com.zoho.payroll", "com.greytip.ghress",
-    "com.microsoft.office.officehubrow"
-)
-foreach ($app in $allApps) {
-    if ($installedPackages -contains $app) {
-        try {
-            & $Adb shell am set-standby-bucket $app active 2>$null
-        } catch {
-            # silently continue
-        }
-    }
-}
-Write-Host "Standby buckets reset to active." -ForegroundColor Green
-
-# 3. Reset Settings & Doze
-Write-Host "`n[3/4] Resetting system parameters to factory defaults..." -ForegroundColor Yellow
-try {
-    & $Adb shell settings delete global device_idle_constants 2>$null
-    & $Adb shell settings put global private_dns_mode off 2>$null
-    & $Adb shell settings delete global send_action_app_error 2>$null
-    & $Adb shell setprop persist.traced.enable 1 2>$null
-    Write-Host "Settings and kernel tracing restored to factory defaults." -ForegroundColor Green
-} catch {
-    Write-Host "Settings reset encountered a non-fatal warning: $_" -ForegroundColor DarkYellow
-}
-
-# 4. Finish
-Write-Host "`n[4/4] Rollback Complete. Please restart your phone." -ForegroundColor Cyan
+Write-Host "`nRollback Complete! Please restart your phone." -ForegroundColor Cyan
