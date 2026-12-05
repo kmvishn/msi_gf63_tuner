@@ -113,6 +113,7 @@ adb shell pm disable-user --user 0 com.finshell.fin
 # Google Telemetry & Background Scanners
 adb shell pm disable-user --user 0 com.google.android.feedback
 adb shell pm disable-user --user 0 com.google.android.printservice.recommendation
+adb shell pm disable-user --user 0 com.google.android.apps.wellbeing
 ```
 
 *(Note: ColorOS 17 blocks disabling certain protected system apps like `com.heytap.market`, `com.heytap.htms`, `com.coloros.assistantscreen`, `com.nearme.instant.platform`, `com.oplus.olc`, and `com.oplus.stdid` with `new state: default` or a root error. `tune.ps1` handles refusals cleanly and silences `com.heytap.market` in Step 4 instead.)*

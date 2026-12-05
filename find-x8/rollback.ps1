@@ -126,7 +126,8 @@ $packagesToEnable = if ($hasSnapshot) {
         "com.oplus.tips", "com.oplus.contentportal", "com.oplus.upgradeguide",
         "com.heytap.colorfulengine", "com.heytap.pictorial", "com.heytap.store",
         "com.nearme.gamecenter", "com.finshell.fin",
-        "com.google.android.feedback", "com.google.android.printservice.recommendation"
+        "com.google.android.feedback", "com.google.android.printservice.recommendation",
+        "com.google.android.apps.wellbeing"
     )
 }
 

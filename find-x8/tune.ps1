@@ -363,7 +363,8 @@ $telemetryPackages = @(
 
     # Google Telemetry & Background Scanners
     "com.google.android.feedback",
-    "com.google.android.printservice.recommendation"
+    "com.google.android.printservice.recommendation",
+    "com.google.android.apps.wellbeing"
 )
 
 # Preinstalled non-Play app stores to silence (Notifications revoked + USER_FIXED + restricted bucket)
