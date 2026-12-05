@@ -12,49 +12,49 @@
 		<FanProfs>
 			<FanProf>
 				<Name>Balanced</Name>
-				<Desc>The factory-calibrated balanced fan profile paired with Balanced performance mode. Ideal default for everyday tasks, web browsing, and general use.</Desc>
+				<Desc>Quiet everyday profile paired with Balanced EC mode. Holds a calm 36% floor at idle and ramps smoothly with 5°C hysteresis up to 90% under sustained load.</Desc>
 				<PerfMode>Balanced</PerfMode>
 				<Thresholds>
 					<Threshold>
 						<Tup>0</Tup>
 						<Tdown>0</Tdown>
-						<Speed>38</Speed>
+						<Speed>36</Speed>
 					</Threshold>
 					<Threshold>
-						<Tup>55</Tup>
+						<Tup>52</Tup>
 						<Tdown>47</Tdown>
-						<Speed>43</Speed>
+						<Speed>40</Speed>
 					</Threshold>
 					<Threshold>
-						<Tup>64</Tup>
-						<Tdown>61</Tdown>
+						<Tup>62</Tup>
+						<Tdown>57</Tdown>
 						<Speed>48</Speed>
 					</Threshold>
 					<Threshold>
-						<Tup>73</Tup>
-						<Tdown>70</Tdown>
-						<Speed>54</Speed>
+						<Tup>70</Tup>
+						<Tdown>65</Tdown>
+						<Speed>58</Speed>
 					</Threshold>
 					<Threshold>
-						<Tup>76</Tup>
-						<Tdown>73</Tdown>
-						<Speed>60</Speed>
-					</Threshold>
-					<Threshold>
-						<Tup>82</Tup>
-						<Tdown>79</Tdown>
+						<Tup>77</Tup>
+						<Tdown>72</Tdown>
 						<Speed>70</Speed>
 					</Threshold>
 					<Threshold>
-						<Tup>88</Tup>
-						<Tdown>85</Tdown>
-						<Speed>85</Speed>
+						<Tup>83</Tup>
+						<Tdown>78</Tdown>
+						<Speed>80</Speed>
+					</Threshold>
+					<Threshold>
+						<Tup>89</Tup>
+						<Tdown>84</Tdown>
+						<Speed>90</Speed>
 					</Threshold>
 				</Thresholds>
 			</FanProf>
 			<FanProf>
 				<Name>Performance</Name>
-				<Desc>Aggressive cooling curve designed for gaming and heavy workloads. Ramps early to prevent thermal throttling, hitting 100% fan speed at peak temperatures paired with High Performance mode.</Desc>
+				<Desc>Aggressive gaming and heavy-load profile paired with High Performance EC mode. Avoids spikes below 55°C, then ramps decisively to 100% by 85°C to maximize boost headroom.</Desc>
 				<PerfMode>Performance</PerfMode>
 				<Thresholds>
 					<Threshold>
@@ -63,40 +63,40 @@
 						<Speed>40</Speed>
 					</Threshold>
 					<Threshold>
-						<Tup>52</Tup>
-						<Tdown>45</Tdown>
+						<Tup>55</Tup>
+						<Tdown>50</Tdown>
 						<Speed>48</Speed>
 					</Threshold>
 					<Threshold>
-						<Tup>62</Tup>
-						<Tdown>57</Tdown>
+						<Tup>63</Tup>
+						<Tdown>58</Tdown>
 						<Speed>62</Speed>
 					</Threshold>
 					<Threshold>
 						<Tup>70</Tup>
 						<Tdown>65</Tdown>
-						<Speed>75</Speed>
+						<Speed>76</Speed>
 					</Threshold>
 					<Threshold>
 						<Tup>76</Tup>
-						<Tdown>72</Tdown>
-						<Speed>85</Speed>
+						<Tdown>71</Tdown>
+						<Speed>88</Speed>
 					</Threshold>
 					<Threshold>
-						<Tup>82</Tup>
-						<Tdown>78</Tdown>
+						<Tup>81</Tup>
+						<Tdown>76</Tdown>
 						<Speed>95</Speed>
 					</Threshold>
 					<Threshold>
-						<Tup>87</Tup>
-						<Tdown>83</Tdown>
+						<Tup>85</Tup>
+						<Tdown>80</Tdown>
 						<Speed>100</Speed>
 					</Threshold>
 				</Thresholds>
 			</FanProf>
 			<FanProf>
 				<Name>Sustained 35W (Custom)</Name>
-				<Desc>Custom profile tuned for sustained 35W CPU power limit (PL1=35W / PL2=60W). Idle is 38%, aggressive fan ramp from 65°C up to 100% at 90°C with High Performance mode.</Desc>
+				<Desc>Tuned for steady sustained gaming/35W-class loads paired with High Performance EC mode. Strong mid-range airflow (58–82% across 62–75°C) with 5°C hysteresis to hold temps stable without hunting.</Desc>
 				<PerfMode>Performance</PerfMode>
 				<Thresholds>
 					<Threshold>
@@ -105,66 +105,108 @@
 						<Speed>38</Speed>
 					</Threshold>
 					<Threshold>
-						<Tup>55</Tup>
-						<Tdown>47</Tdown>
-						<Speed>48</Speed>
+						<Tup>54</Tup>
+						<Tdown>49</Tdown>
+						<Speed>46</Speed>
 					</Threshold>
 					<Threshold>
-						<Tup>65</Tup>
-						<Tdown>60</Tdown>
-						<Speed>60</Speed>
+						<Tup>62</Tup>
+						<Tdown>57</Tdown>
+						<Speed>58</Speed>
 					</Threshold>
 					<Threshold>
-						<Tup>72</Tup>
-						<Tdown>67</Tdown>
-						<Speed>72</Speed>
+						<Tup>69</Tup>
+						<Tdown>64</Tdown>
+						<Speed>70</Speed>
 					</Threshold>
 					<Threshold>
-						<Tup>78</Tup>
-						<Tdown>73</Tdown>
-						<Speed>85</Speed>
+						<Tup>75</Tup>
+						<Tdown>70</Tdown>
+						<Speed>82</Speed>
 					</Threshold>
 					<Threshold>
-						<Tup>84</Tup>
-						<Tdown>79</Tdown>
-						<Speed>95</Speed>
+						<Tup>81</Tup>
+						<Tdown>76</Tdown>
+						<Speed>92</Speed>
 					</Threshold>
 					<Threshold>
-						<Tup>90</Tup>
-						<Tdown>85</Tdown>
+						<Tup>88</Tup>
+						<Tdown>83</Tdown>
 						<Speed>100</Speed>
 					</Threshold>
 				</Thresholds>
 			</FanProf>
 			<FanProf>
 				<Name>Silent</Name>
-				<Desc>Acoustically tuned for quiet environments paired with Silent performance mode. Holds fan speed at minimum 38% until 60°C, gently ramping up to 68% max.</Desc>
+				<Desc>Acoustics-first profile paired with Silent EC mode. Keeps a whisper-quiet 32% spin up to 62°C and caps fan noise at 68% by 90°C.</Desc>
 				<PerfMode>Silent</PerfMode>
 				<Thresholds>
 					<Threshold>
 						<Tup>0</Tup>
 						<Tdown>0</Tdown>
-						<Speed>38</Speed>
+						<Speed>32</Speed>
 					</Threshold>
 					<Threshold>
-						<Tup>60</Tup>
-						<Tdown>52</Tdown>
-						<Speed>38</Speed>
+						<Tup>62</Tup>
+						<Tdown>55</Tdown>
+						<Speed>36</Speed>
 					</Threshold>
 					<Threshold>
-						<Tup>68</Tup>
-						<Tdown>63</Tdown>
-						<Speed>44</Speed>
+						<Tup>70</Tup>
+						<Tdown>64</Tdown>
+						<Speed>42</Speed>
 					</Threshold>
 					<Threshold>
-						<Tup>75</Tup>
-						<Tdown>70</Tdown>
-						<Speed>50</Speed>
+						<Tup>76</Tup>
+						<Tdown>71</Tdown>
+						<Speed>48</Speed>
 					</Threshold>
 					<Threshold>
 						<Tup>82</Tup>
 						<Tdown>77</Tdown>
-						<Speed>56</Speed>
+						<Speed>55</Speed>
+					</Threshold>
+					<Threshold>
+						<Tup>86</Tup>
+						<Tdown>81</Tdown>
+						<Speed>62</Speed>
+					</Threshold>
+					<Threshold>
+						<Tup>90</Tup>
+						<Tdown>85</Tdown>
+						<Speed>68</Speed>
+					</Threshold>
+				</Thresholds>
+			</FanProf>
+			<FanProf>
+				<Name>Super Battery</Name>
+				<Desc>Endurance profile paired with Maximum Battery EC mode (~10W TDP cap). Holds minimal 32% motor draw up to 64°C with a gentle curve up to 70% at 92°C.</Desc>
+				<PerfMode>MaxBattery</PerfMode>
+				<Thresholds>
+					<Threshold>
+						<Tup>0</Tup>
+						<Tdown>0</Tdown>
+						<Speed>32</Speed>
+					</Threshold>
+					<Threshold>
+						<Tup>64</Tup>
+						<Tdown>57</Tdown>
+						<Speed>34</Speed>
+					</Threshold>
+					<Threshold>
+						<Tup>72</Tup>
+						<Tdown>66</Tdown>
+						<Speed>40</Speed>
+					</Threshold>
+					<Threshold>
+						<Tup>78</Tup>
+						<Tdown>73</Tdown>
+						<Speed>46</Speed>
+					</Threshold>
+					<Threshold>
+						<Tup>84</Tup>
+						<Tdown>79</Tdown>
+						<Speed>54</Speed>
 					</Threshold>
 					<Threshold>
 						<Tup>88</Tup>
@@ -172,51 +214,9 @@
 						<Speed>62</Speed>
 					</Threshold>
 					<Threshold>
-						<Tup>94</Tup>
-						<Tdown>89</Tdown>
-						<Speed>68</Speed>
-					</Threshold>
-				</Thresholds>
-			</FanProf>
-			<FanProf>
-				<Name>Super Battery</Name>
-				<Desc>Optimized for maximum battery endurance. Paired with Maximum Battery performance mode (limits CPU to 10W TDP) and low acoustic fan speeds.</Desc>
-				<PerfMode>MaxBattery</PerfMode>
-				<Thresholds>
-					<Threshold>
-						<Tup>0</Tup>
-						<Tdown>0</Tdown>
-						<Speed>38</Speed>
-					</Threshold>
-					<Threshold>
-						<Tup>62</Tup>
-						<Tdown>54</Tdown>
-						<Speed>38</Speed>
-					</Threshold>
-					<Threshold>
-						<Tup>70</Tup>
-						<Tdown>65</Tdown>
-						<Speed>40</Speed>
-					</Threshold>
-					<Threshold>
-						<Tup>77</Tup>
-						<Tdown>72</Tdown>
-						<Speed>46</Speed>
-					</Threshold>
-					<Threshold>
-						<Tup>84</Tup>
-						<Tdown>79</Tdown>
-						<Speed>52</Speed>
-					</Threshold>
-					<Threshold>
-						<Tup>90</Tup>
-						<Tdown>85</Tdown>
-						<Speed>58</Speed>
-					</Threshold>
-					<Threshold>
-						<Tup>96</Tup>
-						<Tdown>91</Tdown>
-						<Speed>65</Speed>
+						<Tup>92</Tup>
+						<Tdown>87</Tdown>
+						<Speed>70</Speed>
 					</Threshold>
 				</Thresholds>
 			</FanProf>
@@ -227,49 +227,49 @@
 		<FanProfs>
 			<FanProf>
 				<Name>Balanced</Name>
-				<Desc>The factory-calibrated balanced GPU fan profile.</Desc>
+				<Desc>Quiet everyday profile paired with Balanced EC mode. Holds a calm 36% floor at idle and ramps smoothly with 5°C hysteresis up to 90% under sustained load.</Desc>
 				<PerfMode>Balanced</PerfMode>
 				<Thresholds>
 					<Threshold>
 						<Tup>0</Tup>
 						<Tdown>0</Tdown>
-						<Speed>38</Speed>
+						<Speed>36</Speed>
 					</Threshold>
 					<Threshold>
-						<Tup>55</Tup>
+						<Tup>52</Tup>
 						<Tdown>47</Tdown>
-						<Speed>43</Speed>
+						<Speed>40</Speed>
 					</Threshold>
 					<Threshold>
-						<Tup>61</Tup>
-						<Tdown>58</Tdown>
+						<Tup>62</Tup>
+						<Tdown>57</Tdown>
 						<Speed>48</Speed>
 					</Threshold>
 					<Threshold>
-						<Tup>67</Tup>
-						<Tdown>64</Tdown>
-						<Speed>54</Speed>
+						<Tup>70</Tup>
+						<Tdown>65</Tdown>
+						<Speed>58</Speed>
 					</Threshold>
 					<Threshold>
-						<Tup>73</Tup>
-						<Tdown>70</Tdown>
-						<Speed>60</Speed>
-					</Threshold>
-					<Threshold>
-						<Tup>79</Tup>
-						<Tdown>76</Tdown>
+						<Tup>77</Tup>
+						<Tdown>72</Tdown>
 						<Speed>70</Speed>
 					</Threshold>
 					<Threshold>
-						<Tup>85</Tup>
-						<Tdown>82</Tdown>
-						<Speed>85</Speed>
+						<Tup>83</Tup>
+						<Tdown>78</Tdown>
+						<Speed>80</Speed>
+					</Threshold>
+					<Threshold>
+						<Tup>89</Tup>
+						<Tdown>84</Tdown>
+						<Speed>90</Speed>
 					</Threshold>
 				</Thresholds>
 			</FanProf>
 			<FanProf>
 				<Name>Performance</Name>
-				<Desc>Aggressive cooling curve for the GPU during gaming workloads. Ramps up early to prevent GPU throttle.</Desc>
+				<Desc>Aggressive gaming and heavy-load profile paired with High Performance EC mode. Avoids spikes below 55°C, then ramps decisively to 100% by 85°C to maximize boost headroom.</Desc>
 				<PerfMode>Performance</PerfMode>
 				<Thresholds>
 					<Threshold>
@@ -278,32 +278,32 @@
 						<Speed>40</Speed>
 					</Threshold>
 					<Threshold>
-						<Tup>52</Tup>
-						<Tdown>45</Tdown>
+						<Tup>55</Tup>
+						<Tdown>50</Tdown>
 						<Speed>48</Speed>
 					</Threshold>
 					<Threshold>
-						<Tup>60</Tup>
-						<Tdown>55</Tdown>
+						<Tup>63</Tup>
+						<Tdown>58</Tdown>
 						<Speed>62</Speed>
 					</Threshold>
 					<Threshold>
-						<Tup>66</Tup>
-						<Tdown>62</Tdown>
-						<Speed>75</Speed>
+						<Tup>70</Tup>
+						<Tdown>65</Tdown>
+						<Speed>76</Speed>
 					</Threshold>
 					<Threshold>
-						<Tup>72</Tup>
-						<Tdown>68</Tdown>
-						<Speed>85</Speed>
+						<Tup>76</Tup>
+						<Tdown>71</Tdown>
+						<Speed>88</Speed>
 					</Threshold>
 					<Threshold>
-						<Tup>78</Tup>
-						<Tdown>74</Tdown>
+						<Tup>81</Tup>
+						<Tdown>76</Tdown>
 						<Speed>95</Speed>
 					</Threshold>
 					<Threshold>
-						<Tup>84</Tup>
+						<Tup>85</Tup>
 						<Tdown>80</Tdown>
 						<Speed>100</Speed>
 					</Threshold>
@@ -311,7 +311,7 @@
 			</FanProf>
 			<FanProf>
 				<Name>Sustained 35W (Custom)</Name>
-				<Desc>Matches the CPU Sustained 35W profile.</Desc>
+				<Desc>Tuned for steady sustained gaming/35W-class loads paired with High Performance EC mode. Strong mid-range airflow (58–82% across 62–75°C) with 5°C hysteresis to hold temps stable without hunting.</Desc>
 				<PerfMode>Performance</PerfMode>
 				<Thresholds>
 					<Threshold>
@@ -320,66 +320,108 @@
 						<Speed>38</Speed>
 					</Threshold>
 					<Threshold>
-						<Tup>55</Tup>
-						<Tdown>47</Tdown>
-						<Speed>48</Speed>
+						<Tup>54</Tup>
+						<Tdown>49</Tdown>
+						<Speed>46</Speed>
 					</Threshold>
 					<Threshold>
 						<Tup>62</Tup>
 						<Tdown>57</Tdown>
-						<Speed>60</Speed>
+						<Speed>58</Speed>
 					</Threshold>
 					<Threshold>
-						<Tup>68</Tup>
-						<Tdown>63</Tdown>
-						<Speed>72</Speed>
+						<Tup>69</Tup>
+						<Tdown>64</Tdown>
+						<Speed>70</Speed>
 					</Threshold>
 					<Threshold>
-						<Tup>74</Tup>
-						<Tdown>69</Tdown>
-						<Speed>85</Speed>
+						<Tup>75</Tup>
+						<Tdown>70</Tdown>
+						<Speed>82</Speed>
 					</Threshold>
 					<Threshold>
-						<Tup>80</Tup>
-						<Tdown>75</Tdown>
-						<Speed>95</Speed>
+						<Tup>81</Tup>
+						<Tdown>76</Tdown>
+						<Speed>92</Speed>
 					</Threshold>
 					<Threshold>
-						<Tup>86</Tup>
-						<Tdown>81</Tdown>
+						<Tup>88</Tup>
+						<Tdown>83</Tdown>
 						<Speed>100</Speed>
 					</Threshold>
 				</Thresholds>
 			</FanProf>
 			<FanProf>
 				<Name>Silent</Name>
-				<Desc>Matches the CPU Silent profile.</Desc>
+				<Desc>Acoustics-first profile paired with Silent EC mode. Keeps a whisper-quiet 32% spin up to 62°C and caps fan noise at 68% by 90°C.</Desc>
 				<PerfMode>Silent</PerfMode>
 				<Thresholds>
 					<Threshold>
 						<Tup>0</Tup>
 						<Tdown>0</Tdown>
-						<Speed>38</Speed>
+						<Speed>32</Speed>
 					</Threshold>
 					<Threshold>
-						<Tup>60</Tup>
-						<Tdown>52</Tdown>
-						<Speed>38</Speed>
+						<Tup>62</Tup>
+						<Tdown>55</Tdown>
+						<Speed>36</Speed>
 					</Threshold>
 					<Threshold>
-						<Tup>68</Tup>
-						<Tdown>63</Tdown>
-						<Speed>44</Speed>
+						<Tup>70</Tup>
+						<Tdown>64</Tdown>
+						<Speed>42</Speed>
 					</Threshold>
 					<Threshold>
-						<Tup>75</Tup>
-						<Tdown>70</Tdown>
-						<Speed>50</Speed>
+						<Tup>76</Tup>
+						<Tdown>71</Tdown>
+						<Speed>48</Speed>
 					</Threshold>
 					<Threshold>
 						<Tup>82</Tup>
 						<Tdown>77</Tdown>
-						<Speed>56</Speed>
+						<Speed>55</Speed>
+					</Threshold>
+					<Threshold>
+						<Tup>86</Tup>
+						<Tdown>81</Tdown>
+						<Speed>62</Speed>
+					</Threshold>
+					<Threshold>
+						<Tup>90</Tup>
+						<Tdown>85</Tdown>
+						<Speed>68</Speed>
+					</Threshold>
+				</Thresholds>
+			</FanProf>
+			<FanProf>
+				<Name>Super Battery</Name>
+				<Desc>Endurance profile paired with Maximum Battery EC mode (~10W TDP cap). Holds minimal 32% motor draw up to 64°C with a gentle curve up to 70% at 92°C.</Desc>
+				<PerfMode>MaxBattery</PerfMode>
+				<Thresholds>
+					<Threshold>
+						<Tup>0</Tup>
+						<Tdown>0</Tdown>
+						<Speed>32</Speed>
+					</Threshold>
+					<Threshold>
+						<Tup>64</Tup>
+						<Tdown>57</Tdown>
+						<Speed>34</Speed>
+					</Threshold>
+					<Threshold>
+						<Tup>72</Tup>
+						<Tdown>66</Tdown>
+						<Speed>40</Speed>
+					</Threshold>
+					<Threshold>
+						<Tup>78</Tup>
+						<Tdown>73</Tdown>
+						<Speed>46</Speed>
+					</Threshold>
+					<Threshold>
+						<Tup>84</Tup>
+						<Tdown>79</Tdown>
+						<Speed>54</Speed>
 					</Threshold>
 					<Threshold>
 						<Tup>88</Tup>
@@ -387,51 +429,9 @@
 						<Speed>62</Speed>
 					</Threshold>
 					<Threshold>
-						<Tup>94</Tup>
-						<Tdown>89</Tdown>
-						<Speed>68</Speed>
-					</Threshold>
-				</Thresholds>
-			</FanProf>
-			<FanProf>
-				<Name>Super Battery</Name>
-				<Desc>Matches the CPU Super Battery profile.</Desc>
-				<PerfMode>MaxBattery</PerfMode>
-				<Thresholds>
-					<Threshold>
-						<Tup>0</Tup>
-						<Tdown>0</Tdown>
-						<Speed>38</Speed>
-					</Threshold>
-					<Threshold>
-						<Tup>62</Tup>
-						<Tdown>54</Tdown>
-						<Speed>38</Speed>
-					</Threshold>
-					<Threshold>
-						<Tup>70</Tup>
-						<Tdown>65</Tdown>
-						<Speed>40</Speed>
-					</Threshold>
-					<Threshold>
-						<Tup>77</Tup>
-						<Tdown>72</Tdown>
-						<Speed>46</Speed>
-					</Threshold>
-					<Threshold>
-						<Tup>84</Tup>
-						<Tdown>79</Tdown>
-						<Speed>52</Speed>
-					</Threshold>
-					<Threshold>
-						<Tup>90</Tup>
-						<Tdown>85</Tdown>
-						<Speed>58</Speed>
-					</Threshold>
-					<Threshold>
-						<Tup>96</Tup>
-						<Tdown>91</Tdown>
-						<Speed>65</Speed>
+						<Tup>92</Tup>
+						<Tdown>87</Tdown>
+						<Speed>70</Speed>
 					</Threshold>
 				</Thresholds>
 			</FanProf>

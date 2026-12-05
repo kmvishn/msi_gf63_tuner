@@ -86,7 +86,7 @@ internal static class Program
     {
         try
         {
-            SetCurrentProcessExplicitAppUserModelID("MSI.GF63Tuner.Suite");
+            _ = SetCurrentProcessExplicitAppUserModelID("MSI.GF63Tuner.Suite");
         }
         catch { }
 
@@ -167,7 +167,7 @@ internal static class Program
                 }
 
                 // Start the program:
-                Start(args);
+                Start(args ?? []);
             }
             else
             {

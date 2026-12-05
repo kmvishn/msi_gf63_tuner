@@ -30,7 +30,13 @@ public sealed class IgclGpu
     /// <summary>IGCL's own device index.</summary>
     public int Index { get; set; }
 
-    /// <summary>Core clock in MHz, used to match this against a known adapter.</summary>
+    /// <summary>DXGI adapter LUID string (<c>luid_0xHHHHHHHH_0xLLLLLLLL</c>), when available.</summary>
+    public string Luid { get; set; }
+
+    /// <summary>PCI device ID, when available.</summary>
+    public uint DeviceId { get; set; }
+
+    /// <summary>Core clock in MHz, used as a fallback match when LUID/PCI ID is unavailable.</summary>
     public double? CoreMHz { get; set; }
 
     /// <summary>Graphics-tile power in watts, derived from the energy counter.</summary>
@@ -66,7 +72,7 @@ public sealed class IgclSensors
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern IntPtr LoadLibrary(string path);
 
-    [DllImport("kernel32.dll", SetLastError = true)]
+    [DllImport("kernel32.dll", CharSet = CharSet.Ansi, ExactSpelling = true, BestFitMapping = false, ThrowOnUnmappableChar = true, SetLastError = true)]
     private static extern IntPtr GetProcAddress(IntPtr module, string name);
 
     [StructLayout(LayoutKind.Sequential)]
@@ -90,10 +96,20 @@ public sealed class IgclSensors
         [FieldOffset(0)] public byte Supported;
         [FieldOffset(4)] public int Units;
         [FieldOffset(8)] public int Type;
-        [FieldOffset(16)] public double Value;
+        [FieldOffset(16)] public sbyte Int8Value;
+        [FieldOffset(16)] public byte UInt8Value;
+        [FieldOffset(16)] public short Int16Value;
+        [FieldOffset(16)] public ushort UInt16Value;
+        [FieldOffset(16)] public int Int32Value;
+        [FieldOffset(16)] public uint UInt32Value;
+        [FieldOffset(16)] public long Int64Value;
+        [FieldOffset(16)] public ulong UInt64Value;
+        [FieldOffset(16)] public float FloatValue;
+        [FieldOffset(16)] public double DoubleValue;
     }
 
     private const int ItemSize = 24;
+    private const double MinEnergyWindowSec = 0.2;
 
     // ctl_power_telemetry_t begins with uint32 Size and uint8 Version, then
     // pads to the first 8-byte aligned telemetry item.
@@ -108,16 +124,19 @@ public sealed class IgclSensors
 
     private delegate int CtlInit(ref InitArgs args, out IntPtr hApi);
     private delegate int CtlEnumerateDevices(IntPtr hApi, ref uint count, IntPtr[] devices);
+    private delegate int CtlGetDeviceProperties(IntPtr device, IntPtr props);
     private delegate int CtlPowerTelemetryGet(IntPtr device, IntPtr telemetry);
     #endregion
 
     private IntPtr _lib, _hApi;
     private IntPtr[] _devices = [];
+    private (string Luid, uint DeviceId)[] _deviceIds = [];
     private CtlPowerTelemetryGet _telemetry;
     private bool _tried, _unavailable;
 
     // previous (energy joules, timestamp seconds) per device, for the delta
     private readonly Dictionary<int, (double Energy, double Time)> _last = [];
+    private readonly Dictionary<int, double> _lastWatts = [];
 
     /// <summary><see langword="true"/> if the last read returned data.</summary>
     public bool Available { get; private set; }
@@ -159,7 +178,7 @@ public sealed class IgclSensors
 
             InitArgs args = new()
             {
-                Size = (uint)Marshal.SizeOf(typeof(InitArgs)),
+                Size = (uint)Marshal.SizeOf<InitArgs>(),
                 Version = 0,
                 AppVersion = 0x00010002,   // targeting IGCL 1.2
                 AppUID = new byte[16],
@@ -184,6 +203,8 @@ public sealed class IgclSensors
                 _unavailable = true;
                 return false;
             }
+
+            ReadDeviceIds();
             return true;
         }
         catch
@@ -191,6 +212,62 @@ public sealed class IgclSensors
             _unavailable = true;
             return false;
         }
+    }
+
+    /// <summary>
+    /// Reads LUID and PCI device ID for each IGCL adapter via <c>ctlGetDeviceProperties</c>.
+    /// </summary>
+    private void ReadDeviceIds()
+    {
+        _deviceIds = new (string Luid, uint DeviceId)[_devices.Length];
+        if (GetDelegate("ctlGetDeviceProperties", typeof(CtlGetDeviceProperties)) is not CtlGetDeviceProperties getProps)
+        {
+            return;
+        }
+
+        const int PropsSizeV1 = 320;
+        const int PropsSizeV0 = 208;
+        IntPtr pbuf = Marshal.AllocHGlobal(PropsSizeV1);
+        IntPtr luidBuf = Marshal.AllocHGlobal(8);
+        try
+        {
+            for (int i = 0; i < _devices.Length; i++)
+            {
+                if (!TryReadProps(getProps, _devices[i], pbuf, luidBuf, PropsSizeV1, 1) &&
+                    !TryReadProps(getProps, _devices[i], pbuf, luidBuf, PropsSizeV0, 0))
+                {
+                    continue;
+                }
+
+                long rawLuid = Marshal.ReadInt64(luidBuf, 0);
+                string luid = rawLuid != 0
+                    ? $"luid_0x{(int)(rawLuid >> 32):X8}_0x{(uint)(rawLuid & 0xFFFFFFFF):X8}"
+                    : null;
+                uint devId = (uint)Marshal.ReadInt32(pbuf, 68);
+                _deviceIds[i] = (luid, devId);
+            }
+        }
+        catch { }
+        finally
+        {
+            Marshal.FreeHGlobal(luidBuf);
+            Marshal.FreeHGlobal(pbuf);
+        }
+    }
+
+    private static bool TryReadProps(
+        CtlGetDeviceProperties getProps, IntPtr device, IntPtr pbuf, IntPtr luidBuf, int size, byte version)
+    {
+        for (int z = 0; z < size; z += 8)
+        {
+            Marshal.WriteInt64(pbuf, z, 0);
+        }
+        Marshal.WriteInt64(luidBuf, 0, 0);
+        Marshal.WriteInt32(pbuf, 0, size);
+        Marshal.WriteByte(pbuf, 4, version);
+        Marshal.WriteIntPtr(pbuf, 8, luidBuf);
+        Marshal.WriteInt32(pbuf, 16, 8);
+        return getProps(device, pbuf) == 0;
     }
 
     private Delegate GetDelegate(string name, Type type)
@@ -215,11 +292,18 @@ public sealed class IgclSensors
                 return null;
             }
 
-            return Directory.GetDirectories(repo, "iigd_*")
+            string driverStoreLib = Directory.GetDirectories(repo, "iigd_*")
                 .Select(d => Path.Combine(d, "ControlLib.dll"))
                 .Where(File.Exists)
                 .OrderByDescending(f => new FileInfo(f).LastWriteTimeUtc)
                 .FirstOrDefault();
+            if (driverStoreLib is not null)
+            {
+                return driverStoreLib;
+            }
+
+            string sysLib = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "ControlLib.dll");
+            return File.Exists(sysLib) ? sysLib : null;
         }
         catch
         {
@@ -267,6 +351,8 @@ public sealed class IgclSensors
                 IgclGpu gpu = new()
                 {
                     Index = i,
+                    Luid = i < _deviceIds.Length ? _deviceIds[i].Luid : null,
+                    DeviceId = i < _deviceIds.Length ? _deviceIds[i].DeviceId : 0,
                     CoreMHz = ItemAt(buf, IdxFrequency),
                     Volts = ItemAt(buf, IdxVoltage),
                     TempC = ItemAt(buf, IdxTemperature),
@@ -278,22 +364,38 @@ public sealed class IgclSensors
                     {
                         double dE = energy.Value - prev.Energy;
                         double dT = time.Value - prev.Time;
-                        // joules over seconds is watts; reject a counter reset
-                        if (dT > 0 && dE >= 0)
+                        if (dE < 0)
                         {
+                            _last[i] = (energy.Value, time.Value);
+                            _lastWatts.Remove(i);
+                        }
+                        else if (dT < MinEnergyWindowSec)
+                        {
+                            if (_lastWatts.TryGetValue(i, out double held))
+                            {
+                                gpu.Watts = held;
+                            }
+                        }
+                        else
+                        {
+                            _last[i] = (energy.Value, time.Value);
                             double w = dE / dT;
-                            if (w < 400)
+                            if (w is >= 0 and < 400)
                             {
                                 gpu.Watts = w;
+                                _lastWatts[i] = w;
                             }
                         }
                     }
-                    _last[i] = (energy.Value, time.Value);
+                    else
+                    {
+                        _last[i] = (energy.Value, time.Value);
+                    }
                 }
 
                 // an adapter reporting nothing at all is parked; skip it rather
                 // than adding a row of nulls
-                if (gpu.CoreMHz.HasValue || gpu.Watts.HasValue || gpu.TempC.HasValue)
+                if (gpu.CoreMHz.HasValue || gpu.Watts.HasValue || gpu.TempC.HasValue || gpu.Volts.HasValue)
                 {
                     result.Add(gpu);
                 }
@@ -315,8 +417,28 @@ public sealed class IgclSensors
     /// </summary>
     private static double? ItemAt(IntPtr buf, int index)
     {
-        TelemetryItem item = (TelemetryItem)Marshal.PtrToStructure(
-            buf + FirstItemOffset + (index * ItemSize), typeof(TelemetryItem));
-        return item.Supported == 0 ? null : item.Value;
+        TelemetryItem item = Marshal.PtrToStructure<TelemetryItem>(
+            buf + FirstItemOffset + (index * ItemSize));
+        if (item.Supported == 0)
+        {
+            return null;
+        }
+
+        // ctl_data_type_t: 0=int8, 1=uint8, 2=int16, 3=uint16, 4=int32,
+        // 5=uint32, 6=int64, 7=uint64, 8=float, 9=double.
+        return item.Type switch
+        {
+            0 => item.Int8Value,
+            1 => item.UInt8Value,
+            2 => item.Int16Value,
+            3 => item.UInt16Value,
+            4 => item.Int32Value,
+            5 => item.UInt32Value,
+            6 => item.Int64Value,
+            7 => item.UInt64Value,
+            8 => item.FloatValue,
+            9 => item.DoubleValue,
+            _ => item.DoubleValue,
+        };
     }
 }

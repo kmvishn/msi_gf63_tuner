@@ -4,6 +4,7 @@
         <ApplicationManifest>app.manifest</ApplicationManifest>
         <AssemblyName>msi_gf63_tuner</AssemblyName>
         <AssemblyTitle>MSI GF63 Tuner</AssemblyTitle>
+        <NoWarn>$(NoWarn);CA1707</NoWarn>
         <OutputType>WinExe</OutputType>
         <Title>MSI GF63 Tuner</Title>
         <UseWindowsForms>true</UseWindowsForms>

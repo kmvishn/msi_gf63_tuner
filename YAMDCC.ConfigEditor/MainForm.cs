@@ -20,6 +20,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
@@ -73,6 +74,12 @@ internal sealed partial class MainForm : Form
     /// power baseline can be reset when it comes back into view.
     /// </summary>
     private bool MonitorWasVisible;
+
+    /// <summary>
+    /// Latest discrete GPU die temperature from Level Zero / IGCL when active,
+    /// used to avoid flickering or displaying 0°C from the EC when parked.
+    /// </summary>
+    private double? LastDiscreteGpuTempC;
 
     /// <summary>The always-on-top sensor readout, when enabled.</summary>
     private OverlayForm Overlay;
@@ -382,16 +389,19 @@ internal sealed partial class MainForm : Form
                 {
                     if (args.Length == 2 && args[0] is byte cpuTemp && args[1] is byte gpuTemp)
                     {
+                        int shownGpuTemp = LastDiscreteGpuTempC.HasValue && (MonitorWasVisible || gpuTemp == 0)
+                            ? (int)Math.Round(LastDiscreteGpuTempC.Value)
+                            : gpuTemp;
                         lblTempC.Text = $"{cpuTemp}°C";
-                        lblTempG.Text = $"{gpuTemp}°C";
+                        lblTempG.Text = $"{shownGpuTemp}°C";
                         string rpmStr = lblRPM1 != null && !string.IsNullOrEmpty(lblRPM1.Text) && lblRPM1.Text != "0 RPM"
                             ? $" // {lblRPM1.Text}"
                             : "";
                         if (lblHeaderCpu != null) { lblHeaderCpu.Text = $"CPU {cpuTemp}°C{rpmStr}"; lblHeaderCpu.Invalidate(); }
-                        if (lblHeaderGpu != null) { lblHeaderGpu.Text = $"GPU {gpuTemp}°C"; lblHeaderGpu.Invalidate(); }
+                        if (lblHeaderGpu != null) { lblHeaderGpu.Text = $"GPU {shownGpuTemp}°C"; lblHeaderGpu.Invalidate(); }
                         if (notifyIcon != null)
                         {
-                            string tip = $"MSI GF63 Tuner: CPU {cpuTemp}°C | GPU {gpuTemp}°C";
+                            string tip = $"MSI GF63 Tuner: CPU {cpuTemp}°C | GPU {shownGpuTemp}°C";
                             if (tip.Length < 64) { notifyIcon.Text = tip; }
                         }
                     }
@@ -2129,7 +2139,7 @@ internal sealed partial class MainForm : Form
         {
             end++;
         }
-        return end == 0 ? 0 : int.Parse(text.Substring(0, end));
+        return end == 0 ? 0 : int.Parse(text.Substring(0, end), CultureInfo.InvariantCulture);
     }
 
     /// <summary>
@@ -2144,6 +2154,7 @@ internal sealed partial class MainForm : Form
         if (Sensors is null || (!tabVisible && !overlayUp && !osdOn))
         {
             MonitorWasVisible = false;
+            LastDiscreteGpuTempC = null;
             return;
         }
 
@@ -2179,12 +2190,24 @@ internal sealed partial class MainForm : Form
         // same for the discrete GPU, when Level Zero cannot supply one
         foreach (GpuReading gpu in s.Gpus)
         {
-            if (gpu.Discrete && !gpu.TempC.HasValue)
+            if (gpu.Discrete)
             {
-                int ecGpu = ParseLeadingInt(lblTempG.Text);
-                if (ecGpu > 0)
+                if (gpu.TempC.HasValue)
                 {
-                    gpu.TempC = ecGpu;
+                    LastDiscreteGpuTempC = gpu.TempC.Value;
+                    if (lblHeaderGpu != null)
+                    {
+                        lblHeaderGpu.Text = $"GPU {gpu.TempC.Value:F0}°C";
+                        lblHeaderGpu.Invalidate();
+                    }
+                }
+                else
+                {
+                    int ecGpu = ParseLeadingInt(lblTempG.Text);
+                    if (ecGpu > 0)
+                    {
+                        gpu.TempC = ecGpu;
+                    }
                 }
             }
         }
@@ -2262,7 +2285,11 @@ internal sealed partial class MainForm : Form
                 ? $"{g.Watts.Value:F1} W"
                 : g.PowerOnCpuPackage
                     ? "shared with CPU package"
-                    : (s.AfterburnerActive ? "idle" : "needs Afterburner");
+                    : s.AfterburnerActive
+                        ? "idle"
+                        : (s.LevelZeroActive || s.IgclActive)
+                            ? (Sensors.HasPowerBaseline ? "parked / idle" : "--")
+                            : "needs Afterburner";
         }
     }
     #endregion

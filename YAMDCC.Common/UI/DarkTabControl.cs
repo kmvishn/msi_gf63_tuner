@@ -75,9 +75,9 @@ public sealed class DarkTabControl : TabControl
         }
     }
 
-    protected override void OnPaintBackground(PaintEventArgs e)
+    protected override void OnPaintBackground(PaintEventArgs pevent)
     {
-        e.Graphics.Clear(Theme.Background);
+        pevent.Graphics.Clear(Theme.Background);
     }
 
     private static GraphicsPath GetChamferedTab(Rectangle r, int cut)

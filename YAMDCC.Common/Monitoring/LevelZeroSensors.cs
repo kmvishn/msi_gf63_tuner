@@ -38,6 +38,9 @@ public sealed class ZeGpu
 
     /// <summary>Hottest reported sensor, in degrees Celsius.</summary>
     public double? TempC { get; set; }
+
+    /// <summary>GPU power in watts, derived from the sysman energy counter.</summary>
+    public double? Watts { get; set; }
 }
 
 /// <summary>
@@ -47,17 +50,13 @@ public sealed class ZeGpu
 /// <remarks>
 /// <para>
 /// <c>ze_loader.dll</c> ships with the Intel graphics driver and lives in
-/// System32, so this needs nothing extra installed. It provides what Windows
-/// itself does not expose at all: GPU core and memory clocks, and the discrete
-/// GPU's temperature - the latter being more useful than the EC's GPU sensor,
-/// which reads 0 whenever the card is parked.
+/// System32, so this needs nothing extra installed. It provides GPU core and
+/// memory clocks, the discrete GPU's temperature, and energy-counter power on
+/// drivers that advance the sysman energy timestamp.
 /// </para>
 /// <para>
-/// Power is deliberately not read here. The Arc does advertise one power
-/// domain, but <c>zesPowerGetEnergyCounter</c> returns zero energy with a
-/// timestamp that never advances on this driver, so the figure would always be
-/// meaningless. GPU wattage therefore still comes from MSI Afterburner when it
-/// is running.
+/// When a driver leaves the energy counter timestamp stalled, <see cref="ZeGpu.Watts"/>
+/// stays <see langword="null"/> so callers fall back to IGCL or MSI Afterburner.
 /// </para>
 /// </remarks>
 public sealed class LevelZeroSensors
@@ -66,6 +65,11 @@ public sealed class LevelZeroSensors
 
     // ZE_STRUCTURE_TYPE_DEVICE_PROPERTIES
     private const int DevicePropertiesStype = 1;
+    // ZES_STRUCTURE_TYPE_FREQ_PROPERTIES
+    private const int FreqPropertiesStype = 1;
+    private const int FreqDomainGpu = 0;
+    private const int FreqDomainMemory = 1;
+    private const ulong MinEnergyWindowUs = 200_000;
 
     #region interop
     [DllImport(Lib)] private static extern int zeInit(uint flags);
@@ -73,9 +77,12 @@ public sealed class LevelZeroSensors
     [DllImport(Lib)] private static extern int zeDeviceGet(IntPtr driver, ref uint count, IntPtr[] devices);
     [DllImport(Lib)] private static extern int zeDeviceGetProperties(IntPtr device, ref DeviceProperties props);
     [DllImport(Lib)] private static extern int zesDeviceEnumFrequencyDomains(IntPtr device, ref uint count, IntPtr[] handles);
+    [DllImport(Lib)] private static extern int zesFrequencyGetProperties(IntPtr handle, ref FreqProperties props);
     [DllImport(Lib)] private static extern int zesFrequencyGetState(IntPtr handle, ref FrequencyState state);
     [DllImport(Lib)] private static extern int zesDeviceEnumTemperatureSensors(IntPtr device, ref uint count, IntPtr[] handles);
     [DllImport(Lib)] private static extern int zesTemperatureGetState(IntPtr handle, ref double celsius);
+    [DllImport(Lib)] private static extern int zesDeviceEnumPowerDomains(IntPtr device, ref uint count, IntPtr[] handles);
+    [DllImport(Lib)] private static extern int zesPowerGetEnergyCounter(IntPtr handle, ref EnergyCounter energy);
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Ansi)]
     private struct DeviceProperties
@@ -104,6 +111,27 @@ public sealed class LevelZeroSensors
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    private struct FreqProperties
+    {
+        public int Stype;
+        public IntPtr PNext;
+        public int Type;
+        public byte OnSubdevice;
+        public uint SubdeviceId;
+        public byte CanControl;
+        public byte IsThrottleEventSupported;
+        public double Min;
+        public double Max;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct EnergyCounter
+    {
+        public ulong Energy;
+        public ulong Timestamp;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     private struct FrequencyState
     {
         public int Stype;
@@ -119,6 +147,8 @@ public sealed class LevelZeroSensors
 
     private bool _initialised;
     private bool _unavailable;
+    private readonly Dictionary<uint, (ulong Energy, ulong Time)> _lastEnergy = [];
+    private readonly Dictionary<uint, double> _lastWatts = [];
 
     /// <summary>
     /// <see langword="true"/> if the last <see cref="Read"/> returned data.
@@ -204,7 +234,7 @@ public sealed class LevelZeroSensors
         return result;
     }
 
-    private static ZeGpu ReadDevice(IntPtr device)
+    private ZeGpu ReadDevice(IntPtr device)
     {
         DeviceProperties props = new() { Stype = DevicePropertiesStype };
         if (zeDeviceGetProperties(device, ref props) != 0)
@@ -218,10 +248,6 @@ public sealed class LevelZeroSensors
             Name = props.Name?.Trim(),
         };
 
-        // Frequency domains come back GPU-core first, then memory where the
-        // adapter has its own. Verified on an Arc A370M, which reports a core
-        // domain plus a ~14 GHz memory domain, and on an Iris Xe, which reports
-        // only the core.
         try
         {
             uint count = 0;
@@ -238,7 +264,22 @@ public sealed class LevelZeroSensors
                             continue;
                         }
 
-                        if (i == 0)
+                        FreqProperties fProps = new() { Stype = FreqPropertiesStype };
+                        if (zesFrequencyGetProperties(handles[i], ref fProps) == 0)
+                        {
+                            if (fProps.Type == FreqDomainGpu && !gpu.CoreMHz.HasValue)
+                            {
+                                gpu.CoreMHz = state.Actual;
+                                continue;
+                            }
+                            if (fProps.Type == FreqDomainMemory && !gpu.MemoryMHz.HasValue)
+                            {
+                                gpu.MemoryMHz = state.Actual;
+                                continue;
+                            }
+                        }
+
+                        if (i == 0 && !gpu.CoreMHz.HasValue)
                         {
                             gpu.CoreMHz = state.Actual;
                         }
@@ -280,6 +321,70 @@ public sealed class LevelZeroSensors
         }
         catch { }
 
+        gpu.Watts = ReadPower(device, props.DeviceId);
         return gpu;
+    }
+
+    private double? ReadPower(IntPtr device, uint deviceId)
+    {
+        try
+        {
+            uint count = 0;
+            if (zesDeviceEnumPowerDomains(device, ref count, null) != 0 || count == 0)
+            {
+                return null;
+            }
+
+            IntPtr[] handles = new IntPtr[count];
+            if (zesDeviceEnumPowerDomains(device, ref count, handles) != 0)
+            {
+                return null;
+            }
+
+            EnergyCounter ec = new();
+            if (zesPowerGetEnergyCounter(handles[0], ref ec) != 0 || (ec.Energy == 0 && ec.Timestamp == 0))
+            {
+                return null;
+            }
+
+            if (!_lastEnergy.TryGetValue(deviceId, out (ulong Energy, ulong Time) prev))
+            {
+                _lastEnergy[deviceId] = (ec.Energy, ec.Timestamp);
+                return null;
+            }
+
+            if (ec.Timestamp <= prev.Time || ec.Energy < prev.Energy)
+            {
+                if (ec.Energy < prev.Energy)
+                {
+                    _lastEnergy[deviceId] = (ec.Energy, ec.Timestamp);
+                    _lastWatts.Remove(deviceId);
+                }
+                return _lastWatts.TryGetValue(deviceId, out double held) ? held : null;
+            }
+
+            ulong dT = ec.Timestamp - prev.Time;
+            if (dT < MinEnergyWindowUs)
+            {
+                return _lastWatts.TryGetValue(deviceId, out double held) ? held : null;
+            }
+
+            ulong dE = ec.Energy - prev.Energy;
+            _lastEnergy[deviceId] = (ec.Energy, ec.Timestamp);
+
+            // Energy is in microjoules and timestamp in microseconds, so dE / dT is watts.
+            double watts = (double)dE / dT;
+            if (watts is < 0 or >= 400)
+            {
+                return null;
+            }
+
+            _lastWatts[deviceId] = watts;
+            return watts;
+        }
+        catch
+        {
+            return null;
+        }
     }
 }

@@ -18,6 +18,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Text;
+using System.Globalization;
 using System.Windows.Forms;
 using YAMDCC.Common.Monitoring;
 
@@ -89,8 +90,9 @@ internal sealed class OverlayForm : Form
         BackColor = Color.Black;
         TransparencyKey = Color.Black;
 
-        Size = new Size(500, 132);
-        Location = new Point(12, 12);
+        float scale = DeviceDpi / 96f;
+        Size = new Size((int)Math.Ceiling(500 * scale), (int)Math.Ceiling(132 * scale));
+        Location = new Point((int)Math.Ceiling(12 * scale), (int)Math.Ceiling(12 * scale));
     }
 
     /// <summary>
@@ -113,8 +115,9 @@ internal sealed class OverlayForm : Form
         Graphics g = e.Graphics;
         g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
 
-        int y = 2;
-        const int rowHeight = 21;
+        float scale = DeviceDpi / 96f;
+        int y = (int)Math.Round(2 * scale);
+        int rowHeight = (int)Math.Round(21 * scale);
 
         // Fixed columns: temperature, load, memory, clock, power. A missing
         // value leaves its column empty rather than shifting the rest left,
@@ -181,7 +184,7 @@ internal sealed class OverlayForm : Form
     /// the column is left blank.
     /// </summary>
     private static (string Text, string Unit)? Cell(double? value, string unit, string format) =>
-        value.HasValue ? (value.Value.ToString(format), unit) : null;
+        value.HasValue ? (value.Value.ToString(format, CultureInfo.InvariantCulture), unit) : null;
 
     /// <summary>Fan duty, supplied by the owner from the service's readings.</summary>
     public int FanPercent { get; set; }
@@ -192,10 +195,13 @@ internal sealed class OverlayForm : Form
     private void DrawRow(Graphics g, int y, string label, Color labelColour,
         (string Text, string Unit)?[] cells)
     {
-        const int labelWidth = 52;
-        const int cellWidth = 78;
+        float scale = DeviceDpi / 96f;
+        int padX = (int)Math.Round(4 * scale);
+        int labelWidth = (int)Math.Round(52 * scale);
+        int cellWidth = (int)Math.Round(78 * scale);
+        int unitOffsetY = (int)Math.Round(4 * scale);
 
-        TextRenderer.DrawText(g, label, _labelFont, new Point(4, y), labelColour,
+        TextRenderer.DrawText(g, label, _labelFont, new Point(padX, y), labelColour,
             TextFormatFlags.NoPadding);
 
         for (int i = 0; i < cells.Length; i++)
@@ -205,12 +211,12 @@ internal sealed class OverlayForm : Form
                 continue;   // column stays empty, but still occupies its slot
             }
 
-            int x = 4 + labelWidth + (i * cellWidth);
+            int x = padX + labelWidth + (i * cellWidth);
             Size size = TextRenderer.MeasureText(g, text, _valueFont, Size.Empty,
                 TextFormatFlags.NoPadding);
             TextRenderer.DrawText(g, text, _valueFont, new Point(x, y), ColValue,
                 TextFormatFlags.NoPadding);
-            TextRenderer.DrawText(g, unit, _unitFont, new Point(x + size.Width + 1, y + 4),
+            TextRenderer.DrawText(g, unit, _unitFont, new Point(x + size.Width + 1, y + unitOffsetY),
                 ColUnit, TextFormatFlags.NoPadding);
         }
     }

@@ -130,10 +130,9 @@ public sealed class SensorSnapshot
 /// <para>
 /// Power comes from the Windows "Energy Meter" performance counters, which
 /// surface the CPU's RAPL energy domains through the in-box Energy Meter
-/// Interface. The <c>Power</c> counter on those instances reads zero on this
-/// hardware, but <c>Energy</c> is a running total, so power is the delta over
-/// time: energy is in nanojoules and time in milliseconds, making
-/// <c>watts = dEnergy / dTime / 1000</c>.
+/// Interface. <c>Energy</c> is a running total in picowatt-hours (pWh, where
+/// 1 pWh = 3.6 nJ) and <c>Time</c> is in milliseconds, making
+/// <c>watts = (dEnergy * 3.6) / dTime / 1e6</c>.
 /// </para>
 /// <para>
 /// This deliberately avoids MSR reads. Tools like HWiNFO get per-component
@@ -299,6 +298,7 @@ public sealed class SystemSensors : IDisposable
     {
         SensorSnapshot s = new();
 
+        bool hadBaseline = HasPowerBaseline;
         s.CpuPackageWatts = ReadWatts(RaplPkg);
         s.CpuCoresWatts = ReadWatts(RaplPP0);
         double? igpuWatts = ReadWatts(RaplPP1);
@@ -324,7 +324,7 @@ public sealed class SystemSensors : IDisposable
 
         s.BatteryWatts = ReadBatteryWatts();
 
-        Dictionary<string, (double Load, double Vram)> gpuPerf = ReadGpuCounters();
+        Dictionary<string, (double Load, double DedicatedVram, double SharedVram)> gpuPerf = ReadGpuCounters();
         foreach (GpuReading a in _adapters)
         {
             GpuReading g = new()
@@ -336,11 +336,15 @@ public sealed class SystemSensors : IDisposable
                 VramTotalMB = a.VramTotalMB,
                 // only the iGPU has a RAPL domain
                 Watts = a.Discrete ? null : igpuWatts,
+                PowerOnCpuPackage = !a.Discrete && hadBaseline && !igpuWatts.HasValue,
             };
-            if (gpuPerf.TryGetValue(a.Luid, out (double Load, double Vram) v))
+            if (gpuPerf.TryGetValue(a.Luid, out (double Load, double DedicatedVram, double SharedVram) v))
             {
                 g.LoadPercent = v.Load;
-                g.VramUsedMB = v.Vram / 1048576.0;
+                double vramBytes = a.Discrete
+                    ? (v.DedicatedVram > 0 || v.SharedVram == 0 ? v.DedicatedVram : v.SharedVram)
+                    : (v.DedicatedVram + v.SharedVram);
+                g.VramUsedMB = vramBytes / 1048576.0;
             }
             s.Gpus.Add(g);
         }
@@ -380,23 +384,19 @@ public sealed class SystemSensors : IDisposable
                 g.CoreMHz ??= z.CoreMHz;
                 g.MemoryMHz ??= z.MemoryMHz;
                 g.TempC ??= z.TempC;
+                if (g.Discrete)
+                {
+                    g.Watts ??= z.Watts;
+                }
                 break;
             }
         }
     }
 
     /// <summary>
-    /// Overlays Intel Control Library telemetry: the graphics tile's own power
-    /// and voltage, which nothing else exposes in user mode.
+    /// Overlays Intel Control Library telemetry: discrete GPU power (when
+    /// Level Zero does not supply it), voltage, and fallback clocks/temps.
     /// </summary>
-    /// <remarks>
-    /// IGCL enumerates adapters in its own order, which is not DXGI's - on the
-    /// test machine the two are reversed - and ctlGetDeviceProperties rejects
-    /// any struct size but its exact internal one, so the PCI ID cannot be read
-    /// back to match on. Instead each IGCL device is matched to the adapter
-    /// whose Level Zero core clock it reports, and anything ambiguous is
-    /// dropped rather than attributed to the wrong GPU.
-    /// </remarks>
     private void EnrichFromIgcl(SensorSnapshot s)
     {
         List<IgclGpu> gpus = _igcl.Read();
@@ -408,36 +408,81 @@ public sealed class SystemSensors : IDisposable
 
         foreach (IgclGpu ig in gpus)
         {
-            if (!ig.CoreMHz.HasValue)
+            GpuReading match = MatchIgclAdapter(s.Gpus, ig);
+            if (match is null)
             {
                 continue;
             }
 
-            GpuReading match = null;
-            int matches = 0;
-            foreach (GpuReading g in s.Gpus)
+            match.CoreMHz ??= ig.CoreMHz;
+            match.Volts ??= ig.Volts;
+            match.TempC ??= ig.TempC;
+
+            // Only apply IGCL energy-counter wattage to discrete GPUs. On hybrid
+            // systems the iGPU's IGCL energy counter tracks platform/package draw
+            // (~8-16 W idle) rather than the iGPU rail (RAPL PP1).
+            if (match.Discrete)
+            {
+                match.Watts ??= ig.Watts;
+                if (match.Watts.HasValue)
+                {
+                    match.PowerOnCpuPackage = false;
+                }
+            }
+        }
+    }
+
+    private static GpuReading MatchIgclAdapter(List<GpuReading> gpus, IgclGpu ig)
+    {
+        if (!string.IsNullOrEmpty(ig.Luid))
+        {
+            foreach (GpuReading g in gpus)
+            {
+                if (string.Equals(g.Luid, ig.Luid, StringComparison.OrdinalIgnoreCase))
+                {
+                    return g;
+                }
+            }
+        }
+
+        if (ig.DeviceId != 0)
+        {
+            GpuReading devMatch = null;
+            int devMatches = 0;
+            foreach (GpuReading g in gpus)
+            {
+                if (g.DeviceId == ig.DeviceId)
+                {
+                    devMatch = g;
+                    devMatches++;
+                }
+            }
+            if (devMatches == 1)
+            {
+                return devMatch;
+            }
+        }
+
+        // Last-resort fallback only when IGCL did not report adapter identity.
+        if (string.IsNullOrEmpty(ig.Luid) && ig.DeviceId == 0 && ig.CoreMHz.HasValue)
+        {
+            GpuReading clkMatch = null;
+            int clkMatches = 0;
+            foreach (GpuReading g in gpus)
             {
                 if (g.CoreMHz.HasValue && Math.Abs(g.CoreMHz.Value - ig.CoreMHz.Value) < 1.0)
                 {
-                    match = g;
-                    matches++;
+                    clkMatch = g;
+                    clkMatches++;
                 }
             }
-
-            // both GPUs sitting at the same clock makes attribution a guess
-            if (matches != 1 || match is null)
+            if (clkMatches == 1)
             {
-                continue;
-            }
-
-            match.Watts ??= ig.Watts;
-            match.Volts ??= ig.Volts;
-            match.TempC ??= ig.TempC;
-            if (ig.Watts.HasValue)
-            {
-                match.PowerOnCpuPackage = false;
+                return clkMatch;
             }
         }
+
+        return null;
     }
 
     /// <summary>
@@ -481,7 +526,11 @@ public sealed class SystemSensors : IDisposable
         for (int i = 0; i < s.Gpus.Count; i++)
         {
             uint idx = (uint)i;
-            s.Gpus[i].CoreMHz = AfterburnerSensors.FindGpu(ab, idx, "core clock");
+            float? coreMHz = AfterburnerSensors.FindGpu(ab, idx, "core clock");
+            if (coreMHz.HasValue)
+            {
+                s.Gpus[i].CoreMHz = coreMHz.Value;
+            }
 
             float? w = AfterburnerSensors.FindGpu(ab, idx, "power");
             if (w.HasValue)
@@ -569,14 +618,10 @@ public sealed class SystemSensors : IDisposable
                 return null;
             }
 
-            // Energy is in nanojoules, time in milliseconds:
-            //   (dE nJ) / (dT ms) = (dE * 1e-9 J) / (dT * 1e-3 s)
-            //                     = (dE / dT) * 1e-6 W
-            // so the divisor is 1e6, not 1e3. Getting this wrong made the CPU
-            // package read ~16,849 W, which the sanity check below then threw
-            // away as nonsense - hence "n/a" rather than an obviously wrong
-            // number.
-            double watts = dE / dT / 1e6;
+            // Energy is in picowatt-hours (pWh = 3.6e-9 J), time in milliseconds:
+            //   (dE pWh) / (dT ms) = (dE * 3.6e-9 J) / (dT * 1e-3 s)
+            //                      = (dE * 3.6 / dT) * 1e-6 W
+            double watts = dE * 3.6 / dT / 1e6;
 
             // a counter wrap or a stall produces nonsense; drop it rather than
             // display a spike
@@ -597,7 +642,7 @@ public sealed class SystemSensors : IDisposable
 
     #region GPU
     /// <summary>
-    /// Per-adapter load and dedicated memory, keyed by LUID.
+    /// Per-adapter load (max across engines) and dedicated/shared memory, keyed by LUID.
     /// </summary>
     /// <remarks>
     /// Uses the formatted WMI perf classes rather than
@@ -605,9 +650,10 @@ public sealed class SystemSensors : IDisposable
     /// of per-process instances that churn constantly, so constructing counter
     /// objects for each of them every tick is far too slow.
     /// </remarks>
-    private static Dictionary<string, (double Load, double Vram)> ReadGpuCounters()
+    private static Dictionary<string, (double Load, double DedicatedVram, double SharedVram)> ReadGpuCounters()
     {
-        Dictionary<string, (double Load, double Vram)> result = [];
+        Dictionary<string, (double Load, double DedicatedVram, double SharedVram)> result = [];
+        Dictionary<string, Dictionary<string, double>> engineLoadByLuid = [];
 
         try
         {
@@ -627,19 +673,35 @@ public sealed class SystemSensors : IDisposable
                     continue;
                 }
 
+                string engine = EngineOf(name);
                 double util = Convert.ToDouble(o["UtilizationPercentage"], CultureInfo.InvariantCulture);
-                result.TryGetValue(luid, out (double Load, double Vram) cur);
-                result[luid] = (cur.Load + util, cur.Vram);
+
+                if (!engineLoadByLuid.TryGetValue(luid, out Dictionary<string, double> engines))
+                {
+                    engines = [];
+                    engineLoadByLuid[luid] = engines;
+                }
+                engines.TryGetValue(engine, out double curEng);
+                engines[engine] = curEng + util;
+            }
+
+            foreach (KeyValuePair<string, Dictionary<string, double>> kv in engineLoadByLuid)
+            {
+                double maxEngine = 0;
+                foreach (double engLoad in kv.Value.Values)
+                {
+                    if (engLoad > maxEngine)
+                    {
+                        maxEngine = engLoad;
+                    }
+                }
+                result[kv.Key] = (Math.Min(maxEngine, 100.0), 0, 0);
             }
         }
         catch { }
 
         try
         {
-            // NOTE: DedicatedUsage reads 0 for every adapter on this hardware,
-            // including the discrete one - the actual working set is reported
-            // under SharedUsage. Using DedicatedUsage alone left VRAM showing a
-            // permanent 0 MB, so both are summed.
             using ManagementObjectSearcher s = new(
                 "SELECT Name, DedicatedUsage, SharedUsage FROM Win32_PerfFormattedData_GPUPerformanceCounters_GPUAdapterMemory");
             foreach (ManagementBaseObject o in s.Get())
@@ -656,16 +718,21 @@ public sealed class SystemSensors : IDisposable
                     continue;
                 }
 
-                double vram =
-                    Convert.ToDouble(o["DedicatedUsage"], CultureInfo.InvariantCulture) +
-                    Convert.ToDouble(o["SharedUsage"], CultureInfo.InvariantCulture);
-                result.TryGetValue(luid, out (double Load, double Vram) cur);
-                result[luid] = (cur.Load, cur.Vram + vram);
+                double ded = Convert.ToDouble(o["DedicatedUsage"], CultureInfo.InvariantCulture);
+                double shr = Convert.ToDouble(o["SharedUsage"], CultureInfo.InvariantCulture);
+                result.TryGetValue(luid, out (double Load, double DedicatedVram, double SharedVram) cur);
+                result[luid] = (cur.Load, cur.DedicatedVram + ded, cur.SharedVram + shr);
             }
         }
         catch { }
 
         return result;
+    }
+
+    private static string EngineOf(string instanceName)
+    {
+        int i = instanceName.IndexOf("phys_", StringComparison.Ordinal);
+        return i >= 0 ? instanceName.Substring(i) : "_default";
     }
 
     /// <summary>

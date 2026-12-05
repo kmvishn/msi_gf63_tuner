@@ -13,14 +13,18 @@
         <LangVersion>13.0</LangVersion>
         <PackageLicenseExpression>GPL-3.0-or-later</PackageLicenseExpression>
         <PlatformTarget>AnyCPU</PlatformTarget>
+        <Prefer32Bit>false</Prefer32Bit>
+        <Deterministic>true</Deterministic>
         <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
         <RuntimeIdentifiers>win7-x64;win7-x86;win-x64;win-x86</RuntimeIdentifiers>
         <TargetFramework>net48</TargetFramework>
-        <VersionPrefix>2.0.0</VersionPrefix>
-        <VersionSuffix>dev</VersionSuffix>
+        <VersionPrefix>2.1.0</VersionPrefix>
+        <VersionSuffix>release</VersionSuffix>
     </PropertyGroup>
     <PropertyGroup Condition="'$(Configuration)'=='Release'">
         <DebugType>none</DebugType>
+        <DebugSymbols>false</DebugSymbols>
+        <Optimize>true</Optimize>
     </PropertyGroup>
     <!--
         Supplies the .NET Framework 4.8 reference assemblies as a NuGet package

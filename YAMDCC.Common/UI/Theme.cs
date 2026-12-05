@@ -107,7 +107,7 @@ public static class Theme
             int on = 1;
             if (DwmSetWindowAttribute(window.Handle, DWMWA_USE_IMMERSIVE_DARK_MODE, ref on, sizeof(int)) != 0)
             {
-                DwmSetWindowAttribute(window.Handle, DWMWA_USE_IMMERSIVE_DARK_MODE_OLD, ref on, sizeof(int));
+                _ = DwmSetWindowAttribute(window.Handle, DWMWA_USE_IMMERSIVE_DARK_MODE_OLD, ref on, sizeof(int));
             }
         }
         catch (DllNotFoundException)
