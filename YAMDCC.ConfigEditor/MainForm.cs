@@ -435,9 +435,17 @@ internal sealed partial class MainForm : Form
                             lblRPM4,
                         ];
 
-                        for (int i = 0; i < rpms.Length || i < rpmLabels.Length; i++)
+                        int rpmCount = Math.Min(rpms.Length, rpmLabels.Length);
+                        for (int i = 0; i < rpmCount; i++)
                         {
                             rpmLabels[i].Text = $"{(rpms[i] > -1 ? rpms[i] : 0)} RPM";
+                        }
+
+                        // Clear any labels the service did not report so stale
+                        // RPM values are not left on screen.
+                        for (int i = rpmCount; i < rpmLabels.Length; i++)
+                        {
+                            rpmLabels[i].Text = "0 RPM";
                         }
 
                         if (rpms.Length > 0 && rpms[0] > 0 && lblHeaderCpu != null)

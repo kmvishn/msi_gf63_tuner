@@ -581,14 +581,14 @@ Add-Item 28 gaming 'Fortnite on high-performance GPU (Arc) (HKCU)' {
     Set-ItemProperty $GpuPrefKey -Name $FortniteExe -Value 'GpuPreference=2;' -Type String
 } -Hkcu
 
-# [28b] Daily apps (IDE, ConfigEditor) bound to power-saving iGPU (Iris Xe).
+# [28b] Daily apps (IDE, MSI GF63 Tuner) bound to power-saving iGPU (Iris Xe).
 #       WHY: prevents desktop & utility apps from waking or allocating VRAM on the Arc dGPU.
 #       REVERT: Remove-ItemProperty HKCU:\Software\Microsoft\DirectX\UserGpuPreferences -Name '<exe path>'
 $iGpuApps = @(
     "$env:LOCALAPPDATA\Programs\Antigravity IDE\Antigravity IDE.exe"
 )
-$cfgEditor = (Get-ChildItem -Path "$env:ProgramFiles" -Filter 'ConfigEditor.exe' -Recurse -EA 0 | Select-Object -First 1).FullName
-if ($cfgEditor) { $iGpuApps += $cfgEditor }
+$tunerExe = (Get-ChildItem -Path "$env:ProgramFiles" -Filter 'msi_gf63_tuner.exe' -Recurse -EA 0 | Select-Object -First 1).FullName
+if ($tunerExe) { $iGpuApps += $tunerExe }
 Add-Item '28b' gaming 'Dev & utility apps on power-saving GPU (Iris Xe) (HKCU)' {
     $present = @($iGpuApps | Where-Object { Test-Path $_ })
     if (-not $present.Count) { return SkipRes 'none present' }

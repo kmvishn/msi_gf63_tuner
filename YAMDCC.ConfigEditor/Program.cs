@@ -55,8 +55,9 @@ internal static class Program
             try
             {
                 Logger svcLog = CreateLogger();
-                EmbeddedService = new YAMDCC.Service.FanControlService(svcLog);
-                EmbeddedService.StartInProcess();
+                YAMDCC.Service.FanControlService svc = new(svcLog);
+                svc.StartInProcess();
+                EmbeddedService = svc;
             }
             catch (Exception ex)
             {

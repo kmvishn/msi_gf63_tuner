@@ -176,12 +176,12 @@ MSI Center drives the **same** interface — `MSIWMIACPI2.dll` contains
 `MSI_ACPI`, `PNP0C14`, `Set_Fan`, `Set_Temperature`, `Set_Thermal`, `Set_AP` —
 so YAMDCC is not poking unknown registers; it reimplements MSI's own ACPI path.
 
-## Known issue carried from upstream
+## Dependency note (updated 2026-12-12)
 
-`MessagePack 3.1.4` (used by `YAMDCC.IPC`) has known advisories, including a
-high-severity one. It is only used for the local named pipe between the service
-and the UI, and the pipe's SDDL restricts access to SYSTEM and Administrators —
-but it is worth bumping if this is kept long-term.
+`MessagePack` was upgraded from `3.1.4` to `3.1.12` (used by `YAMDCC.IPC`),
+which clears the known v3-line advisories. It is only used for the local named
+pipe between the embedded engine and the UI, and the pipe's SDDL restricts
+access to SYSTEM and Administrators.
 
 ## Current installed state (as of the first successful run)
 
@@ -196,9 +196,10 @@ but it is worth bumping if this is kept long-term.
 | EC fan mode | `Advanced` (0x8D), running the stock table |
 | MSI Center | all 3 services **Stopped**, StartType still **Automatic** |
 
-`UseWMI2=true` is load-bearing. If `GlobalConfig.xml` is lost or reset, the
-service falls back to the WinRing0 backend, fails to find the driver we
-deleted, and will not start.
+`UseWMI2=true` is load-bearing. `FanControlService` also selects WMI2 whenever
+the WinRing0 driver file is absent, and the driver is no longer copied to build
+outputs, so a missing `GlobalConfig.xml` still resolves to the driverless WMI2
+backend.
 
 ### What a reboot does right now
 
@@ -312,19 +313,15 @@ cp LICENSE.md YAMDCC.ConfigEditor/bin/Release/net48/
 Tools/InnoSetup/ISCC.exe /O+ /DBuildConfig=Release Installer/YAMDCC-Setup.iss
 ```
 
-Produces `Output/YAMDCC-v2.0.0-dev-Release-setup.exe` (~2.7 MB). Two changes to
-`Installer/YAMDCC-Setup.iss`:
+Produces `Output/msi_gf63_tuner-v2.1.1-Release-setup.exe`. The installer now
+matches the standalone architecture:
 
-1. `AppVer`/`AppVerFriendly` were left at **1.2.1** while the assemblies moved
-   to 2.0.0-dev, so the installer registered itself in Add/Remove Programs as
-   v1.2.1 while installing v2.0.0-dev binaries.
-2. **EC Inspector removed from the `full` install type.** It is the only
-   component that ships `WinRing0.sys` (the driver Defender flags) and it
-   cannot work on a WMI2 machine at all — `Wmi2FanController.ReadECByte`/
-   `WriteECByte` throw `NotSupportedException`. Still selectable under a Custom
-   install for WinRing0-backend laptops.
-
-The installer runs `InstallUtil.exe` against `yamdccsvc.exe`, which installs the
-service as **Automatic** (unlike the manual `sc create` used during testing) and
-starts it. Delete the hand-made `yamdccsvc` service first, or `InstallUtil` will
-fail because the service already exists.
+1. `AppVer`/`AppVerFriendly` track `Directory.build.props` (`VersionPrefix`).
+2. The required `main` component installs only the ILRepacked
+   `msi_gf63_tuner.exe` (plus its `.config`, icon, license, and a seed config
+   when ProgramData has none). The CLI is optional.
+3. No `yamdccsvc` Windows service is installed or started. Legacy `yamdccsvc`
+   services and hotkey-handler logon tasks from older installs are removed
+   during install/uninstall.
+4. `WinRing0*.sys` is never packaged, and `YAMDCC.ECAccess` no longer copies it
+   to build outputs.

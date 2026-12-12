@@ -645,7 +645,7 @@ internal sealed partial class MainForm : Form
         switch (hk.Action)
         {
             case HotkeyAction.OpenConfEditor:
-                string pathCE = Path.GetFullPath(@".\ConfigEditor.exe");
+                string pathCE = Path.GetFullPath(@".\msi_gf63_tuner.exe");
                 try
                 {
                     Process.Start(pathCE);
@@ -653,7 +653,7 @@ internal sealed partial class MainForm : Form
                 catch (Win32Exception ex)
                 {
                     Utils.ShowError(
-                        $"Failed to open Config Editor\n" +
+                        $"Failed to open MSI GF63 Tuner\n" +
                         $"(located at: {pathCE}):\n" +
                         $"{ex.Message} ({ex.NativeErrorCode})");
                 }

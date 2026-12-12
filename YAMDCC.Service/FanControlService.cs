@@ -135,14 +135,21 @@ internal sealed class FanControlService : ServiceBase
                     "Uninstall MSI Center or disable the above services to use YAMDCC.");
             }
 
+            bool fcInitialized;
             try
             {
-                FC.Init();
+                fcInitialized = FC.Init();
             }
             catch (Win32Exception)
             {
                 ExitCode = 1;
                 throw;
+            }
+
+            if (!fcInitialized)
+            {
+                ExitCode = 1;
+                throw new InvalidOperationException("Failed to initialize the fan controller backend.");
             }
 
             // Load the last applied YAMDCC config.
@@ -364,7 +371,7 @@ internal sealed class FanControlService : ServiceBase
                 sendSuccessMsg = false;
                 cmdSuccess = true;
                 IPCServer.PushMessage(new ServiceResponse(
-                    Response.KeySwapSupported, FC.IsWinFnSwapSupported(Config.IsNewEC)));
+                    Response.KeySwapSupported, FC.IsWinFnSwapSupported(Config.IsNewEC)), id);
                 break;
             case Command.SetKeySwap:
             {

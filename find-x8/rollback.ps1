@@ -120,7 +120,7 @@ $packagesToEnable = if ($hasSnapshot) {
     @($snapshot.newlyDisabled)
 } else {
     @(
-        "com.oplus.logkit", "com.debug.loggerui", "com.oplus.statistics.rom",
+        "com.oplus.logkit", "com.debug.loggerui",
         "com.oplus.postmanservice", "com.oplus.trafficmonitor", "com.oplus.onetrace",
         "com.oplus.member",
         "com.oplus.tips", "com.oplus.contentportal", "com.oplus.upgradeguide",

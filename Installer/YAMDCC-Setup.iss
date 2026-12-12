@@ -1,24 +1,21 @@
-; Defined when compiled via GitHub Actions. Uncomment one of the below when compiling locally.
-;#define BuildConfig "Debug"
-;#define BuildConfig "Release"
+; Defined when compiled via CI. Uncomment one of the below when compiling locally.
+; #define BuildConfig "Debug"
+; #define BuildConfig "Release"
 
-; Define constants used in other sections of the installer.
-#define AppName "msi_gf63_tuner"
-#define AppNameCE "Config Editor"
-#define AppNameHH "Hotkey Handler"
-; NOTE: these were left at 1.2.1 while Directory.build.props moved to
-; 2.0.0-dev, so the installer registered itself in Add/Remove Programs as
-; v1.2.1 while installing v2.0.0-dev binaries. Kept in sync here.
+; Keep AppVer in sync with Directory.build.props (VersionPrefix).
 ; AppVer is also used for OutputBaseFilename.
-#define AppVer "2.0.0-dev"
-#define AppVerFriendly "2.0.0-dev"
+#define AppName "msi_gf63_tuner"
+#define AppVer "2.1.1"
+#define AppVerFriendly "2.1.1"
 #define AppPublisher "kmvishn"
-#define AppURL "https://codeberg.org/Sparronator9999/YAMDCC"
-; upstream project this is forked from (kept for the support/update links)
-#define AppExeCE "ConfigEditor.exe"
-#define AppExeHH "HotkeyHandler.exe"
-#define AppExeSvc "yamdccsvc.exe"
-#define AppExeUpdater "Updater.exe"
+#define AppURL "https://github.com/kmvishn/msi_gf63_tuner"
+; The standalone app embeds the fan-control engine; no Windows service is installed.
+#define AppExe "msi_gf63_tuner.exe"
+#define AppExeCLI "yamdcc.exe"
+; Legacy names from the pre-standalone YAMDCC architecture. They are only used
+; to clean up installations from before the single-binary architecture.
+#define LegacyServiceName "yamdccsvc"
+#define LegacyHotkeyTask "msi_gf63_tuner hotkey handler"
 
 ; Used to determine which Win32 function to use (ANSI or Unicode version).
 ; Should resolve to "W" since Inno Setup 6 and later since the Unicode version is always used in that case.
@@ -32,7 +29,6 @@
 AllowNetworkDrive=no
 AllowUNCPath=no
 ; NOTE: The value of AppId uniquely identifies this application. Do not use the same AppId value in installers for other applications.
-; (To generate a new GUID, click Tools | Generate GUID inside the IDE.)
 AppId={{AFE03526-3AAD-40FA-AF49-03A0150C4229}
 AppName={#AppName}
 AppVersion={#AppVerFriendly} ({#BuildConfig})
@@ -45,16 +41,18 @@ ArchitecturesInstallIn64BitMode=x64compatible
 Compression=lzma/ultra64
 DefaultDirName={autopf}\{#AppPublisher}\{#AppName}
 DisableProgramGroupPage=yes
-DisableWelcomePage=no
 LicenseFile=Installer\LICENSE.rtf
 LZMANumFastBytes=273
 OutputBaseFilename={#AppName}-v{#AppVer}-{#BuildConfig}-setup
+; The app needs elevation, but let the user choose per-user install if desired so
+; {userdesktop}/{userprograms} remain valid in least-privilege mode.
+PrivilegesRequiredOverridesAllowed=dialog
 SetupIconFile=YAMDCC.Updater\fan-update.ico
 SetupMutex=YAMDCC-Setup-{{AFE03526-3AAD-40FA-AF49-03A0150C4229}
 SolidCompression=yes
 SourceDir=..
 Uninstallable=not IsPortableMode
-UninstallDisplayIcon={app}\{#AppExeCE}
+UninstallDisplayIcon={app}\{#AppExe}
 WizardStyle=modern
 WizardImageFile=Installer\setup.bmp
 WizardSmallImageFile=Installer\setup-small.bmp
@@ -64,184 +62,99 @@ english.StartMenu=Start menu:
 english.StartIcons=Create Start menu shortcuts
 english.DeskIcons=Create desktop icons
 english.DeskIconsCommon=For all users
-english.DeskIconsUser=For the current user only
-english.LaunchCE=Launch config editor
+english.LaunchApp=Launch MSI GF63 Tuner
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Components]
-Name: "main"; Description: "Fan control service and common libraries (required)"; Types: full compact custom; Flags: fixed
-Name: "cli"; Description: "CLI"; types: full
-Name: "confeditor"; Description: "Config Editor"; Types: full compact
-; EC Inspector needs the WinRing0 kernel driver (the one Windows Defender
-; flags), and cannot work on a WMI2 laptop at all - Wmi2FanController's
-; ReadECByte/WriteECByte throw NotSupportedException. Removed from the "full"
-; type so a default install stays driverless; still available under Custom for
-; WinRing0-backend laptops.
-; NOTE: excluding this component alone is NOT enough to keep the driver out -
-; WinRing0.sys also lands in the Service build output, so the "main" component
-; below excludes it explicitly.
-Name: "ecinspect"; Description: "EC Inspector (requires the WinRing0 driver; not usable on WMI2 laptops)"
-Name: "hkhandler"; Description: "Hotkey Handler"; Types: full
-Name: "updater"; Description: "Updater"; Types: full compact
+Name: "main"; Description: "MSI GF63 Tuner standalone app (required; embedded fan-control engine)"; Types: full compact custom; Flags: fixed
+Name: "cli"; Description: "Command-line interface (yamdcc.exe)"; Types: full
 
 [Tasks]
 Name: "starticons"; Description: "{cm:StartIcons}"; GroupDescription: "{cm:StartMenu}"
-; Desktop icons default to ON (they were "unchecked" before), with the
-; all-users variant preselected, so a plain Next-Next-Finish install actually
-; leaves something clickable on the desktop.
 Name: "deskicons"; Description: "{cm:DeskIcons}"; GroupDescription: "{cm:AdditionalIcons}"
 Name: "deskicons\common"; Description: "{cm:DeskIconsCommon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: exclusive
-Name: "deskicons\user"; Description: "{cm:DeskIconsUser}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: exclusive unchecked
 
 [Files]
-Source: "YAMDCC.Service\bin\{#BuildConfig}\net48\*"; DestDir: "{app}"; Excludes: "WinRing0*.sys"; Flags: ignoreversion recursesubdirs createallsubdirs; Components: main
+; Single-binary standalone app (ILRepack output). Never package WinRing0.
+Source: "YAMDCC.ConfigEditor\bin\{#BuildConfig}\net48\msi_gf63_tuner.exe"; DestDir: "{app}"; Flags: ignoreversion; Components: main
+Source: "YAMDCC.ConfigEditor\bin\{#BuildConfig}\net48\msi_gf63_tuner.exe.config"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist; Components: main
+Source: "YAMDCC.ConfigEditor\fan.ico"; DestDir: "{app}"; Flags: ignoreversion; Components: main
+Source: "LICENSE.md"; DestDir: "{app}"; Flags: ignoreversion; Components: main
+; Optional CLI. Its support DLLs stay alongside yamdcc.exe; the GUI itself remains single-file.
 Source: "YAMDCC.CLI\bin\{#BuildConfig}\net48\*"; DestDir: "{app}"; Excludes: "WinRing0*.sys"; Flags: ignoreversion recursesubdirs createallsubdirs; Components: cli
-Source: "YAMDCC.ConfigEditor\bin\{#BuildConfig}\net48\*"; DestDir: "{app}"; Excludes: "WinRing0*.sys"; Flags: ignoreversion recursesubdirs createallsubdirs; Components: confeditor
-Source: "YAMDCC.ECInspector\bin\{#BuildConfig}\net48\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Components: ecinspect
-Source: "YAMDCC.HotkeyHandler\bin\{#BuildConfig}\net48\*"; DestDir: "{app}"; Excludes: "WinRing0*.sys"; Flags: ignoreversion recursesubdirs createallsubdirs; Components: hkhandler
-Source: "YAMDCC.Updater\bin\{#BuildConfig}\net48\*"; DestDir: "{app}"; Excludes: "WinRing0*.sys"; Flags: ignoreversion recursesubdirs createallsubdirs; Components: updater; Check: Not IsPortableMode
+; Seed ProgramData only when no config exists yet, so upgrades never overwrite user curves.
+Source: "Configs-V2\MSI-Thin-GF63-12HW.xml"; DestDir: "{commonappdata}\Sparronator9999\YAMDCC"; DestName: "CurrentConfigV2.xml"; Flags: uninsneveruninstall recursesubdirs createallsubdirs; Check: not IsPortableMode and not ConfigExists; Components: main
 
 [Icons]
-; The config editor IS the app, so it gets a top-level shortcut named after the
-; program. Previously it was buried as "msi_gf63_tuner\Config Editor", which
-; meant typing the program's name in the Start menu found a folder rather than
-; something you could launch.
-Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExeCE}"; Comment: "Fan control and tuning for the MSI GF63 Thin 12HW"; Tasks: starticons; Check: not IsPortableMode; Components: confeditor
-Name: "{autoprograms}\{#AppName} {#AppNameHH}"; Filename: "{app}\{#AppExeHH}"; Comment: "MSI hotkey handler for {#AppName}"; Tasks: starticons; Check: not IsPortableMode; Components: hkhandler
-
-Name: "{commondesktop}\{#AppName}"; Filename: "{app}\{#AppExeCE}"; Comment: "Fan control and tuning for the MSI GF63 Thin 12HW"; Tasks: deskicons\common; Components: confeditor
-Name: "{commondesktop}\{#AppName} {#AppNameHH}"; Filename: "{app}\{#AppExeHH}"; Tasks: deskicons\common; Components: hkhandler
-Name: "{userdesktop}\{#AppName}"; Filename: "{app}\{#AppExeCE}"; Comment: "Fan control and tuning for the MSI GF63 Thin 12HW"; Tasks: deskicons\user; Components: confeditor
-Name: "{userdesktop}\{#AppName} {#AppNameHH}"; Filename: "{app}\{#AppExeHH}"; Tasks: deskicons\user; Components: hkhandler
+Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"; Comment: "Fan control and tuning for the MSI GF63 Thin 12HW"; Tasks: starticons; Check: not IsPortableMode; Components: main
+Name: "{commondesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; IconFilename: "{app}\fan.ico"; Comment: "Fan control and tuning for the MSI GF63 Thin 12HW"; Tasks: deskicons\common; Components: main
 
 [Run]
-Filename: "{dotnet40}\InstallUtil.exe"; Parameters: """{app}\yamdccsvc.exe"""; StatusMsg: "Installing fan control service..."; Check: ShouldInstallService; Flags: logoutput runhidden
-Filename: "{sys}\net.exe"; Parameters: "start yamdccsvc"; StatusMsg: "Starting fan control service..."; Check: not IsPortableMode; Flags: logoutput runhidden
-; Run YAMDCC updater to show "YAMDCC has been updated successfully" message
-; if run silently, otherwise run Config Editor (if selected during setup)
-Filename: "{app}\{#AppExeUpdater}"; Parameters: "--updated"; Flags: postinstall skipifnotsilent; Components: updater
-Filename: "{app}\{#AppExeCE}"; Description: "{cm:LaunchCE}"; Flags: nowait postinstall runascurrentuser skipifsilent; Components: confeditor
+; Remove leftovers from the legacy service-based architecture. The standalone
+; app embeds the engine and talks over the YAMDCC-Server named pipe instead.
+Filename: "{sys}\net.exe"; Parameters: "stop {#LegacyServiceName}"; StatusMsg: "Stopping legacy YAMDCC service..."; Check: not IsPortableMode and LegacyServiceExists; Flags: logoutput runhidden
+Filename: "{sys}\sc.exe"; Parameters: "delete {#LegacyServiceName}"; StatusMsg: "Removing legacy YAMDCC service..."; Check: not IsPortableMode and LegacyServiceExists; Flags: logoutput runhidden
+Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /TN ""{#LegacyHotkeyTask}"" /F"; StatusMsg: "Removing legacy hotkey-handler task..."; Check: not IsPortableMode; Flags: logoutput runhidden
+Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchApp}"; Flags: nowait postinstall runascurrentuser skipifsilent; Components: main
 
-; Autostart the hotkey handler at logon, as a SCHEDULED TASK rather than a
-; Run key.
-;
-; HotkeyHandler.exe is manifested requireAdministrator. An HKLM\...\Run entry
-; cannot elevate, so Windows silently never launches it - the original entry
-; here was doubly broken, since it also declared a ValueName with no ValueData
-; and wrote an empty string. A logon task with /RL HIGHEST is the supported way
-; to start an elevated app without a UAC prompt at every sign-in.
-Filename: "{sys}\schtasks.exe"; Parameters: "/Create /TN ""{#AppName} hotkey handler"" /TR ""\""{app}\{#AppExeHH}\"""" /SC ONLOGON /RU ""{username}"" /RL HIGHEST /F"; StatusMsg: "Registering hotkey handler autostart..."; Flags: logoutput runhidden; Components: hkhandler; Check: not IsPortableMode
-
-[Registry]
-; (the old Run-key autostart lived here; see the scheduled task in [Run] above)
-; Left as an uninstall cleanup so the broken empty value from earlier installs
-; is removed rather than orphaned.
-Root: HKLM; Subkey: "SOFTWARE\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "msi_gf63_tuner hotkey handler"; Flags: deletevalue uninsdeletevalue
-
-; Stop and uninstall YAMDCC service before deleting program files
-; TODO: better YAMDCC service stop/uninstall
 [UninstallRun]
-Filename: "{app}\{#AppExeUpdater}"; Parameters: "--setautoupdate false"; RunOnceId: "NoAutoUpdate"; Components: updater
-Filename: "{sys}\net.exe"; Parameters: "stop yamdccsvc"; RunOnceId: "StopSvc"; Flags: logoutput runhidden
-Filename: "{dotnet40}\InstallUtil.exe"; Parameters: "/u ""{app}\yamdccsvc.exe"""; RunOnceId: "DelSvc"; Flags: logoutput runhidden
-; remove the hotkey handler's logon task (see [Run])
-Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /TN ""{#AppName} hotkey handler"" /F"; RunOnceId: "DelHHTask"; Flags: logoutput runhidden
+Filename: "{sys}\net.exe"; Parameters: "stop {#LegacyServiceName}"; RunOnceId: "StopLegacySvc"; Flags: logoutput runhidden
+Filename: "{sys}\sc.exe"; Parameters: "delete {#LegacyServiceName}"; RunOnceId: "DeleteLegacySvc"; Flags: logoutput runhidden
+Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /TN ""{#LegacyHotkeyTask}"" /F"; RunOnceId: "DeleteLegacyHHTask"; Flags: logoutput runhidden
 
-; Remove logs left behind by running InstallUtil while uninstalling the YAMDCC service.
 [UninstallDelete]
-Type: files; Name: "{app}\InstallUtil.InstallLog"
-Type: files; Name: "{app}\yamdccsvc.InstallLog"
+Type: dirifempty; Name: "{commonappdata}\Sparronator9999\YAMDCC\Logs"
 
 [Code]
 const
   SC_MANAGER_CONNECT = $0001;
-
-  SERVICE_CONTROL_STOP = $00000001;
-
-  SERVICE_STOPPED = $00000001;
-  SERVICE_START_PENDING = $00000002;
-  SERVICE_STOP_PENDING = $00000003;
-  SERVICE_RUNNING = $00000004;
-  SERVICE_CONTINUE_PENDING = $00000005;
-  SERVICE_PAUSE_PENDING = $00000006;
-  SERVICE_PAUSED = $00000007;
-
-  ERROR_SERVICE_DOES_NOT_EXIST = $0424;
-
-type
-  TServiceStatus = record
-    dwServiceType: DWORD;
-    dwCurrentState: DWORD;
-    dwControlsAccepted: DWORD;
-    dwWin32ExitCode: DWORD;
-    dwServiceSpecificExitCode: DWORD;
-    dwCheckPoint: DWORD;
-    dwWaitHint: DWORD;
-  end;
+  SERVICE_QUERY_STATUS = $0004;
 
 var
-  ServiceInstalled: Boolean;
   SetupTypePage: TInputOptionWizardPage;
-  PrepareToInstallProgressPage: TOutputProgressWizardPage;
   PathWarningPage: TOutputMsgWizardPage;
 
-function OpenService(hSCManager: THandle; lpServiceName: string; dwDesiredAccess: DWORD): THandle;
-  external 'OpenService{#AW}@advapi32.dll stdcall';
 function OpenSCManager(lpMachineName: string; lpDatabaseName: string; dwDesiredAccess: DWORD): THandle;
   external 'OpenSCManager{#AW}@advapi32.dll stdcall';
-function QueryServiceStatus(hService: THandle; out lpServiceStatus: TServiceStatus): BOOL;
-  external 'QueryServiceStatus@advapi32.dll stdcall';
+function OpenService(hSCManager: THandle; lpServiceName: string; dwDesiredAccess: DWORD): THandle;
+  external 'OpenService{#AW}@advapi32.dll stdcall';
 function CloseServiceHandle(hSCObject: THandle): BOOL;
   external 'CloseServiceHandle@advapi32.dll stdcall';
-function ControlService(hService: THandle; dwControl: DWORD; out lpServiceStatus: TServiceStatus): BOOL;
-  external 'ControlService@advapi32.dll stdcall';
-
-function GetWin32ErrorMsg: String;
-begin
-  Result := SysErrorMessage(DllGetLastError()) + ' (' + IntToStr(DllGetLastError()) + ')';
-end;
 
 function IsPortableMode: Boolean;
 begin
   Result := SetupTypePage.SelectedValueIndex = 1;
 end;
 
-function ShouldInstallService: Boolean;
+function ConfigExists: Boolean;
 begin
-  if IsPortableMode then
-    Result := False
-  else
-    Result := not ServiceInstalled;
+  Result := FileExists(ExpandConstant('{commonappdata}\Sparronator9999\YAMDCC\CurrentConfigV2.xml'));
 end;
 
-function GetServiceImagePath(const ServiceName: String): String;
-  var
-    ImagePath: String;
+function LegacyServiceExists: Boolean;
+var
+  hSCM: THandle;
+  hService: THandle;
 begin
-  if RegQueryStringValue(HKEY_LOCAL_MACHINE, 'SYSTEM\CurrentControlSet\Services\' + ServiceName, 'ImagePath', ImagePath) then
-    Result := ImagePath
-  else
-    Result := '';
-end;
-
-// Based on: https://stackoverflow.com/q/70208868
-function NormaliseFilePath(Path: String): String;
-begin
-  // Normalise the provided file path. The below code:
-  // - Removes surrounding quotes from a path,
-  // - Normalises a sequence of any slashes to one backslash (e.g. '//' -> '\'), except for leading backslashes in UNC paths (e.g. '\\.\'),
-  // - Resolves relative paths,
-  // - Removes the trailing backslash (if any),
-  // - Returns the normalised path.
-  Result := RemoveBackslashUnlessRoot(ExpandFileName(RemoveQuotes(Path)));
+  Result := False;
+  hSCM := OpenSCManager('', '', SC_MANAGER_CONNECT);
+  if hSCM <> 0 then
+  begin
+    hService := OpenService(hSCM, '{#LegacyServiceName}', SERVICE_QUERY_STATUS);
+    if hService <> 0 then
+    begin
+      Result := True;
+      CloseServiceHandle(hService);
+    end;
+    CloseServiceHandle(hSCM);
+  end;
 end;
 
 function InitializeSetup: Boolean;
 begin
   // make sure .NET Framework 4.8 or later is installed
-  // (it should be by default on Windows 10 and 11, but I KNOW someone will try to run this on Windows 7...)
   Result := IsDotNetInstalled(net48, 0)
   if not Result then
     SuppressibleMsgBox(FmtMessage(SetupMessage(msgWinVersionTooLowError), ['.NET Framework', '4.8']), mbCriticalError, MB_OK, IDOK);
@@ -251,8 +164,7 @@ procedure InitializeWizard;
 var
   S: String;
 begin
-  // https://stackoverflow.com/a/25811746
-  SetupTypePage := CreateInputOptionPage(wpLicense, 'Setup type', 'How to install YAMDCC', 'Should YAMDCC be installed like any other app, or just extracted to a selected directory?', True, False);
+  SetupTypePage := CreateInputOptionPage(wpLicense, 'Setup type', 'How to install MSI GF63 Tuner', 'Should MSI GF63 Tuner be installed like any other app, or just extracted to a selected directory?', True, False);
   SetupTypePage.Add('Standard install (select this option if unsure)');
   SetupTypePage.Add('Portable mode (extract files only)');
   SetupTypePage.Values[0] := True;
@@ -260,11 +172,10 @@ begin
 
   S := SetupMessage(msgPreparingDesc);
   StringChange(S, '[name]', '{#AppName}')
-  PrepareToInstallProgressPage := CreateOutputProgressPage(SetupMessage(msgWizardPreparing), S);
 
   // Create a custom wizard page to be shown if the CLI is going to be installed
   PathWarningPage := CreateOutputMsgPage(wpSelectComponents, 'Important', 'CLI is not added to PATH (yet)',
-    'The YAMDCC CLI is not currently added to PATH on install (meaning you can''t just run it from the Command Prompt without first cd-ing into the program directory).' + #10#10 +
+    'The yamdcc CLI is not currently added to PATH on install (meaning you can''t just run it from the Command Prompt without first cd-ing into the program directory).' + #10#10 +
     'You will have to add it manually using the Advanced System Settings dialog.');
 end;
 
@@ -272,155 +183,24 @@ function ShouldSkipPage(PageID: Integer): Boolean;
 begin
   if PageID = PathWarningPage.ID then
   begin
-    if not WizardIsComponentSelected('cli') then
-      Result := True;
+    Result := not WizardIsComponentSelected('cli');
   end
-  else
+  else if IsPortableMode then
   begin
-    if IsPortableMode then
-    begin
-      case PageID of
-        wpSelectComponents, wpSelectProgramGroup, wpSelectTasks, wpReady:
-          Result := True;
-      else
-        Result := False;
-      end;
-    end
+    case PageID of
+      wpSelectComponents, wpSelectProgramGroup, wpSelectTasks, wpReady:
+        Result := True;
     else
       Result := False;
-  end;
-end;
-
-// Partially based on: https://stackoverflow.com/a/32476546
-function PrepareToInstall(var NeedsRestart: Boolean): String;
-var
-  hSCM: THandle;
-  hService: THandle;
-  ServiceStatus: TServiceStatus;
-  ExpectedPath: String;
-  ActualPath: String;
-  i: Integer;
-begin
-  ServiceInstalled := False;
-
-  // Don't do any YAMDCC service checks if running in portable mode
-  if IsPortableMode() then
-    Exit;
-
-  Log('-- YAMDCC service checks --');
-  Log('Checking if YAMDCC service is already installed...');
-  hSCM := OpenSCManager('', '', SC_MANAGER_CONNECT);
-  if hSCM <> 0 then
-  begin
-    hService := OpenService(hSCM, 'yamdccsvc', $0024);  //SERVICE_QUERY_STATUS | SERVICE_STOP
-    if hService <> 0 then
-    begin
-      ServiceInstalled := True;
-      if QueryServiceStatus(hService, ServiceStatus) then
-      begin
-        Log('YAMDCC service is already installed. Making sure it''s in the right location...');
-        ExpectedPath := NormaliseFilePath(ExpandConstant('{app}') + '\{#AppExeSvc}');
-        ActualPath := NormaliseFilePath(GetServiceImagePath('yamdccsvc'));
-        if SameText(ExpectedPath, ActualPath) then
-        begin
-          Log('YAMDCC service paths match! Querying service status...');
-          if ServiceStatus.dwCurrentState = SERVICE_STOPPED then
-            Log('YAMDCC service is already stopped.')
-          else
-          begin
-            Log('YAMDCC service is running! Stopping it...');
-            if ControlService(hService, SERVICE_CONTROL_STOP, ServiceStatus) then
-            begin
-              Log('YAMDCC service stop requested successfully. Waiting for it to stop...');
-              PrepareToInstallProgressPage.SetProgress(0, 10);
-              PrepareToInstallProgressPage.SetText('Waiting for the YAMDCC service to stop.', 'This shouldn''t take long, but may take up to 10 seconds if the service is unresponsive.');
-              PrepareToInstallProgressPage.Show();
-              try
-                // wait up to 10 seconds (20 half-seconds) for the YAMDCC service to stop
-                for i := 1 to 20 do
-                begin
-                  PrepareToInstallProgressPage.SetProgress(i - 1, 10);
-                  Sleep(500);
-                  if QueryServiceStatus(hService, ServiceStatus) then
-                  begin
-                    if ServiceStatus.dwCurrentState = SERVICE_STOPPED then
-                    begin
-                      Log('Service stopped successfully!');
-                      break;
-                    end
-                    else if ServiceStatus.dwCurrentState <> SERVICE_STOP_PENDING then
-                    begin
-                      Log('Unexpected service state! (' + IntToStr(ServiceStatus.dwCurrentState) + ')');
-                      i := 21;
-                      break;
-                    end;
-                  end
-                  else
-                  begin
-                    Log('Service status query failed!');
-                    Result := 'Failed to query status of YAMDCC service: ' + GetWin32ErrorMsg() + #10#10 +
-                      'Please try installing again. If you get this error again, this is probably a bug, and should be reported to: ' + #10#10 +
-                      'https://github.com/Sparronator9999/YAMDCC/issues';
-                    break;
-                  end;
-                end;
-                if i = 211 then
-                begin
-                  Log('Failed to stop YAMDCC service (timed out/unexpected state)!');
-                  Result := 'Failed to stop the YAMDCC service, either due to a timeout or unexpected service state.' + #10#10 +
-                    'This is probably a bug. Please report it, along with service logs (if any) at:' + #10#10 +
-                    'https://github.com/Sparronator9999/YAMDCC/issues' + #10#10 +
-                    'Service status code: ' + IntToStr(ServiceStatus.dwCurrentState);
-                end;
-              finally
-                PrepareToInstallProgressPage.Hide();
-              end;
-            end
-            else
-            begin
-              Log('Failed to send service stop request!');
-              Result := 'Failed to stop YAMDCC service: ' + GetWin32ErrorMsg() + #10#10 +
-                'Please try stopping it manually with `net stop yamdccsvc` before proceeding with the installation.';
-            end;
-          end;
-        end
-        else
-        begin
-          Log('YAMDCC service paths do NOT match!');
-          Log('Expected YAMDCC service location: ' + ExpectedPath);
-          Log('Actual YAMDCC service location: ' + ActualPath);
-          Result := 'The YAMDCC service appears to be already be installed somewhere else. ' +
-            'Make sure you uninstalled all previous versions of YAMDCC, then try installing again.' + #10#10 +
-            'Expected YAMDCC service location: ' + ExpectedPath + #10
-            'Actual YAMDCC service location: ' + ActualPath;
-        end;
-      end
-      else
-      begin
-        Log('Service status query failed!');
-        Result := 'Failed to query status of YAMDCC service: ' + #10#10 +
-          'Please try installing again. If you get this error again, this is probably a bug, and should be reported to: ' + #10#10 +
-          'https://github.com/Sparronator9999/YAMDCC/issues';
-      end;
-      CloseServiceHandle(hService);
-    end
-    else
-    begin
-      if DllGetLastError() = ERROR_SERVICE_DOES_NOT_EXIST then
-      begin
-        Log('YAMDCC service is not installed.');
-      end
-      else
-        Result := 'Failed to connect to YAMDCC service: ' + GetWin32ErrorMsg() + #10#10 +
-          'Please try installing again. If you get this error again, this is probably a bug, and should be reported to: ' + #10#10 +
-          'https://github.com/Sparronator9999/YAMDCC/issues';
-    CloseServiceHandle(hSCM);
     end;
   end
   else
-    Result := 'Failed to connect to the Service Control Manager to check if the YAMDCC service is installed: ' + GetWin32ErrorMsg() + #10#10 +
-      'Please try installing again. If you get this error again, this is probably a bug, and should be reported to: ' + #10#10 +
-      'https://github.com/Sparronator9999/YAMDCC/issues';
+    Result := False;
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := '';
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
@@ -432,7 +212,7 @@ begin
   begin
     AppDataDir := ExpandConstant('{commonappdata}\Sparronator9999\YAMDCC')
     if DirExists(AppDataDir) and (SuppressibleMsgBox('Keep the YAMDCC data directory (located at `' + AppDataDir + '`)?' + #10#10
-      'Click "No" if you don''t intend to re-install YAMDCC.', mbConfirmation, MB_YESNO, IDYES) = IDNO) then
+      'Click "No" if you don''t intend to re-install MSI GF63 Tuner.', mbConfirmation, MB_YESNO, IDYES) = IDNO) then
     begin
       Log('Deleting YAMDCC data directory...');
       DelTree(AppDataDir, True, True, True);

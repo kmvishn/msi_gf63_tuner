@@ -234,3 +234,6 @@ release_pkg/
 
 # Device-specific Find X8 rollback snapshot
 find-x8/state-snapshot.json
+
+# Local MCP server database created when running tooling from the repo root
+sqlite_mcp_server.db

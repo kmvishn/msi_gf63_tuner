@@ -73,7 +73,7 @@ internal static class Program
                         "Would you like to run the config editor now?", "Success!",
                         MessageBoxButtons.YesNo) == DialogResult.Yes)
                     {
-                        Process.Start(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "ConfigEditor"));
+                        Process.Start(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "msi_gf63_tuner.exe"));
                     }
                     return 0;
                 case "--install":

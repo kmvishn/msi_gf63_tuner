@@ -153,7 +153,7 @@ internal sealed class Wmi2FanController : IFanController, IDisposable
                 Thresholds = [],
             };
 
-            for (int i = 0; i < 7; i++)
+            for (int i = 0; i < YamdccCfg.ExpectedThresholdCount; i++)
             {
                 prof.Thresholds.Add(new Threshold
                 {
@@ -179,7 +179,7 @@ internal sealed class Wmi2FanController : IFanController, IDisposable
             tDownVals[0] = subVal;
             tSpds[0] = subVal;
 
-            for (int i = 0; i < 7; i++)
+            for (int i = 0; i < YamdccCfg.ExpectedThresholdCount; i++)
             {
                 Threshold t = prof.Thresholds[i];
                 if (i > 0)

@@ -202,7 +202,7 @@ Added for Fortnite.
 | # | Setting | Notes |
 |---|---|---|
 | 28 | **Fortnite runs on the Arc A370M** | Without this, Windows may run the game on the much slower Iris Xe. Same as Settings → Display → Graphics → Fortnite → *High performance*. Re-apply if Epic moves the game folder. *(per user)* |
-| 28b | **Daily apps on Iris Xe (Power saving)** | Binds Antigravity IDE and ConfigEditor to Iris Xe, preventing them from waking or holding VRAM on the Arc dGPU. *(per user)* |
+| 28b | **Daily apps on Iris Xe (Power saving)** | Binds Antigravity IDE and MSI GF63 Tuner to Iris Xe, preventing them from waking or holding VRAM on the Arc dGPU. *(per user)* |
 | 29 | Game Mode on | Already on; now enforced. *(per user)* |
 | 33 | Network throttling off + SystemResponsiveness 0 | Disables Windows NDIS packet throttling (`0xFFFFFFFF`) and dedicates 100% CPU priority to foreground games. |
 | 36 | GameBarPresenceWriter blocked (IFEO) | Stops `GameBarPresenceWriter.exe` from spawning and injecting into games via IFEO redirection, eliminating presence polling stutters. |

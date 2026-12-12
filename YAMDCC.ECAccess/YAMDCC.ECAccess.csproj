@@ -8,12 +8,18 @@
     <ItemGroup>
         <Reference Include="System.ServiceProcess"/>
     </ItemGroup>
+    <!--
+        Keep the legacy WinRing0 driver binaries in the repository for the
+        optional Ring0 backend, but never copy them to build outputs. The
+        GF63 release is driverless (WMI2), and shipping the driver makes
+        Windows Defender flag the package.
+    -->
     <ItemGroup>
         <None Update="WinRing0.sys">
-            <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+            <CopyToOutputDirectory>Never</CopyToOutputDirectory>
         </None>
         <None Update="WinRing0x64.sys">
-            <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+            <CopyToOutputDirectory>Never</CopyToOutputDirectory>
         </None>
     </ItemGroup>
 </Project>

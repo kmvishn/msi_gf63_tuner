@@ -33,6 +33,13 @@ public sealed class YamdccCfg
     public const int ExpectedVer = 2;
 
     /// <summary>
+    /// The number of fan thresholds every fan profile must contain.
+    /// The WMI2 EC backend reads and writes exactly this many points.
+    /// </summary>
+    [XmlIgnore]
+    public const int ExpectedThresholdCount = 7;
+
+    /// <summary>
     /// The config version. Should be the same as <see cref="ExpectedVer"/>
     /// unless the config is newer or invalid.
     /// </summary>
@@ -211,8 +218,10 @@ public sealed class YamdccCfg
             return false;
         }
 
-        // all fans must have same number of fan profiles
-        if (CpuFan.FanProfs.Count != GpuFan.FanProfs.Count)
+        // all fans must have at least one profile, and the same number of profiles
+        if (CpuFan.FanProfs is null || GpuFan.FanProfs is null ||
+            CpuFan.FanProfs.Count == 0 || GpuFan.FanProfs.Count == 0 ||
+            CpuFan.FanProfs.Count != GpuFan.FanProfs.Count)
         {
             return false;
         }
@@ -237,8 +246,11 @@ public sealed class YamdccCfg
         for (int j = 0; j < CpuFan.FanProfs.Count; j++)
         {
             FanProf curveCfg = CpuFan.FanProfs[j];
-            if (string.IsNullOrEmpty(curveCfg.Name) ||
-                string.IsNullOrEmpty(curveCfg.Desc))
+            if (curveCfg is null ||
+                string.IsNullOrEmpty(curveCfg.Name) ||
+                string.IsNullOrEmpty(curveCfg.Desc) ||
+                curveCfg.Thresholds is null ||
+                curveCfg.Thresholds.Count != ExpectedThresholdCount)
             {
                 return false;
             }
@@ -257,8 +269,11 @@ public sealed class YamdccCfg
         for (int j = 0; j < GpuFan.FanProfs.Count; j++)
         {
             FanProf curveCfg = GpuFan.FanProfs[j];
-            if (string.IsNullOrEmpty(curveCfg.Name) ||
-                string.IsNullOrEmpty(curveCfg.Desc))
+            if (curveCfg is null ||
+                string.IsNullOrEmpty(curveCfg.Name) ||
+                string.IsNullOrEmpty(curveCfg.Desc) ||
+                curveCfg.Thresholds is null ||
+                curveCfg.Thresholds.Count != ExpectedThresholdCount)
             {
                 return false;
             }

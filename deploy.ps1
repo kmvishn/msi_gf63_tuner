@@ -153,7 +153,12 @@ if (Test-Path $profSrc) {
     Write-Host "  [OK] Installed 5-profile curve matrix (Balanced, Performance, Sustained 35W, Silent, Super Battery)" -ForegroundColor Green
 }
 
-$commonCfgDst = Join-Path $profDir "CommonConfig.xml"
+$commonCfgDst = Join-Path $profDir "GlobalConfig.xml"
+$legacyCommonCfg = Join-Path $profDir "CommonConfig.xml"
+if (Test-Path $legacyCommonCfg) {
+    Remove-Item -Path $legacyCommonCfg -Force -ErrorAction SilentlyContinue
+    Write-Host "  [-] Removed legacy CommonConfig.xml (renamed to GlobalConfig.xml)" -ForegroundColor DarkGray
+}
 $commonXml = @"
 <?xml version="1.0" encoding="utf-8"?>
 <CommonConfig xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" Ver="1">

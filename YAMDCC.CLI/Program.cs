@@ -335,6 +335,14 @@ internal static class Program
                     break;
                 }
             }
+
+            if (profEditIdx == -1)
+            {
+                Console.ForegroundColor = ConsoleColor.Red;
+                Console.WriteLine($"ERROR: fan profile `{profName}` not found for `-edit`");
+                Console.ForegroundColor = fgColor;
+                return;
+            }
         }
 
         // -monitor
@@ -411,24 +419,60 @@ internal static class Program
         // -delete
         else if (delFanProf)
         {
-            // Remove each equivalent fan profile from the config's list
-            FanConf fanCfg = cfg.CpuFan;
-            fanCfg.FanProfs.RemoveAt(cfg.CpuFan.ProfSel);
-            if (fanCfg.ProfSel > 0)
+            // Remove the same profile index from both fan configs. Capture the
+            // index first: adjusting CpuFan.ProfSel before removing the GPU
+            // profile would delete the wrong GPU profile. `-profile` names the
+            // profile to delete, as documented in `-help`.
+            int delIdx = profSwitchIdx != -1 ? profSwitchIdx : cfg.CpuFan.ProfSel;
+            bool deleteUsedProfileArg = profSwitchIdx != -1;
+            if (delIdx < 0 || delIdx >= cfg.CpuFan.FanProfs.Count ||
+                delIdx >= cfg.GpuFan.FanProfs.Count)
             {
-                fanCfg.ProfSel -= 1;
+                Console.ForegroundColor = ConsoleColor.Red;
+                Console.WriteLine($"ERROR: invalid fan profile index `{delIdx}` for `-delete`");
+                Console.ForegroundColor = fgColor;
+                return;
             }
-            fanCfg = cfg.GpuFan;
-            fanCfg.FanProfs.RemoveAt(cfg.CpuFan.ProfSel);
-            if (fanCfg.ProfSel > 0)
+
+            if (cfg.CpuFan.FanProfs.Count <= 1 || cfg.GpuFan.FanProfs.Count <= 1)
             {
-                fanCfg.ProfSel -= 1;
+                Console.ForegroundColor = ConsoleColor.Red;
+                Console.WriteLine("ERROR: cannot delete the last remaining fan profile");
+                Console.ForegroundColor = fgColor;
+                return;
+            }
+
+            int cpuProfSel = cfg.CpuFan.ProfSel;
+            cfg.CpuFan.FanProfs.RemoveAt(delIdx);
+            cfg.CpuFan.ProfSel = cpuProfSel > delIdx ? cpuProfSel - 1
+                : cpuProfSel == delIdx ? Math.Min(delIdx, cfg.CpuFan.FanProfs.Count - 1)
+                : cpuProfSel;
+
+            int gpuProfSel = cfg.GpuFan.ProfSel;
+            cfg.GpuFan.FanProfs.RemoveAt(delIdx);
+            cfg.GpuFan.ProfSel = gpuProfSel > delIdx ? gpuProfSel - 1
+                : gpuProfSel == delIdx ? Math.Min(delIdx, cfg.GpuFan.FanProfs.Count - 1)
+                : gpuProfSel;
+
+            // `-profile` was consumed as the delete target above; don't also
+            // try to switch to the profile that was just removed.
+            if (deleteUsedProfileArg)
+            {
+                profSwitchIdx = -1;
             }
         }
 
         // -profile
         if (profSwitchIdx != -1)
         {
+            if (profSwitchIdx < 0 || profSwitchIdx >= cfg.CpuFan.FanProfs.Count ||
+                profSwitchIdx >= cfg.GpuFan.FanProfs.Count)
+            {
+                Console.ForegroundColor = ConsoleColor.Red;
+                Console.WriteLine($"ERROR: invalid fan profile index `{profSwitchIdx}` for `-profile`");
+                Console.ForegroundColor = fgColor;
+                return;
+            }
             cfg.CpuFan.ProfSel = profSwitchIdx;
             cfg.GpuFan.ProfSel = profSwitchIdx;
         }
@@ -436,9 +480,33 @@ internal static class Program
         // -speed
         if (spdIdx != -1)
         {
-            FanConf fanCfg = fanEditIdx == 1 ? cfg.GpuFan : cfg.CpuFan;
-            Threshold t = fanCfg.FanProfs[profEditIdx].Thresholds[spdIdx];
+            if (profEditIdx < 0 || fanEditIdx < 0)
+            {
+                Console.ForegroundColor = ConsoleColor.Red;
+                Console.WriteLine("ERROR: `-speed` requires `-edit <fan,profile>`");
+                Console.ForegroundColor = fgColor;
+                return;
+            }
 
+            FanConf fanCfg = fanEditIdx == 1 ? cfg.GpuFan : cfg.CpuFan;
+            if (profEditIdx >= fanCfg.FanProfs.Count)
+            {
+                Console.ForegroundColor = ConsoleColor.Red;
+                Console.WriteLine($"ERROR: invalid fan profile index `{profEditIdx}` for `-speed`");
+                Console.ForegroundColor = fgColor;
+                return;
+            }
+
+            FanProf prof = fanCfg.FanProfs[profEditIdx];
+            if (spdIdx < 0 || spdIdx >= prof.Thresholds.Count)
+            {
+                Console.ForegroundColor = ConsoleColor.Red;
+                Console.WriteLine($"ERROR: invalid threshold index `{spdIdx}` for `-speed`");
+                Console.ForegroundColor = fgColor;
+                return;
+            }
+
+            Threshold t = prof.Thresholds[spdIdx];
             t.Speed = (byte)fanSpd;
             if (tUp != -1)
             {
@@ -446,7 +514,7 @@ internal static class Program
             }
             if (tDown != -1)
             {
-                t.Tup = (byte)tDown;
+                t.Tdown = (byte)tDown;
             }
         }
 
@@ -491,6 +559,13 @@ internal static class Program
                 }
                 // per-profile performance mode is always
                 // applied from the first fan's config
+                if (profEditIdx >= cfg.CpuFan.FanProfs.Count)
+                {
+                    Console.ForegroundColor = ConsoleColor.Red;
+                    Console.WriteLine($"ERROR: invalid fan profile index `{profEditIdx}` for `-perfmode`");
+                    Console.ForegroundColor = fgColor;
+                    return;
+                }
                 cfg.CpuFan.FanProfs[profEditIdx].PerfMode = (PerfMode)perfMode;
             }
         }
