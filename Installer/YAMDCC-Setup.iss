@@ -5,8 +5,8 @@
 ; Keep AppVer in sync with Directory.build.props (VersionPrefix).
 ; AppVer is also used for OutputBaseFilename.
 #define AppName "msi_gf63_tuner"
-#define AppVer "2.1.1"
-#define AppVerFriendly "2.1.1"
+#define AppVer "2.2.0"
+#define AppVerFriendly "2.2.0"
 #define AppPublisher "kmvishn"
 #define AppURL "https://github.com/kmvishn/msi_gf63_tuner"
 ; The standalone app embeds the fan-control engine; no Windows service is installed.
