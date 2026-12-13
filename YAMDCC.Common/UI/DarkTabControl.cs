@@ -28,6 +28,23 @@ namespace YAMDCC.Common.UI;
 public sealed class DarkTabControl : TabControl
 {
     private int _hoveredIndex = -1;
+    private bool _updatingTabSizes;
+    private Font _tabFontReg;
+    private Font _tabFontBold;
+    private FontFamily _cachedFontFamily;
+    private Rectangle _cachedSelRect, _cachedHoverRect;
+    private GraphicsPath _cachedSelPath, _cachedHoverPath;
+    private LinearGradientBrush _cachedSelBrush;
+
+    private static readonly SolidBrush s_surfaceBrush = new(Theme.Surface);
+    private static readonly SolidBrush s_accentBrush = new(Theme.Accent);
+    private static readonly SolidBrush s_coreBrush = new(Color.FromArgb(255, 160, 180));
+    private static readonly SolidBrush s_hoverBrush = new(Theme.SurfaceHover);
+    private static readonly SolidBrush s_hoverGlowBrush = new(Theme.AccentHover);
+    private static readonly Pen s_borderRailPen = new(Theme.Border, 1.5f);
+    private static readonly Pen s_borderBrightPen = new(Theme.BorderBright, 1.2f);
+    private static readonly Pen s_hoverBorderPen = new(Color.FromArgb(110, Theme.AccentHover), 1f);
+    private static readonly Color s_tabTopColor = Color.FromArgb(34, 22, 28);
 
     public DarkTabControl()
     {
@@ -37,11 +54,59 @@ public sealed class DarkTabControl : TabControl
                  ControlStyles.UserPaint, true);
 
         DrawMode = TabDrawMode.OwnerDrawFixed;
-        Appearance = TabAppearance.FlatButtons;
+        Appearance = TabAppearance.Normal;
         BackColor = Theme.Background;
         ForeColor = Theme.Text;
-        ItemSize = new Size(175, 36);
+        ItemSize = new Size(184, 34);
         SizeMode = TabSizeMode.Fixed;
+    }
+
+    private void UpdateTabSizes()
+    {
+        if (_updatingTabSizes || TabCount <= 0 || Width <= 32)
+        {
+            return;
+        }
+
+        // Subtract 12px for SysTabControl32 left/right border insets so all tabs
+        // fit on one row without triggering the horizontal up-down scroller.
+        int w = Math.Max(100, (Width - 12) / TabCount);
+        if (ItemSize.Width != w)
+        {
+            _updatingTabSizes = true;
+            try
+            {
+                ItemSize = new Size(w, ItemSize.Height);
+            }
+            finally
+            {
+                _updatingTabSizes = false;
+            }
+        }
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        UpdateTabSizes();
+    }
+
+    protected override void OnControlAdded(ControlEventArgs e)
+    {
+        base.OnControlAdded(e);
+        UpdateTabSizes();
+    }
+
+    protected override void OnControlRemoved(ControlEventArgs e)
+    {
+        base.OnControlRemoved(e);
+        UpdateTabSizes();
+    }
+
+    protected override void OnSizeChanged(EventArgs e)
+    {
+        base.OnSizeChanged(e);
+        UpdateTabSizes();
     }
 
     protected override void OnMouseMove(MouseEventArgs e)
@@ -90,24 +155,60 @@ public sealed class DarkTabControl : TabControl
         return path;
     }
 
+    protected override void OnFontChanged(EventArgs e)
+    {
+        base.OnFontChanged(e);
+        DisposeTabFonts();
+    }
+
+    private void EnsureTabFonts()
+    {
+        FontFamily ff = Font.FontFamily;
+        if (_tabFontReg != null && _tabFontBold != null && Equals(_cachedFontFamily, ff))
+        {
+            return;
+        }
+        DisposeTabFonts();
+        _cachedFontFamily = ff;
+        _tabFontReg = new Font(ff, 8.25F, FontStyle.Regular);
+        _tabFontBold = new Font(ff, 8.25F, FontStyle.Bold);
+    }
+
+    private void DisposeTabFonts()
+    {
+        _tabFontReg?.Dispose();
+        _tabFontBold?.Dispose();
+        _tabFontReg = null;
+        _tabFontBold = null;
+        _cachedFontFamily = null;
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            DisposeTabFonts();
+            _cachedSelPath?.Dispose(); _cachedSelPath = null;
+            _cachedHoverPath?.Dispose(); _cachedHoverPath = null;
+            _cachedSelBrush?.Dispose(); _cachedSelBrush = null;
+        }
+        base.Dispose(disposing);
+    }
+
     protected override void OnPaint(PaintEventArgs e)
     {
         Graphics g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.Clear(Theme.Background);
 
+        EnsureTabFonts();
+
         // Active page container background
         Rectangle display = DisplayRectangle;
-        using (SolidBrush b = new(Theme.Surface))
-        {
-            g.FillRectangle(b, display);
-        }
+        g.FillRectangle(s_surfaceBrush, display);
 
         // Cyberpunk laser rail dividing the tab strip from the page area
-        using (Pen pBorder = new(Theme.Border, 1.5f))
-        {
-            g.DrawLine(pBorder, 0, display.Top, Width, display.Top);
-        }
+        g.DrawLine(s_borderRailPen, 0, display.Top, Width, display.Top);
 
         for (int i = 0; i < TabCount; i++)
         {
@@ -119,59 +220,48 @@ public sealed class DarkTabControl : TabControl
             {
                 // Sci-fi chamfered tab card with subtle cyber gradient
                 Rectangle tabCard = new(r.X + 2, r.Y + 2, r.Width - 4, r.Height);
-                using (GraphicsPath path = GetChamferedTab(tabCard, 6))
+                if (_cachedSelPath == null || _cachedSelRect != tabCard)
                 {
-                    using (LinearGradientBrush lgb = new(tabCard, Color.FromArgb(34, 22, 28), Theme.Surface, LinearGradientMode.Vertical))
-                    {
-                        g.FillPath(lgb, path);
-                    }
-                    using (Pen p = new(Theme.BorderBright, 1.2f))
-                    {
-                        g.DrawPath(p, path);
-                    }
+                    _cachedSelPath?.Dispose();
+                    _cachedSelBrush?.Dispose();
+                    _cachedSelRect = tabCard;
+                    _cachedSelPath = GetChamferedTab(tabCard, 6);
+                    _cachedSelBrush = new LinearGradientBrush(tabCard, s_tabTopColor, Theme.Surface, LinearGradientMode.Vertical);
                 }
+                g.FillPath(_cachedSelBrush, _cachedSelPath);
+                g.DrawPath(s_borderBrightPen, _cachedSelPath);
 
-                // Dual-core glowing neon crimson laser bar at the bottom
-                using (SolidBrush accent = new(Theme.Accent))
-                {
-                    g.FillRectangle(accent, r.Left + 2, r.Bottom - 3, r.Width - 4, 3);
-                }
-                using (SolidBrush core = new(Color.FromArgb(255, 160, 180)))
-                {
-                    g.FillRectangle(core, r.Left + 6, r.Bottom - 3, r.Width - 12, 1);
-                }
+                // Dual-core glowing neon crimson laser bar flush with the divider rail
+                int railY = Math.Max(r.Bottom, display.Top);
+                g.FillRectangle(s_accentBrush, r.Left + 2, railY - 3, r.Width - 4, 3);
+                g.FillRectangle(s_coreBrush, r.Left + 6, railY - 3, r.Width - 12, 1);
             }
             else if (hovered)
             {
-                // Hover highlight with cyber cyan accent
+                // Hover highlight with crimson pulse accent
                 Rectangle tabCard = new(r.X + 2, r.Y + 4, r.Width - 4, r.Height - 2);
-                using (GraphicsPath path = GetChamferedTab(tabCard, 5))
+                if (_cachedHoverPath == null || _cachedHoverRect != tabCard)
                 {
-                    using (SolidBrush b = new(Theme.SurfaceHover))
-                    {
-                        g.FillPath(b, path);
-                    }
-                    using (Pen p = new(Color.FromArgb(90, Theme.AccentCyan), 1f))
-                    {
-                        g.DrawPath(p, path);
-                    }
+                    _cachedHoverPath?.Dispose();
+                    _cachedHoverRect = tabCard;
+                    _cachedHoverPath = GetChamferedTab(tabCard, 5);
                 }
+                g.FillPath(s_hoverBrush, _cachedHoverPath);
+                g.DrawPath(s_hoverBorderPen, _cachedHoverPath);
 
-                // Electric cyan indicator
-                using (SolidBrush glow = new(Theme.AccentCyan))
-                {
-                    g.FillRectangle(glow, r.Left + 4, r.Bottom - 2, r.Width - 8, 2);
-                }
+                // Neon crimson hover indicator
+                int railY = Math.Max(r.Bottom, display.Top);
+                g.FillRectangle(s_hoverGlowBrush, r.Left + 4, railY - 2, r.Width - 8, 2);
             }
 
             Color textColor = selected ? Color.White : (hovered ? Theme.Text : Theme.TextMuted);
-            using Font f = selected ? new Font(Font, FontStyle.Bold) : new Font(Font, FontStyle.Regular);
+            Font f = selected ? _tabFontBold : _tabFontReg;
 
             TextRenderer.DrawText(
-                g, TabPages[i].Text, f, r,
+                g, TabPages[i].Text.Trim(), f, r,
                 textColor,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter |
-                TextFormatFlags.EndEllipsis);
+                TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         }
     }
 }

@@ -34,9 +34,10 @@ public sealed class Logger : IDisposable
 
     /// <summary>
     /// Used with <see langword="lock"/> to prevent more
-    /// than one thread writing to the console at once.
+    /// than one thread writing to the console or log file at once.
     /// </summary>
     private readonly object conLock = new();
+    private readonly object _fileLock = new();
 
     /// <summary>
     /// The newline characters to split provided log message lines by.
@@ -91,11 +92,18 @@ public sealed class Logger : IDisposable
 
     public Logger()
     {
-        string exePath = Assembly.GetEntryAssembly().Location;
+        Assembly asm = Assembly.GetEntryAssembly() ?? Assembly.GetExecutingAssembly();
+        string exePath = asm.Location;
 
         LogDir = Path.GetDirectoryName(exePath);
         LogName = Path.GetFileName(exePath);
     }
+
+    /// <summary>
+    /// <see langword="true"/> when debug-level messages will be recorded by
+    /// either the file or console log sink.
+    /// </summary>
+    public bool IsDebugEnabled => FileLevel >= LogLevel.Debug || ConsoleLevel >= LogLevel.Debug;
 
     /// <summary>
     /// Writes a Debug event to the <see cref="Logger"/>.
@@ -220,13 +228,20 @@ public sealed class Logger : IDisposable
             return;
         }
 
-        if (LogWriter is null)
+        lock (_fileLock)
         {
-            InitLogFile();
-        }
+            if (LogWriter is null)
+            {
+                try
+                {
+                    InitLogFile();
+                }
+                catch
+                {
+                    return;
+                }
+            }
 
-        lock (LogWriter)
-        {
             foreach (string str in msg.Split(NewLine, StringSplitOptions.RemoveEmptyEntries))
             {
                 LogWriter.WriteLine(LogString(str, level, module, TimeToFile));
@@ -339,6 +354,7 @@ public sealed class Logger : IDisposable
     /// </summary>
     public void Dispose()
     {
-        LogWriter.Dispose();
+        LogWriter?.Dispose();
+        LogWriter = null;
     }
 }

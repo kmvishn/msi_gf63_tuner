@@ -66,7 +66,7 @@ public sealed class IgclGpu
 /// seconds, so watts is the change in one divided by the change in the other.
 /// </para>
 /// </remarks>
-public sealed class IgclSensors
+public sealed class IgclSensors : IDisposable
 {
     #region interop
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
@@ -74,6 +74,9 @@ public sealed class IgclSensors
 
     [DllImport("kernel32.dll", CharSet = CharSet.Ansi, ExactSpelling = true, BestFitMapping = false, ThrowOnUnmappableChar = true, SetLastError = true)]
     private static extern IntPtr GetProcAddress(IntPtr module, string name);
+
+    [DllImport("kernel32.dll", EntryPoint = "RtlZeroMemory")]
+    private static extern void ZeroMemory(IntPtr destination, UIntPtr length);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct InitArgs
@@ -128,15 +131,17 @@ public sealed class IgclSensors
     private delegate int CtlPowerTelemetryGet(IntPtr device, IntPtr telemetry);
     #endregion
 
-    private IntPtr _lib, _hApi;
+    private const int TelemetryBufSize = 4096;
+    private IntPtr _lib, _hApi, _telemetryBuf;
     private IntPtr[] _devices = [];
     private (string Luid, uint DeviceId)[] _deviceIds = [];
     private CtlPowerTelemetryGet _telemetry;
-    private bool _tried, _unavailable;
+    private bool _tried, _unavailable, _disposed;
 
     // previous (energy joules, timestamp seconds) per device, for the delta
     private readonly Dictionary<int, (double Energy, double Time)> _last = [];
     private readonly Dictionary<int, double> _lastWatts = [];
+    private readonly List<IgclGpu> _result = [];
 
     /// <summary><see langword="true"/> if the last read returned data.</summary>
     public bool Available { get; private set; }
@@ -205,6 +210,7 @@ public sealed class IgclSensors
             }
 
             ReadDeviceIds();
+            _telemetryBuf = Marshal.AllocHGlobal(TelemetryBufSize);
             return true;
         }
         catch
@@ -295,7 +301,7 @@ public sealed class IgclSensors
             string driverStoreLib = Directory.GetDirectories(repo, "iigd_*")
                 .Select(d => Path.Combine(d, "ControlLib.dll"))
                 .Where(File.Exists)
-                .OrderByDescending(f => new FileInfo(f).LastWriteTimeUtc)
+                .OrderByDescending(File.GetLastWriteTimeUtc)
                 .FirstOrDefault();
             if (driverStoreLib is not null)
             {
@@ -317,45 +323,37 @@ public sealed class IgclSensors
     /// </summary>
     public List<IgclGpu> Read()
     {
-        List<IgclGpu> result = [];
-        if (!Init())
+        _result.Clear();
+        if (_disposed || !Init() || _telemetryBuf == IntPtr.Zero)
         {
             Available = false;
-            return result;
+            return _result;
         }
-
-        // generous buffer: the struct grows between IGCL versions, and the
-        // leading Size field tells the library how much room it has
-        const int BufSize = 4096;
-        IntPtr buf = Marshal.AllocHGlobal(BufSize);
 
         try
         {
             for (int i = 0; i < _devices.Length; i++)
             {
-                for (int z = 0; z < BufSize; z += 8)
-                {
-                    Marshal.WriteInt64(buf, z, 0);
-                }
-                Marshal.WriteInt32(buf, 0, BufSize);
-                Marshal.WriteByte(buf, 4, 1);
+                ZeroMemory(_telemetryBuf, (UIntPtr)TelemetryBufSize);
+                Marshal.WriteInt32(_telemetryBuf, 0, TelemetryBufSize);
+                Marshal.WriteByte(_telemetryBuf, 4, 1);
 
-                if (_telemetry(_devices[i], buf) != 0)
+                if (_telemetry(_devices[i], _telemetryBuf) != 0)
                 {
                     continue;
                 }
 
-                double? time = ItemAt(buf, IdxTimeStamp);
-                double? energy = ItemAt(buf, IdxEnergy);
+                double? time = ItemAt(_telemetryBuf, IdxTimeStamp);
+                double? energy = ItemAt(_telemetryBuf, IdxEnergy);
 
                 IgclGpu gpu = new()
                 {
                     Index = i,
                     Luid = i < _deviceIds.Length ? _deviceIds[i].Luid : null,
                     DeviceId = i < _deviceIds.Length ? _deviceIds[i].DeviceId : 0,
-                    CoreMHz = ItemAt(buf, IdxFrequency),
-                    Volts = ItemAt(buf, IdxVoltage),
-                    TempC = ItemAt(buf, IdxTemperature),
+                    CoreMHz = ItemAt(_telemetryBuf, IdxFrequency),
+                    Volts = ItemAt(_telemetryBuf, IdxVoltage),
+                    TempC = ItemAt(_telemetryBuf, IdxTemperature),
                 };
 
                 if (energy.HasValue && time.HasValue)
@@ -397,18 +395,28 @@ public sealed class IgclSensors
                 // than adding a row of nulls
                 if (gpu.CoreMHz.HasValue || gpu.Watts.HasValue || gpu.TempC.HasValue || gpu.Volts.HasValue)
                 {
-                    result.Add(gpu);
+                    _result.Add(gpu);
                 }
             }
         }
         catch { }
-        finally
-        {
-            Marshal.FreeHGlobal(buf);
-        }
 
-        Available = result.Count > 0;
-        return result;
+        Available = _result.Count > 0;
+        return _result;
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+        _disposed = true;
+        if (_telemetryBuf != IntPtr.Zero)
+        {
+            Marshal.FreeHGlobal(_telemetryBuf);
+            _telemetryBuf = IntPtr.Zero;
+        }
     }
 
     /// <summary>

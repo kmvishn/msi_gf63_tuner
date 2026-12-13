@@ -32,32 +32,32 @@ namespace YAMDCC.Common.UI;
 public static class Theme
 {
     #region Palette
-    /// <summary>Form background. Deep stealth cyber carbon black.</summary>
-    public static readonly Color Background = Color.FromArgb(0x08, 0x0A, 0x0E);
+    /// <summary>Form background. Deep stealth cyber obsidian black.</summary>
+    public static readonly Color Background = Color.FromArgb(0x05, 0x05, 0x08);
 
-    /// <summary>Panels, tab pages and other raised areas. Tech cyber deck surface.</summary>
-    public static readonly Color Surface = Color.FromArgb(0x0F, 0x12, 0x1A);
+    /// <summary>Panels, tab pages and other raised areas. Carbon cyber deck surface.</summary>
+    public static readonly Color Surface = Color.FromArgb(0x0D, 0x0B, 0x10);
 
     /// <summary>Text boxes, combo boxes and other input fields. Recessed cyber module.</summary>
-    public static readonly Color SurfaceAlt = Color.FromArgb(0x16, 0x1B, 0x24);
+    public static readonly Color SurfaceAlt = Color.FromArgb(0x15, 0x11, 0x19);
 
     /// <summary>Hovered menu/list rows and controls.</summary>
-    public static readonly Color SurfaceHover = Color.FromArgb(0x22, 0x2A, 0x38);
+    public static readonly Color SurfaceHover = Color.FromArgb(0x24, 0x14, 0x1C);
 
-    /// <summary>Subtle tech perimeter border.</summary>
-    public static readonly Color Border = Color.FromArgb(0x26, 0x2F, 0x3E);
+    /// <summary>Subtle crimson-tinted tech perimeter border.</summary>
+    public static readonly Color Border = Color.FromArgb(0x32, 0x16, 0x20);
 
-    /// <summary>Brighter cyber laser border for active boundaries.</summary>
-    public static readonly Color BorderBright = Color.FromArgb(0x44, 0x54, 0x6E);
+    /// <summary>Brighter cyber crimson border for active boundaries.</summary>
+    public static readonly Color BorderBright = Color.FromArgb(0x66, 0x1E, 0x32);
 
     /// <summary>Crisp high-contrast diamond-white text.</summary>
-    public static readonly Color Text = Color.FromArgb(0xF2, 0xF5, 0xFA);
+    public static readonly Color Text = Color.FromArgb(0xF4, 0xF6, 0xFA);
 
-    /// <summary>Secondary/dimmed text in tech gunmetal slate.</summary>
-    public static readonly Color TextMuted = Color.FromArgb(0x76, 0x85, 0x98);
+    /// <summary>Secondary/dimmed text in muted rose-slate.</summary>
+    public static readonly Color TextMuted = Color.FromArgb(0x88, 0x70, 0x7A);
 
     /// <summary>Text on a disabled control.</summary>
-    public static readonly Color TextDisabled = Color.FromArgb(0x40, 0x48, 0x54);
+    public static readonly Color TextDisabled = Color.FromArgb(0x4A, 0x3A, 0x42);
 
     /// <summary>Cyberpunk Neon Red / Arasaka Crimson. Selection and high-performance emphasis.</summary>
     public static readonly Color Accent = Color.FromArgb(0xFF, 0x00, 0x3C);
@@ -164,8 +164,11 @@ public static class Theme
         {
             c.BackColor = Color.Transparent;
         }
-        catch (ArgumentException)
+        catch (Exception)
         {
+            // Catch ALL exceptions - some controls throw unexpected exceptions
+            // when setting transparent background (e.g., during parent changes,
+            // or if the control internally overrides BackColor setter).
             c.BackColor = solid;
         }
     }
@@ -292,13 +295,13 @@ public static class Theme
                     b.FlatAppearance.MouseDownBackColor = AccentPressed;
                     b.Cursor = Cursors.Hand;
 
-                    b.MouseEnter += (s, e) => ((Button)s).FlatAppearance.BorderColor = AccentCyan;
+                    b.MouseEnter += (s, e) => ((Button)s).FlatAppearance.BorderColor = AccentHover;
                     b.MouseLeave += (s, e) =>
                     {
                         Button btn = (Button)s;
                         if (!btn.Focused) { btn.FlatAppearance.BorderColor = Border; }
                     };
-                    b.GotFocus += (s, e) => ((Button)s).FlatAppearance.BorderColor = AccentCyan;
+                    b.GotFocus += (s, e) => ((Button)s).FlatAppearance.BorderColor = AccentHover;
                     b.LostFocus += (s, e) => ((Button)s).FlatAppearance.BorderColor = Border;
                 }
                 break;
@@ -416,7 +419,7 @@ public static class Theme
 
             case GroupBox gb:
                 SetTransparentBack(gb);
-                gb.ForeColor = AccentCyan;
+                gb.ForeColor = AccentHover;
                 break;
 
             default:
@@ -512,6 +515,13 @@ public static class Theme
         }
     }
 
+    private static readonly SolidBrush s_tabBgSelected = new(Surface);
+    private static readonly SolidBrush s_tabBgIdle = new(Background);
+    private static readonly SolidBrush s_tabAccent = new(Accent);
+    private static Font s_tabFontSource;
+    private static Font s_tabFontReg;
+    private static Font s_tabFontBold;
+
     private static void TabControlDrawItem(object sender, DrawItemEventArgs e)
     {
         TabControl tc = (TabControl)sender;
@@ -525,21 +535,25 @@ public static class Theme
         Rectangle r = e.Bounds;
 
         // fill the tab itself
-        using (SolidBrush bg = new(selected ? Surface : Background))
-        {
-            e.Graphics.FillRectangle(bg, r);
-        }
+        e.Graphics.FillRectangle(selected ? s_tabBgSelected : s_tabBgIdle, r);
 
         // red underline on the selected tab - the MSI accent cue
         if (selected)
         {
-            using SolidBrush accent = new(Accent);
-            e.Graphics.FillRectangle(accent, r.Left, r.Bottom - 3, r.Width, 3);
+            e.Graphics.FillRectangle(s_tabAccent, r.Left, r.Bottom - 3, r.Width, 3);
         }
 
-        using Font f = selected ? new Font(tc.Font, FontStyle.Bold) : new Font(tc.Font, FontStyle.Regular);
+        if (!ReferenceEquals(s_tabFontSource, tc.Font))
+        {
+            s_tabFontReg?.Dispose();
+            s_tabFontBold?.Dispose();
+            s_tabFontSource = tc.Font;
+            s_tabFontReg = new Font(tc.Font, FontStyle.Regular);
+            s_tabFontBold = new Font(tc.Font, FontStyle.Bold);
+        }
+
         TextRenderer.DrawText(
-            e.Graphics, page.Text, f, r,
+            e.Graphics, page.Text, selected ? s_tabFontBold : s_tabFontReg, r,
             selected ? Text : TextMuted,
             TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter |
             TextFormatFlags.EndEllipsis);

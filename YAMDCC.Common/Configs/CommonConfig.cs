@@ -90,6 +90,25 @@ public sealed class CommonConfig
     [XmlElement]
     public bool PreRelease { get; set; }
 
+    /// <summary>
+    /// Selected screen corner for the live sensor overlay.
+    /// </summary>
+    [XmlElement]
+    public OverlayCorner OverlayCorner { get; set; } = OverlayCorner.TopLeft;
+
+    /// <summary>
+    /// <see langword="true"/> to automatically switch fan/performance profiles
+    /// when transitioning between AC power and battery.
+    /// </summary>
+    [XmlElement]
+    public bool AutoSwitchProfile { get; set; }
+
+    /// <summary>
+    /// Last profile name active on AC power, restored when reconnecting AC.
+    /// </summary>
+    [XmlElement]
+    public string LastAcProfile { get; set; }
+
     public static string GetLastConf()
     {
         return Load().LastConf;
@@ -167,6 +186,47 @@ public sealed class CommonConfig
         cfg.Save();
     }
 
+    public static OverlayCorner GetOverlayCorner()
+    {
+        return Load().OverlayCorner;
+    }
+    public static void SetOverlayCorner(OverlayCorner val)
+    {
+        CommonConfig cfg = Load();
+        cfg.OverlayCorner = val;
+        cfg.Save();
+    }
+
+    public static bool GetAutoSwitchProfile()
+    {
+        return Load().AutoSwitchProfile;
+    }
+    public static void SetAutoSwitchProfile(bool val)
+    {
+        CommonConfig cfg = Load();
+        cfg.AutoSwitchProfile = val;
+        cfg.Save();
+    }
+
+    public static string GetLastAcProfile()
+    {
+        return Load().LastAcProfile;
+    }
+    public static void SetLastAcProfile(string val)
+    {
+        CommonConfig cfg = Load();
+        if (string.Equals(cfg.LastAcProfile, val, StringComparison.Ordinal))
+        {
+            return;
+        }
+        cfg.LastAcProfile = val;
+        try
+        {
+            cfg.Save();
+        }
+        catch (UnauthorizedAccessException) { }
+    }
+
     /// <summary>
     /// Loads the global app config XML and returns a
     /// <see cref="CommonConfig"/> object.
@@ -226,4 +286,12 @@ public enum ECtoConfState
     PostReboot,
     Success,
     Fail,
+}
+
+public enum OverlayCorner
+{
+    TopLeft,
+    TopRight,
+    BottomLeft,
+    BottomRight,
 }

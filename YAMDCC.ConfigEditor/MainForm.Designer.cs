@@ -49,7 +49,6 @@ namespace YAMDCC.ConfigEditor
             System.Windows.Forms.ToolStripSeparator sep2;
             System.Windows.Forms.ToolStripSeparator sep3;
             System.Windows.Forms.ToolStripSeparator sep4;
-            System.Windows.Forms.ToolStripSeparator sep5;
             System.Windows.Forms.ToolStripMenuItem tsiLogLevel;
             System.Windows.Forms.ToolStripMenuItem tsiCheckUpdate;
             System.Windows.Forms.TabPage tabFC;
@@ -93,7 +92,6 @@ namespace YAMDCC.ConfigEditor
             this.tsiProfChangeDesc = new System.Windows.Forms.ToolStripMenuItem();
             this.tsiProfDel = new System.Windows.Forms.ToolStripMenuItem();
             this.tsiECtoConf = new System.Windows.Forms.ToolStripMenuItem();
-            this.tsiAdvanced = new System.Windows.Forms.ToolStripMenuItem();
             this.tsiLogDebug = new System.Windows.Forms.ToolStripMenuItem();
             this.tsiLogInfo = new System.Windows.Forms.ToolStripMenuItem();
             this.tsiLogWarn = new System.Windows.Forms.ToolStripMenuItem();
@@ -146,7 +144,6 @@ namespace YAMDCC.ConfigEditor
             sep2 = new System.Windows.Forms.ToolStripSeparator();
             sep3 = new System.Windows.Forms.ToolStripSeparator();
             sep4 = new System.Windows.Forms.ToolStripSeparator();
-            sep5 = new System.Windows.Forms.ToolStripSeparator();
             tsiLogLevel = new System.Windows.Forms.ToolStripMenuItem();
             tsiCheckUpdate = new System.Windows.Forms.ToolStripMenuItem();
             tabFC = new System.Windows.Forms.TabPage();
@@ -282,8 +279,6 @@ namespace YAMDCC.ConfigEditor
             this.tsiProfEdit,
             this.tsiECtoConf,
             sep4,
-            this.tsiAdvanced,
-            sep5,
             tsiLogLevel,
             this.tsiFBExit,
             this.tsiStopSvc,
@@ -349,18 +344,6 @@ namespace YAMDCC.ConfigEditor
             // 
             sep4.Name = "sep4";
             sep4.Size = new System.Drawing.Size(254, 6);
-            // 
-            // tsiAdvanced
-            // 
-            this.tsiAdvanced.Name = "tsiAdvanced";
-            this.tsiAdvanced.Size = new System.Drawing.Size(257, 22);
-            this.tsiAdvanced.Text = "Show &advanced settings";
-            this.tsiAdvanced.Click += new System.EventHandler(this.AdvancedToggle);
-            // 
-            // sep5
-            // 
-            sep5.Name = "sep5";
-            sep5.Size = new System.Drawing.Size(254, 6);
             // 
             // tsiLogLevel
             // 
@@ -610,7 +593,7 @@ namespace YAMDCC.ConfigEditor
             tabExtra.Name = "tabExtra";
             tabExtra.Size = new System.Drawing.Size(752, 420);
             tabExtra.TabIndex = 1;
-            tabExtra.Text = "  ⚙️ HARDWARE MODULES  ";
+            tabExtra.Text = "  ⚙️ HARDWARE  ";
             // 
             // tblExtra
             // 
@@ -1228,10 +1211,10 @@ namespace YAMDCC.ConfigEditor
             // 
             // tcMain
             // 
+            this.tcMain.Controls.Add(tabECMon);
             this.tcMain.Controls.Add(tabFC);
             this.tcMain.Controls.Add(tabExtra);
             this.tcMain.Controls.Add(this.tabInfo);
-            this.tcMain.Controls.Add(tabECMon);
             this.tcMain.Dock = System.Windows.Forms.DockStyle.Fill;
             this.tcMain.Location = new System.Drawing.Point(3, 51);
             this.tcMain.Margin = new System.Windows.Forms.Padding(3, 3, 3, 2);
@@ -1249,7 +1232,7 @@ namespace YAMDCC.ConfigEditor
             this.tabInfo.Padding = new System.Windows.Forms.Padding(3);
             this.tabInfo.Size = new System.Drawing.Size(752, 420);
             this.tabInfo.TabIndex = 2;
-            this.tabInfo.Text = "  ℹ️ SYSTEM TELEMETRY  ";
+            this.tabInfo.Text = "  ℹ️ TELEMETRY  ";
             this.tabInfo.UseVisualStyleBackColor = true;
             // 
             // pnlHeader
@@ -1462,7 +1445,6 @@ namespace YAMDCC.ConfigEditor
         private System.Windows.Forms.ToolStripMenuItem tsiLogWarn;
         private System.Windows.Forms.ToolStripMenuItem tsiLogError;
         private System.Windows.Forms.ToolStripMenuItem tsiLogFatal;
-        private System.Windows.Forms.ToolStripMenuItem tsiAdvanced;
         private YAMDCC.Common.UI.DarkComboBox cboFanMode;
         private System.Windows.Forms.TabPage tabInfo;
         private System.Windows.Forms.TextBox txtModel;

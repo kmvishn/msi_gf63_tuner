@@ -15,11 +15,12 @@
 // YAMDCC. If not, see <https://www.gnu.org/licenses/>.
 
 using System;
-using System.Collections.Generic;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Drawing.Text;
 using System.Globalization;
 using System.Windows.Forms;
+using YAMDCC.Common.Configs;
 using YAMDCC.Common.Monitoring;
 
 namespace YAMDCC.ConfigEditor;
@@ -63,22 +64,32 @@ internal sealed class OverlayForm : Form
     protected override bool ShowWithoutActivation => true;
     #endregion
 
-    // colours picked to stay readable over arbitrary game content
-    private static readonly Color ColGpu = Color.FromArgb(0x6E, 0xE7, 0x7B);
-    private static readonly Color ColIGpu = Color.FromArgb(0x7A, 0xC8, 0xFF);
-    private static readonly Color ColCpu = Color.FromArgb(0x6E, 0xD8, 0xE7);
-    private static readonly Color ColRam = Color.FromArgb(0xE7, 0xD1, 0x6E);
-    private static readonly Color ColFan = Color.FromArgb(0xFF, 0x9F, 0x5A);
-    private static readonly Color ColValue = Color.FromArgb(0xFF, 0xBF, 0x3F);
-    private static readonly Color ColUnit = Color.FromArgb(0xB0, 0xB0, 0xB0);
+    // Cyberpunk Red & Black palette aligned with MainForm SENSOR HUD
+    private static readonly Color ColSurface = Color.FromArgb(0x0B, 0x08, 0x0E);
+    private static readonly Color ColGpu = Color.FromArgb(0xFF, 0x2E, 0x5B);
+    private static readonly Color ColIGpu = Color.FromArgb(0xFF, 0xA8, 0x3A);
+    private static readonly Color ColCpu = Color.FromArgb(0x00, 0xE5, 0xFF);
+    private static readonly Color ColRam = Color.FromArgb(0x39, 0xFF, 0x88);
+    private static readonly Color ColFan = Color.FromArgb(0xFF, 0x6B, 0x4A);
+    private static readonly Color ColFpsLabel = Color.FromArgb(0xFF, 0x2E, 0x5B);
+    private static readonly Color ColFpsLow = Color.FromArgb(0x00, 0xE5, 0xFF);
+    private static readonly Color ColValue = Color.FromArgb(0xF5, 0xF5, 0xF8);
+    private static readonly Color ColUnit = Color.FromArgb(0x88, 0x82, 0x94);
+    private static readonly Color ColStandby = Color.FromArgb(0x6E, 0x64, 0x76);
 
-    private readonly Font _labelFont = new("Consolas", 11F, FontStyle.Bold);
-    private readonly Font _valueFont = new("Consolas", 11F, FontStyle.Bold);
-    private readonly Font _unitFont = new("Consolas", 8F, FontStyle.Bold);
+    private static readonly Pen s_borderPen = new(Color.FromArgb(0x5A, 0x16, 0x26), 1f);
+    private static readonly Pen s_bracketPen = new(Color.FromArgb(0xFF, 0x1A, 0x3C), 2f);
+    private static readonly Pen s_dividerPen = new(Color.FromArgb(0x28, 0x16, 0x1E), 1f);
+    private static readonly SolidBrush s_topBarBrush = new(Color.FromArgb(0xFF, 0x1A, 0x3C));
+
+    private readonly Font _labelFont = new("Consolas", 9.5F, FontStyle.Bold);
+    private readonly Font _valueFont = new("Consolas", 9.5F, FontStyle.Bold);
+    private readonly Font _unitFont = new("Consolas", 7.5F, FontStyle.Bold);
 
     private SensorSnapshot _snapshot;
+    private OverlayCorner _corner = OverlayCorner.TopLeft;
 
-    public OverlayForm()
+    public OverlayForm(OverlayCorner corner = OverlayCorner.TopLeft)
     {
         FormBorderStyle = FormBorderStyle.None;
         ShowInTaskbar = false;
@@ -86,13 +97,39 @@ internal sealed class OverlayForm : Form
         StartPosition = FormStartPosition.Manual;
         DoubleBuffered = true;
 
-        // pure black is keyed out, leaving just the text floating
-        BackColor = Color.Black;
-        TransparencyKey = Color.Black;
+        BackColor = ColSurface;
+        Opacity = 0.88;
 
+        _corner = corner;
         float scale = DeviceDpi / 96f;
-        Size = new Size((int)Math.Ceiling(500 * scale), (int)Math.Ceiling(132 * scale));
-        Location = new Point((int)Math.Ceiling(12 * scale), (int)Math.Ceiling(12 * scale));
+        Size = new Size((int)Math.Ceiling(456 * scale), (int)Math.Ceiling(140 * scale));
+        ApplyCornerPosition();
+    }
+
+    public OverlayCorner Corner => _corner;
+
+    public void SetCorner(OverlayCorner corner)
+    {
+        _corner = corner;
+        ApplyCornerPosition();
+    }
+
+    public void ApplyCornerPosition()
+    {
+        Rectangle area = IsHandleCreated
+            ? Screen.FromHandle(Handle).WorkingArea
+            : Screen.PrimaryScreen.WorkingArea;
+        float scale = DeviceDpi / 96f;
+        int margin = (int)Math.Ceiling(14 * scale);
+
+        int x = _corner is OverlayCorner.TopRight or OverlayCorner.BottomRight
+            ? area.Right - Width - margin
+            : area.Left + margin;
+        int y = _corner is OverlayCorner.BottomLeft or OverlayCorner.BottomRight
+            ? area.Bottom - Height - margin
+            : area.Top + margin;
+
+        Location = new Point(x, y);
     }
 
     /// <summary>
@@ -107,24 +144,51 @@ internal sealed class OverlayForm : Form
     protected override void OnPaint(PaintEventArgs e)
     {
         base.OnPaint(e);
-        if (_snapshot is null)
-        {
-            return;
-        }
 
         Graphics g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
         g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
 
         float scale = DeviceDpi / 96f;
-        int y = (int)Math.Round(2 * scale);
-        int rowHeight = (int)Math.Round(21 * scale);
+        int w = Width - 1;
+        int h = Height - 1;
+
+        // Sleek cyberpunk crimson frame + top accent stripe + corner brackets
+        g.DrawRectangle(s_borderPen, 0, 0, w, h);
+        g.FillRectangle(s_topBarBrush, 1, 1, Math.Max(0, w - 1), Math.Max(2, (int)Math.Round(2 * scale)));
+
+        int bLen = (int)Math.Round(9 * scale);
+        g.DrawLine(s_bracketPen, 1, 1, 1 + bLen, 1);
+        g.DrawLine(s_bracketPen, 1, 1, 1, 1 + bLen);
+        g.DrawLine(s_bracketPen, w - bLen, 1, w, 1);
+        g.DrawLine(s_bracketPen, w, 1, w, 1 + bLen);
+        g.DrawLine(s_bracketPen, 1, h, 1 + bLen, h);
+        g.DrawLine(s_bracketPen, 1, h - bLen, 1, h);
+        g.DrawLine(s_bracketPen, w - bLen, h, w, h);
+        g.DrawLine(s_bracketPen, w, h - bLen, w, h);
+
+        if (_snapshot is null)
+        {
+            TextRenderer.DrawText(
+                g,
+                "TELEMETRY SYNC...",
+                _labelFont,
+                new Point((int)Math.Round(12 * scale), (int)Math.Round(14 * scale)),
+                ColGpu,
+                TextFormatFlags.NoPadding);
+            return;
+        }
+
+        int padX = (int)Math.Round(10 * scale);
+        int y = (int)Math.Round(9 * scale);
+        int rowHeight = (int)Math.Round(20 * scale);
 
         // Fixed columns: temperature, load, memory, clock, power. A missing
         // value leaves its column empty rather than shifting the rest left,
         // so the GPU, iGPU and CPU rows stay aligned with each other.
         foreach (GpuReading gpu in _snapshot.Gpus)
         {
-            DrawRow(g, y, gpu.Discrete ? "GPU" : "iGPU",
+            DrawRow(g, padX, y, gpu.Discrete ? "dGPU" : "iGPU",
                 gpu.Discrete ? ColGpu : ColIGpu,
             [
                 Cell(gpu.TempC, "°C", "F0"),
@@ -136,7 +200,7 @@ internal sealed class OverlayForm : Form
             y += rowHeight;
         }
 
-        DrawRow(g, y, "CPU", ColCpu,
+        DrawRow(g, padX, y, "CPU", ColCpu,
         [
             Cell(_snapshot.CpuTempC, "°C", "F0"),
             Cell(_snapshot.CpuLoadPercent, "%", "F0"),
@@ -146,7 +210,7 @@ internal sealed class OverlayForm : Form
         ]);
         y += rowHeight;
 
-        DrawRow(g, y, "FAN", ColFan,
+        DrawRow(g, padX, y, "FAN", ColFan,
         [
             null,
             Cell((double)FanPercent, "%", "F0"),
@@ -156,26 +220,61 @@ internal sealed class OverlayForm : Form
         ]);
         y += rowHeight;
 
-        DrawRow(g, y, "RAM", ColRam,
+        double ramGb = _snapshot.RamUsedMB / 1024.0;
+        double ramPct = _snapshot.RamTotalMB > 0
+            ? Math.Max(0, Math.Min(100, _snapshot.RamUsedMB * 100.0 / _snapshot.RamTotalMB))
+            : 0;
+        DrawRow(g, padX, y, "RAM", ColRam,
         [
             null,
-            null,
-            Cell(_snapshot.RamUsedMB, "MB", "F0"),
+            Cell(ramPct, "%", "F0"),
+            Cell(ramGb, "GB", "F1"),
             null,
             null,
         ]);
         y += rowHeight;
 
+        g.DrawLine(s_dividerPen, padX, y - 1, Width - padX, y - 1);
+        y += (int)Math.Round(3 * scale);
+
         if (_snapshot.Fps.HasValue)
         {
-            DrawRow(g, y, "FPS", Color.White,
-            [
-                null,
-                null,
-                null,
-                Cell(_snapshot.Fps, "FPS", "F0"),
-                null,
-            ]);
+            DrawFpsRow(g, padX, y, _snapshot.Fps.Value, _snapshot.Fps1Low);
+        }
+        else
+        {
+            TextRenderer.DrawText(g, "FPS", _labelFont, new Point(padX, y), ColFpsLabel,
+                TextFormatFlags.NoPadding);
+            int valX = padX + (int)Math.Round(48 * scale);
+            TextRenderer.DrawText(g, "STANDBY", _valueFont, new Point(valX, y), ColStandby,
+                TextFormatFlags.NoPadding);
+        }
+    }
+
+    private void DrawFpsRow(Graphics g, int padX, int y, double avgFps, double? low1Fps)
+    {
+        float scale = DeviceDpi / 96f;
+        int labelWidth = (int)Math.Round(48 * scale);
+        int unitOffsetY = (int)Math.Round(3 * scale);
+
+        TextRenderer.DrawText(g, "FPS", _labelFont, new Point(padX, y), ColFpsLabel,
+            TextFormatFlags.NoPadding);
+
+        int x = padX + labelWidth;
+        string fpsStr = avgFps.ToString("F0", CultureInfo.InvariantCulture);
+        Size fpsSize = TextRenderer.MeasureText(g, fpsStr, _valueFont, Size.Empty, TextFormatFlags.NoPadding);
+        TextRenderer.DrawText(g, fpsStr, _valueFont, new Point(x, y), ColFpsLabel, TextFormatFlags.NoPadding);
+        TextRenderer.DrawText(g, "AVG", _unitFont, new Point(x + fpsSize.Width + 2, y + unitOffsetY),
+            ColUnit, TextFormatFlags.NoPadding);
+
+        if (low1Fps.HasValue)
+        {
+            int xLow = padX + labelWidth + (int)Math.Round(88 * scale);
+            string lowStr = low1Fps.Value.ToString("F0", CultureInfo.InvariantCulture);
+            Size lowSize = TextRenderer.MeasureText(g, lowStr, _valueFont, Size.Empty, TextFormatFlags.NoPadding);
+            TextRenderer.DrawText(g, lowStr, _valueFont, new Point(xLow, y), ColFpsLow, TextFormatFlags.NoPadding);
+            TextRenderer.DrawText(g, "1% LOW", _unitFont, new Point(xLow + lowSize.Width + 2, y + unitOffsetY),
+                ColUnit, TextFormatFlags.NoPadding);
         }
     }
 
@@ -192,14 +291,13 @@ internal sealed class OverlayForm : Form
     /// <summary>Fan speed in RPM, supplied by the owner.</summary>
     public int FanRpm { get; set; }
 
-    private void DrawRow(Graphics g, int y, string label, Color labelColour,
+    private void DrawRow(Graphics g, int padX, int y, string label, Color labelColour,
         (string Text, string Unit)?[] cells)
     {
         float scale = DeviceDpi / 96f;
-        int padX = (int)Math.Round(4 * scale);
-        int labelWidth = (int)Math.Round(52 * scale);
+        int labelWidth = (int)Math.Round(48 * scale);
         int cellWidth = (int)Math.Round(78 * scale);
-        int unitOffsetY = (int)Math.Round(4 * scale);
+        int unitOffsetY = (int)Math.Round(3 * scale);
 
         TextRenderer.DrawText(g, label, _labelFont, new Point(padX, y), labelColour,
             TextFormatFlags.NoPadding);

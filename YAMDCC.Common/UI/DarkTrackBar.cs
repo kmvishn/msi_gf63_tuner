@@ -46,12 +46,34 @@ public sealed class DarkTrackBar : Control, ISupportInitialize
     void ISupportInitialize.BeginInit() { }
     void ISupportInitialize.EndInit() { }
 
+    private static readonly SolidBrush s_trackOnBrush = new(Theme.SurfaceAlt);
+    private static readonly SolidBrush s_trackOffBrush = new(Theme.Background);
+    private static readonly Pen s_trackBorderPen = new(Theme.Border);
+    private static readonly SolidBrush s_disabledFillBrush = new(Theme.TextDisabled);
+    private static readonly SolidBrush s_thumbHighlightBrush = new(Color.FromArgb(38, 28, 36));
+    private static readonly SolidBrush s_thumbOnBrush = new(Theme.SurfaceHover);
+    private static readonly SolidBrush s_thumbOffBrush = new(Theme.Background);
+    private static readonly Pen s_thumbHighlightPen = new(Theme.Accent, 1.5f);
+    private static readonly Pen s_thumbOnPen = new(Theme.BorderBright, 1f);
+    private static readonly Pen s_thumbOffPen = new(Theme.Border, 1f);
+    private static readonly Pen s_gripHighlightPen = new(Color.FromArgb(0xFF, 0xD0, 0xDC), 2.2f);
+    private static readonly Pen s_gripOnPen = new(Theme.Accent, 2.2f);
+    private static readonly Pen s_gripOffPen = new(Theme.TextDisabled, 2.2f);
+    private static readonly Pen s_tickOnPen = new(Theme.Border);
+    private static readonly Pen s_tickOffPen = new(Theme.Background);
+
     private int _min, _max = 10, _value;
     private int _tickFrequency = 1;
     private Orientation _orientation = Orientation.Horizontal;
     private TickStyle _tickStyle = TickStyle.BottomRight;
     private bool _dragging;
     private bool _hovered;
+
+    private Rectangle _cachedThumbRect;
+    private GraphicsPath _cachedThumbPath;
+    private Rectangle _cachedFillRect;
+    private bool _cachedFillVertical;
+    private LinearGradientBrush _cachedFillBrush;
 
     /// <summary>Raised when <see cref="Value"/> changes for any reason.</summary>
     public event EventHandler ValueChanged;
@@ -68,6 +90,18 @@ public sealed class DarkTrackBar : Control, ISupportInitialize
                  ControlStyles.Selectable, true);
         BackColor = Theme.Surface;
         ForeColor = Theme.Text;
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _cachedThumbPath?.Dispose();
+            _cachedThumbPath = null;
+            _cachedFillBrush?.Dispose();
+            _cachedFillBrush = null;
+        }
+        base.Dispose(disposing);
     }
 
     #region Properties
@@ -206,14 +240,8 @@ public sealed class DarkTrackBar : Control, ISupportInitialize
         bool on = Enabled;
 
         // unfilled stealth track
-        using (SolidBrush b = new(on ? Theme.SurfaceAlt : Theme.Background))
-        {
-            g.FillRectangle(b, track);
-        }
-        using (Pen p = new(Theme.Border))
-        {
-            g.DrawRectangle(p, track);
-        }
+        g.FillRectangle(on ? s_trackOnBrush : s_trackOffBrush, track);
+        g.DrawRectangle(s_trackBorderPen, track);
 
         // filled portion, in luminous Cyber Neon Red gradient
         Rectangle fill = Vertical
@@ -224,17 +252,22 @@ public sealed class DarkTrackBar : Control, ISupportInitialize
         {
             if (on)
             {
-                using LinearGradientBrush lgb = new(
-                    fill,
-                    Vertical ? Theme.AccentHover : Theme.Accent,
-                    Vertical ? Theme.Accent : Theme.AccentHover,
-                    Vertical ? LinearGradientMode.Vertical : LinearGradientMode.Horizontal);
-                g.FillRectangle(lgb, fill);
+                if (_cachedFillBrush == null || _cachedFillRect != fill || _cachedFillVertical != Vertical)
+                {
+                    _cachedFillBrush?.Dispose();
+                    _cachedFillRect = fill;
+                    _cachedFillVertical = Vertical;
+                    _cachedFillBrush = new LinearGradientBrush(
+                        fill,
+                        Vertical ? Theme.AccentHover : Theme.Accent,
+                        Vertical ? Theme.Accent : Theme.AccentHover,
+                        Vertical ? LinearGradientMode.Vertical : LinearGradientMode.Horizontal);
+                }
+                g.FillRectangle(_cachedFillBrush, fill);
             }
             else
             {
-                using SolidBrush b = new(Theme.TextDisabled);
-                g.FillRectangle(b, fill);
+                g.FillRectangle(s_disabledFillBrush, fill);
             }
         }
 
@@ -244,29 +277,30 @@ public sealed class DarkTrackBar : Control, ISupportInitialize
         bool highlight = on && (_dragging || Focused || _hovered);
         Rectangle thumbCard = new(thumb.X, thumb.Y, thumb.Width - 1, thumb.Height - 1);
 
-        using (GraphicsPath path = GetChamferedRect(thumbCard, 3))
+        if (_cachedThumbPath == null || _cachedThumbRect != thumbCard)
         {
-            using (SolidBrush b = new(highlight ? Color.FromArgb(38, 28, 36) : (on ? Theme.SurfaceHover : Theme.Background)))
-            {
-                g.FillPath(b, path);
-            }
-            using (Pen p = new(highlight ? Theme.Accent : (on ? Theme.BorderBright : Theme.Border), highlight ? 1.5f : 1f))
-            {
-                g.DrawPath(p, path);
-            }
+            _cachedThumbPath?.Dispose();
+            _cachedThumbRect = thumbCard;
+            _cachedThumbPath = GetChamferedRect(thumbCard, 3);
         }
 
+        g.FillPath(
+            highlight ? s_thumbHighlightBrush : (on ? s_thumbOnBrush : s_thumbOffBrush),
+            _cachedThumbPath);
+        g.DrawPath(
+            highlight ? s_thumbHighlightPen : (on ? s_thumbOnPen : s_thumbOffPen),
+            _cachedThumbPath);
+
         // Center glowing cyber LED indicator pip on thumb
+        Pen pGrip = on ? (highlight ? s_gripHighlightPen : s_gripOnPen) : s_gripOffPen;
         if (Vertical)
         {
             int cy = thumb.Top + (thumb.Height / 2);
-            using Pen pGrip = new(on ? (highlight ? Theme.AccentCyan : Theme.Accent) : Theme.TextDisabled, 2.2f);
             g.DrawLine(pGrip, thumb.Left + 3, cy, thumb.Right - 4, cy);
         }
         else
         {
             int cx = thumb.Left + (thumb.Width / 2);
-            using Pen pGrip = new(on ? (highlight ? Theme.AccentCyan : Theme.Accent) : Theme.TextDisabled, 2.2f);
             g.DrawLine(pGrip, cx, thumb.Top + 3, cx, thumb.Bottom - 4);
         }
     }
@@ -298,7 +332,7 @@ public sealed class DarkTrackBar : Control, ISupportInitialize
         bool before = _tickStyle is TickStyle.TopLeft or TickStyle.Both;
         bool after = _tickStyle is TickStyle.BottomRight or TickStyle.Both;
 
-        using Pen p = new(on ? Theme.Border : Theme.Background);
+        Pen p = on ? s_tickOnPen : s_tickOffPen;
         const int len = 4, gap = 3;
 
         for (int i = 0; i <= steps; i++)

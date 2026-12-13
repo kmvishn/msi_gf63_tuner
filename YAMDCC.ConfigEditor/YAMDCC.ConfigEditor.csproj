@@ -37,6 +37,9 @@
         <EmbeddedResource Include="..\YAMDCC.Service\Strings.resx" Link="Service\Strings.resx">
             <ManifestResourceName>YAMDCC.Service.Strings</ManifestResourceName>
         </EmbeddedResource>
+        <EmbeddedResource Include="..\..\tune.ps1" Condition="Exists('..\..\tune.ps1')" Link="Resources\tune.ps1">
+            <LogicalName>YAMDCC.ConfigEditor.tune.ps1</LogicalName>
+        </EmbeddedResource>
     </ItemGroup>
     <ItemGroup>
       <PackageReference Include="ILRepack.Lib.MSBuild.Task" Version="2.0.48">

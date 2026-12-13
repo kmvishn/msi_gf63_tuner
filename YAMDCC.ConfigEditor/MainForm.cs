@@ -14,6 +14,7 @@
 // You should have received a copy of the GNU General Public License along with
 // YAMDCC. If not, see <https://www.gnu.org/licenses/>.
 
+using Microsoft.Win32;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -22,7 +23,10 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Globalization;
 using System.IO;
+using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using YAMDCC.Common;
 using YAMDCC.Common.Configs;
@@ -55,7 +59,7 @@ internal sealed partial class MainForm : Form
 
     private readonly ToolTip ttMain = new();
 
-    private readonly Timer tmrPoll, tmrStatusReset, tmrSvcTimeout;
+    private readonly Timer tmrPoll, tmrStatusReset, tmrSvcTimeout, tmrSlowPoll;
 
     private int Debug;
 
@@ -68,12 +72,53 @@ internal sealed partial class MainForm : Form
 
     private Label lblCpuLoad, lblCpuClock, lblCpuPkgW, lblCpuCoreW, lblRamUsed, lblSysPower;
     private Label lblFps, lblSensorSrc;
+    private BufferedPanel _cpuGaugePanel, _ramGaugePanel, _fanGaugePanel, _batGaugePanel, _fpsGraphPanel;
+    private Label _ramLoadLabel, _batLoadLabel, _batStateLabel, _fanBoostLabel, _fpsPeakLabel;
+    private int _cpuLoadPct, _ramLoadPct, _fanSpeedPct, _batLoadPct;
+    private int _lastFanRpm, _maxFanRpm = 5700;
+    private bool _hasFanRpm;
+    private byte _lastCpuFanTarget, _lastGpuFanTarget;
+    private string _prevFanTip = "";
+    private readonly List<int> _fpsHistory = [];
+    private const int MaxFpsHistory = 60;
+    private PointF[] _fpsPtsBuf = new PointF[MaxFpsHistory];
+    private PointF[] _fpsPolyBuf = new PointF[MaxFpsHistory + 2];
+
+    // Cached immutable GDI+ resources for high-frequency HUD gauge & graph repaints
+    private static readonly Pen s_gaugeTickUnlitPen = new(Color.FromArgb(0x30, 0x18, 0x22), 1.2f);
+    private static readonly Pen s_gaugeInnerPen = new(Color.FromArgb(0x28, 0x14, 0x1D), 1f);
+    private static readonly SolidBrush s_gaugeHotTipBrush = new(Color.FromArgb(0xFF, 0xEA, 0xEF));
+    private static readonly Font s_gaugeTagFont = new("Segoe UI", 6.5F, FontStyle.Bold);
+    private static readonly Color s_gaugeTagColor = Color.FromArgb(0x88, 0x70, 0x7A);
+    private static readonly Color s_gaugeBgArcColor = Color.FromArgb(0x1E, 0x10, 0x16);
+
+    private static readonly Pen s_fpsBorderPen = new(Color.FromArgb(0x28, 0x14, 0x1C), 1);
+    private static readonly Pen s_fpsGridPen = new(Color.FromArgb(0x24, 0x12, 0x19), 1) { DashStyle = DashStyle.Dot };
+    private static readonly Pen s_fpsBaseLinePen = new(Color.FromArgb(0x45, 0x16, 0x24), 1f);
+    private static readonly Pen s_fpsGlowPen = new(Color.FromArgb(55, 0xFF, 0x00, 0x3C), 4.5f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
+    private static readonly Pen s_fpsLinePen = new(Color.FromArgb(0xFF, 0x38, 0x64), 2f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
+    private static readonly SolidBrush s_fpsTipGlowBrush = new(Color.FromArgb(90, 0xFF, 0x00, 0x3C));
+    private static readonly SolidBrush s_fpsDotBrush = new(Color.FromArgb(0xFF, 0x38, 0x64));
+    private static readonly Font s_fpsHintFont = new("Consolas", 8F, FontStyle.Bold);
+    private static readonly Font s_fpsAxisFont = new("Consolas", 7.5F, FontStyle.Bold);
+    private static readonly Dictionary<(int Argb, int StrokeKey), (Pen LitTick, Pen Bg, Pen Glow, Pen Fg)> s_gaugePenCache = [];
+    private static readonly Pen s_hdrMarkPen = new(Color.FromArgb(0x66, 0x1E, 0x32), 1.3f);
+    private static readonly Pen s_hdrRailPen = new(Color.FromArgb(0x32, 0x16, 0x20), 1.2f);
+    private LinearGradientBrush _fpsAreaBrush, _hdrLaserBrush;
+    private Rectangle _fpsAreaRect;
+    private int _hdrLaserW = -1;
 
     /// <summary>
     /// Whether the Monitoring tab was on screen at the previous poll, so the
     /// power baseline can be reset when it comes back into view.
     /// </summary>
     private bool MonitorWasVisible;
+
+    /// <summary>
+    /// Tracks whether the form has completed initial load, to prevent
+    /// OnResize from hiding the window during early layout passes.
+    /// </summary>
+    private bool _isFormLoaded;
 
     /// <summary>
     /// Latest discrete GPU die temperature from Level Zero / IGCL when active,
@@ -84,30 +129,91 @@ internal sealed partial class MainForm : Form
     /// <summary>The always-on-top sensor readout, when enabled.</summary>
     private OverlayForm Overlay;
 
-    /// <summary>Menu entry that toggles <see cref="Overlay"/>.</summary>
-    private ToolStripMenuItem tsiOverlay;
+    /// <summary>Menu entries added under Options.</summary>
+    private ToolStripMenuItem tsiOverlay, _tsiOverlayCornerMenu, _tsiAutoPowerSwitch, _tsiStartMinimized;
 
-    /// <summary>Publishes readings into RivaTuner Statistics Server's OSD.</summary>
-    private readonly RtssOsd Osd = new();
+    private PowerLineStatus _lastPowerLine = SystemInformation.PowerStatus.PowerLineStatus;
+    private bool _updatingTaskOption;
+    private bool _hotkeyRegistered;
 
-    /// <summary>Menu entry that toggles the RTSS in-game OSD.</summary>
-    private ToolStripMenuItem tsiOsd;
+    private const int HotKeyOverlayId = 0x4F4C;
+    private const uint ModAlt = 0x0001;
+    private const uint ModControl = 0x0002;
+    private const uint ModNoRepeat = 0x4000;
+    private const int WmHotkey = 0x0312;
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool UnregisterHotKey(IntPtr hWnd, int id);
 
     /// <summary>
-    /// Per-GPU value labels, keyed by adapter LUID: load, VRAM, power.
+    /// Per-GPU value labels and gauge panel, keyed by adapter LUID.
     /// </summary>
-    private readonly Dictionary<string, (Label Load, Label Clock, Label Vram, Label Watts, Label Temp)> GpuLabels = [];
+    private readonly Dictionary<string, (Label Load, BufferedPanel Gauge, Label Clock, Label Vram, Label Watts, Label Temp)> GpuLabels = [];
 
     /// <summary>
     /// The Monitoring tab page. The designer keeps it as a local inside
     /// InitializeComponent(), so it is resolved by name rather than by field.
     /// </summary>
     private TabPage TabMonitoring => tcMain.TabPages["tabECMon"];
+    private TabPage TabFanControl => tcMain.TabPages["tabFC"];
+
+    // --- Animated fan turbine widget (FAN MATRIX tab) ---
+    private BufferedPanel _fanAnimPanel;
+    private Label _lblFanAnimRpm, _lblFanAnimMeta;
+    private Timer _tmrFanAnim;
+    private float _fanBladeAngle, _visualFanRpm;
+    private Bitmap _fanShroudCache;
+    private int _fanShroudCacheW, _fanShroudCacheH, _fanShroudCachePct = -1;
+
+    private static readonly GraphicsPath s_fanRotorPath = BuildUnitRotorPath();
+    private static readonly SolidBrush s_fanBladeFillBrush = new(Color.FromArgb(0x28, 0x18, 0x22));
+    private static readonly SolidBrush s_fanBladeBoostBrush = new(Color.FromArgb(0x4A, 0x16, 0x26));
+    private static readonly SolidBrush s_fanHubBrush = new(Color.FromArgb(0x16, 0x12, 0x1B));
+    private static readonly SolidBrush s_fanHubCoreBrush = new(Color.FromArgb(0xFF, 0x00, 0x3C));
+    private static readonly Pen s_fanShroudBgPen = new(Color.FromArgb(0x24, 0x13, 0x1C), 2.5f);
+    private static readonly Pen s_fanInnerRingPen = new(Color.FromArgb(0x36, 0x18, 0x24), 1f);
+    private static readonly Pen s_fanBladeEdgePen = new(Color.FromArgb(0xC8, 0x38, 0x64), 1.15f);
+    private static readonly Pen s_fanBoostBladeEdgePen = new(Color.FromArgb(0xFF, 0x2E, 0x5B), 1.35f);
+    private static readonly Pen s_fanBlurMedPen = new(Color.FromArgb(48, 0xFF, 0x2E, 0x5B), 2f) { DashStyle = DashStyle.Dash };
+    private static readonly Pen s_fanBlurHighPen = new(Color.FromArgb(88, 0xFF, 0x2E, 0x5B), 2.4f) { DashStyle = DashStyle.Dash };
+    private static readonly Pen s_fanArcGlowPen = new(Color.FromArgb(55, 0xFF, 0x00, 0x3C), 5f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+    private static readonly Pen s_fanArcPen = new(Color.FromArgb(0xFF, 0x00, 0x3C), 2.6f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+    private static readonly Pen s_fanHubBorderPen = new(Color.FromArgb(0x70, 0x24, 0x3A), 1.4f);
+
+    // --- System Tuner tab state ---
+    private TabPage _tabTune;
+    private Label _lblGpuPinBadge, _lblGpuPinDetail, _lblTuneSummary;
+    private DarkComboBox _cboTuneGroup;
+    private DarkCheckBox _chkTuneWhatIf, _chkTuneSkipWifi;
+    private Button _btnTuneVerify, _btnTuneApply, _btnTuneApplyItem;
+    private Button _btnPinGlobal, _btnPinStrict, _btnPinLift, _btnPinRevert;
+    private ListView _lvTuneItems;
+    private ListViewItem _hoveredTuneRow;
+    private bool _tuneBusy;
+
+    // --- Optimized monitoring state ---
+    private readonly object _sensorLock = new();
+    private SensorSnapshot _lastSnapshot;
+    private Task<SensorSnapshot> _readTask;
+    private DateTime _lastSlowPoll = DateTime.MinValue;
+    private volatile bool _isReading;
+
+    // Cached previous values for diffing (avoid unnecessary UI updates)
+    private string _prevCpuLoad = "", _prevCpuClock = "", _prevCpuPkgW = "", _prevCpuCoreW = "";
+    private string _prevRamUsed = "", _prevRamPct = "", _prevBatPct = "", _prevBatState = "", _prevSysPower = "", _prevFps = "", _prevSensorSrc = "";
+    private string _prevCpuTemp = "";
+    private readonly Dictionary<string, int> _gpuLoadPct = [];
+    private readonly Dictionary<string, (string Load, string Clock, string Vram, string Watts, string Temp)> _prevGpuValues = [];
     #endregion
     #endregion
 
-    /// <summary>Requested by --overlay / --osd / --minimized, applied once the form loads.</summary>
-    private readonly bool StartOverlay, StartOsd, StartMinimized;
+    /// <summary>Requested by --overlay / --minimized, applied once the form loads.</summary>
+    private readonly bool StartOverlay, StartMinimized;
 
     #region System Tray
     private NotifyIcon notifyIcon;
@@ -118,12 +224,11 @@ internal sealed partial class MainForm : Form
     private bool hasShownTrayBalloon;
     #endregion
 
-    public MainForm() : this(false, false, false) { }
+    public MainForm() : this(false, false) { }
 
-    public MainForm(bool startOverlay, bool startOsd, bool startMinimized = false)
+    public MainForm(bool startOverlay, bool startMinimized = false)
     {
         StartOverlay = startOverlay;
-        StartOsd = startOsd;
         StartMinimized = startMinimized;
 
         InitializeComponent();
@@ -131,13 +236,24 @@ internal sealed partial class MainForm : Form
         // dark "MSI Dragon" theme (black + red). Must run after
         // InitializeComponent(), since it restyles the controls it creates.
         Theme.Apply(this);
+        // Apply modern MSI styling on top of base theme
+        ModernTheme.ApplyModern(this);
         // ToolTip is a component, not a child control, so it needs theming
         // separately or it pops up as a white box on the dark form.
         Theme.Apply(ttMain);
+        ttMain.AutoPopDelay = 12000;
+        ttMain.InitialDelay = 250;
+        ttMain.ReshowDelay = 100;
 
-        // rebuild the Monitoring and Extras tabs with modern cards
+        // Apply modern tab styling first so per-tab padding below is preserved
+        ModernTheme.StyleModernTabs(tcMain);
+
+        // rebuild all tabs with unified Red & Black Cyberpunk HUD cards
+        SetupModernFanTab();
         BuildMonitoringTab();
         SetupModernExtrasTab();
+        SetupModernInfoTab();
+        SetupModernTuneTab();
         UnifyProfileControls();
         AddOverlayMenuItem();
         SetupCyberHud();
@@ -160,7 +276,6 @@ internal sealed partial class MainForm : Form
         tsiECtoConf.ToolTipText = Strings.GetString("ttECtoConf");
         tsiProfDel.ToolTipText = Strings.GetString("ttProfDel");
         //tsiECMon.ToolTipText = Strings.GetString("ttECMon");
-        tsiAdvanced.ToolTipText = Strings.GetString("ttAdvanced");
         tsiLogDebug.ToolTipText = Strings.GetString("ttLogLevel");
         tsiLogInfo.ToolTipText = Strings.GetString("ttLogLevel");
         tsiLogWarn.ToolTipText = Strings.GetString("ttLogLevel");
@@ -181,6 +296,20 @@ internal sealed partial class MainForm : Form
             Interval = 1000,
         };
         tmrPoll.Tick += new EventHandler(tmrPoll_Tick);
+
+        // Slow poll timer for heavy sensors (Level Zero, IGCL, RAPL) - 2 second interval
+        tmrSlowPoll = new()
+        {
+            Interval = 2000,
+        };
+        tmrSlowPoll.Tick += new EventHandler(tmrSlowPoll_Tick);
+
+        // Smooth ~30 FPS turbine animation timer (active only when FAN MATRIX is visible)
+        _tmrFanAnim = new()
+        {
+            Interval = 33,
+        };
+        _tmrFanAnim.Tick += FanAnimTimer_Tick;
 
         tmrStatusReset = new()
         {
@@ -267,7 +396,6 @@ internal sealed partial class MainForm : Form
 
         // honour the startup switches now the form is live
         if (StartOverlay) { tsiOverlay.Checked = true; }
-        if (StartOsd) { tsiOsd.Checked = true; }
         UpdatePolling();
         if (StartMinimized)
         {
@@ -288,6 +416,7 @@ internal sealed partial class MainForm : Form
                 CommonConfig.SetECtoConfState(ECtoConfState.None);
                 break;
         }
+        _isFormLoaded = true;
     }
 
     protected override void OnShown(EventArgs e)
@@ -299,6 +428,11 @@ internal sealed partial class MainForm : Form
     protected override void OnResize(EventArgs e)
     {
         base.OnResize(e);
+        // Don't hide to tray during initial form load - wait until fully loaded
+        if (!_isFormLoaded)
+        {
+            return;
+        }
         if (WindowState == FormWindowState.Minimized)
         {
             HideToTray();
@@ -323,10 +457,23 @@ internal sealed partial class MainForm : Form
             notifyIcon = null;
         }
 
-        // hand the RTSS slot back and drop the overlay, so neither outlives
-        // the program
-        Osd.Clear();
+        // drop the overlay and stop background sensor monitors (including ETW)
+        if (_hotkeyRegistered && IsHandleCreated)
+        {
+            _ = UnregisterHotKey(Handle, HotKeyOverlayId);
+            _hotkeyRegistered = false;
+        }
+        SystemEvents.PowerModeChanged -= OnPowerModeChanged;
+        _tmrFanAnim?.Stop();
+        _tmrFanAnim?.Dispose();
+        _fanShroudCache?.Dispose();
+        _fanShroudCache = null;
+        _fpsAreaBrush?.Dispose();
+        _fpsAreaBrush = null;
+        _hdrLaserBrush?.Dispose();
+        _hdrLaserBrush = null;
         Overlay?.Close();
+        Sensors?.Dispose();
         // Disable Full Blast if it was enabled while the program
         // was running and the user wants it disabled on exit:
         if (chkFullBlast.Checked && CommonConfig.GetDisableFBOnExit())
@@ -340,6 +487,9 @@ internal sealed partial class MainForm : Form
         // Close the connection to the YAMDCC
         // Service before exiting the program:
         tmrPoll.Stop();
+        tmrSlowPoll.Stop();
+        _tmrFanAnim?.Stop();
+        Sensors?.Dispose();
         IPCClient.Stop();
         Program.StopEmbeddedService();
     }
@@ -395,7 +545,7 @@ internal sealed partial class MainForm : Form
                         lblTempC.Text = $"{cpuTemp}°C";
                         lblTempG.Text = $"{shownGpuTemp}°C";
                         string rpmStr = lblRPM1 != null && !string.IsNullOrEmpty(lblRPM1.Text) && lblRPM1.Text != "0 RPM"
-                            ? $" // {lblRPM1.Text}"
+                            ? $" • {lblRPM1.Text}"
                             : "";
                         if (lblHeaderCpu != null) { lblHeaderCpu.Text = $"CPU {cpuTemp}°C{rpmStr}"; lblHeaderCpu.Invalidate(); }
                         if (lblHeaderGpu != null) { lblHeaderGpu.Text = $"GPU {shownGpuTemp}°C"; lblHeaderGpu.Invalidate(); }
@@ -411,8 +561,9 @@ internal sealed partial class MainForm : Form
                 {
                     if (args.Length == 2 && args[0] is byte cpuSpeed && args[1] is byte gpuSpeed)
                     {
-                        lblFanSpdC.Text = $"{cpuSpeed}%";
-                        lblFanSpdG.Text = $"{gpuSpeed}%";
+                        _lastCpuFanTarget = cpuSpeed;
+                        _lastGpuFanTarget = gpuSpeed;
+                        UpdateEffectiveFanSpeedDisplay();
                     }
                     break;
                 }
@@ -448,9 +599,20 @@ internal sealed partial class MainForm : Form
                             rpmLabels[i].Text = "0 RPM";
                         }
 
+                        if (rpms.Length > 0)
+                        {
+                            _hasFanRpm = true;
+                            _lastFanRpm = rpms[0] > 0 ? rpms[0] : 0;
+                            if (_lastFanRpm > _maxFanRpm)
+                            {
+                                _maxFanRpm = _lastFanRpm;
+                            }
+                            UpdateEffectiveFanSpeedDisplay();
+                        }
+
                         if (rpms.Length > 0 && rpms[0] > 0 && lblHeaderCpu != null)
                         {
-                            lblHeaderCpu.Text = $"CPU {lblTempC.Text} // {rpms[0]} RPM";
+                            lblHeaderCpu.Text = $"CPU {lblTempC.Text} • {rpms[0]} RPM";
                             lblHeaderCpu.Invalidate();
                         }
                     }
@@ -644,17 +806,6 @@ internal sealed partial class MainForm : Form
             Application.Exit();
             CommonConfig.SetECtoConfState(ECtoConfState.PendingReboot);
         }
-    }
-
-    private void AdvancedToggle(object sender, EventArgs e)
-    {
-        if (!tsiAdvanced.Checked && Utils.ShowWarning(Strings.GetString("dlgAdvanced"),
-            "Show advanced settings?", MessageBoxDefaultButton.Button2) != DialogResult.Yes)
-        {
-            return;
-        }
-        tsiAdvanced.Checked = !tsiAdvanced.Checked;
-        cboFanMode.Enabled = tsiAdvanced.Checked;
     }
 
     private void tsiLogNone_Click(object sender, EventArgs e)
@@ -878,57 +1029,61 @@ internal sealed partial class MainForm : Form
 
     private void SetupCyberHud()
     {
+        Color cyberVoid = Color.FromArgb(0x05, 0x05, 0x08);
+        Color cyberCrimson = Color.FromArgb(0xFF, 0x00, 0x3C);
+        Color cyberEmber = Color.FromArgb(0xFF, 0x4D, 0x2A);
+        Color cyberPulse = Color.FromArgb(0xFF, 0x38, 0x64);
+
         if (pnlHeader != null)
         {
-            pnlHeader.BackColor = Theme.Background;
+            pnlHeader.BackColor = Color.FromArgb(0x07, 0x06, 0x0A);
             pnlHeader.Paint += (s, e) =>
             {
                 Graphics g = e.Graphics;
                 g.SmoothingMode = SmoothingMode.AntiAlias;
 
-                // 1. Top glowing cyber laser line (Neon Red -> Cyber Cyan)
+                // 1. Top glowing crimson laser line
                 if (pnlHeader.Width > 10)
                 {
                     Rectangle topLaser = new(0, 0, pnlHeader.Width, 2);
-                    using LinearGradientBrush lgb = new(
-                        topLaser,
-                        Theme.Accent,
-                        Theme.AccentCyan,
-                        LinearGradientMode.Horizontal);
-                    g.FillRectangle(lgb, topLaser);
+                    if (_hdrLaserBrush == null || _hdrLaserW != pnlHeader.Width)
+                    {
+                        _hdrLaserBrush?.Dispose();
+                        _hdrLaserW = pnlHeader.Width;
+                        _hdrLaserBrush = new LinearGradientBrush(
+                            topLaser,
+                            cyberCrimson,
+                            cyberEmber,
+                            LinearGradientMode.Horizontal);
+                    }
+                    g.FillRectangle(_hdrLaserBrush, topLaser);
                 }
 
-                // 2. Futuristic sci-fi angled hazard ticks on left
-                using (Pen pMark = new(Theme.BorderBright, 1.2f))
+                // 2. Angled tactical hazard ticks on left
+                const int startX = 14;
+                for (int i = 0; i < 4; i++)
                 {
-                    int startX = 14;
-                    for (int i = 0; i < 4; i++)
-                    {
-                        int x = startX + (i * 5);
-                        g.DrawLine(pMark, x, 38, x + 3, 44);
-                    }
+                    int x = startX + (i * 5);
+                    g.DrawLine(s_hdrMarkPen, x, 38, x + 3, 44);
                 }
 
                 // 3. Bottom tech rail dividing header from tabs
-                using (Pen pRail = new(Theme.Border, 1.2f))
-                {
-                    g.DrawLine(pRail, 0, pnlHeader.Height - 1, pnlHeader.Width, pnlHeader.Height - 1);
-                }
+                g.DrawLine(s_hdrRailPen, 0, pnlHeader.Height - 1, pnlHeader.Width, pnlHeader.Height - 1);
             };
         }
 
         if (lblHeaderSubtitle != null)
         {
             lblHeaderSubtitle.Text = "THIN GF63 12HW • MS-16R7 ACPI MATRIX  ● ONLINE";
-            lblHeaderSubtitle.ForeColor = Theme.AccentCyan;
+            lblHeaderSubtitle.ForeColor = cyberPulse;
         }
 
         void StyleHudPod(Label lbl, Color accentColor)
         {
             if (lbl == null) return;
-            lbl.BackColor = Theme.SurfaceAlt;
+            lbl.BackColor = Color.FromArgb(0x10, 0x0D, 0x14);
             lbl.ForeColor = Color.White;
-            lbl.Font = new Font("Segoe UI", 8.5F, FontStyle.Bold);
+            lbl.Font = new Font("Consolas", 8.5F, FontStyle.Bold);
             lbl.Padding = new Padding(10, 4, 10, 4);
             lbl.Paint += (s, e) =>
             {
@@ -937,14 +1092,12 @@ internal sealed partial class MainForm : Form
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 Rectangle r = new(0, 0, l.Width - 1, l.Height - 1);
 
-                // Deep glass background
-                using (SolidBrush b = new(Theme.SurfaceAlt))
+                using (SolidBrush b = new(Color.FromArgb(0x10, 0x0D, 0x14)))
                 {
                     g.FillRectangle(b, r);
                 }
 
-                // Subtle perimeter border
-                using (Pen p = new(Theme.Border))
+                using (Pen p = new(Color.FromArgb(0x32, 0x16, 0x20)))
                 {
                     g.DrawRectangle(p, r);
                 }
@@ -953,58 +1106,1301 @@ internal sealed partial class MainForm : Form
                 using (Pen pBracket = new(accentColor, 1.8f))
                 {
                     const int arm = 5;
-                    // Top-left
                     g.DrawLine(pBracket, 0, 0, arm, 0);
                     g.DrawLine(pBracket, 0, 0, 0, arm);
-                    // Bottom-left
                     g.DrawLine(pBracket, 0, r.Bottom, arm, r.Bottom);
                     g.DrawLine(pBracket, 0, r.Bottom, 0, r.Bottom - arm);
-                    // Top-right
                     g.DrawLine(pBracket, r.Right, 0, r.Right - arm, 0);
                     g.DrawLine(pBracket, r.Right, 0, r.Right, arm);
-                    // Bottom-right
                     g.DrawLine(pBracket, r.Right, r.Bottom, r.Right - arm, r.Bottom);
                     g.DrawLine(pBracket, r.Right, r.Bottom, r.Right, r.Bottom - arm);
                 }
 
-                // Draw Text centered
                 TextRenderer.DrawText(
                     g, l.Text, l.Font, r,
-                    Color.White,
+                    Color.FromArgb(0xF4, 0xF6, 0xFA),
                     TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
             };
         }
 
-        StyleHudPod(lblHeaderCpu, Theme.AccentCyan);
-        StyleHudPod(lblHeaderGpu, Theme.AccentAmber);
-        StyleHudPod(lblHeaderProf, Theme.Accent);
+        StyleHudPod(lblHeaderCpu, cyberCrimson);
+        StyleHudPod(lblHeaderGpu, cyberEmber);
+        StyleHudPod(lblHeaderProf, cyberPulse);
 
+        float uiScale = CurrentAutoScaleDimensions.Height / 96f;
+        if (uiScale <= 0f) { uiScale = 1f; }
+        if (tblMain != null)
+        {
+            tblMain.BackColor = cyberVoid;
+            if (tblMain.RowStyles.Count > 3)
+            {
+                tblMain.RowStyles[3].Height = 0F;
+            }
+        }
+        if (lblStatus != null)
+        {
+            lblStatus.Text = string.Empty;
+            if (lblStatus.Parent != null)
+            {
+                lblStatus.Parent.Visible = false;
+            }
+        }
+        if (btnApply?.Parent is FlowLayoutPanel flwActions)
+        {
+            flwActions.WrapContents = false;
+            flwActions.AutoSize = true;
+            flwActions.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        }
         if (btnApply != null)
         {
-            btnApply.Text = "⚡ COMMIT TUNING";
-            btnApply.Font = new Font("Segoe UI", 9.5F, FontStyle.Bold);
+            btnApply.Text = "⚡ COMMIT";
+            btnApply.AutoSize = false;
+            btnApply.Size = new Size((int)Math.Round(124 * uiScale), (int)Math.Round(28 * uiScale));
+            btnApply.Font = new Font("Segoe UI", 9F, FontStyle.Bold);
+            btnApply.FlatStyle = FlatStyle.Flat;
+            btnApply.BackColor = cyberCrimson;
+            btnApply.ForeColor = Color.White;
+            btnApply.FlatAppearance.BorderSize = 1;
+            btnApply.FlatAppearance.BorderColor = cyberPulse;
+            btnApply.FlatAppearance.MouseOverBackColor = ModernTheme.MsiRedGlow;
+            btnApply.FlatAppearance.MouseDownBackColor = ModernTheme.MsiRedPressed;
         }
         if (btnRevert != null)
         {
             btnRevert.Text = "↺ REVERT";
-            btnRevert.Font = new Font("Segoe UI", 9F, FontStyle.Bold);
+            btnRevert.AutoSize = false;
+            btnRevert.Size = new Size((int)Math.Round(90 * uiScale), (int)Math.Round(28 * uiScale));
+            btnRevert.Font = new Font("Segoe UI", 8.5F, FontStyle.Bold);
+            btnRevert.FlatStyle = FlatStyle.Flat;
+            btnRevert.BackColor = Color.FromArgb(0x14, 0x10, 0x18);
+            btnRevert.ForeColor = ModernTheme.TextPrimary;
+            btnRevert.FlatAppearance.BorderSize = 1;
+            btnRevert.FlatAppearance.BorderColor = ModernTheme.BorderDefault;
+            btnRevert.FlatAppearance.MouseOverBackColor = Theme.SurfaceHover;
+            btnRevert.FlatAppearance.MouseDownBackColor = ModernTheme.MsiRedPressed;
         }
         if (chkFullBlast != null)
         {
+            chkFullBlast.AutoSize = true;
             chkFullBlast.Text = "⚡ COOLER BOOST (100% FAN)";
         }
     }
 
+    private void SetupModernFanTab()
+    {
+        TabPage page = tcMain.TabPages["tabFC"];
+        if (page == null) return;
+
+        float scale = CurrentAutoScaleDimensions.Height / 96f;
+        if (scale <= 0f) { scale = 1f; }
+        int S(int px) => (int)Math.Round(px * scale);
+
+        page.Controls.Clear();
+        page.BackColor = ModernTheme.BackgroundDeep;
+        page.Padding = new Padding(S(8), S(6), S(8), S(6));
+
+        TableLayoutPanel fanLayout = new()
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 2,
+            Padding = new Padding(0),
+            Margin = new Padding(0),
+            BackColor = ModernTheme.BackgroundDeep,
+        };
+        fanLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        fanLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, S(52)));
+        fanLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+
+        // Top Card: Profile selector bar
+        BufferedPanel profCard = CreateCardShell(
+            ModernTheme.MsiRed,
+            scale,
+            new Padding(S(12), S(6), S(12), S(6)),
+            new Padding(0, 0, 0, S(6)));
+        profCard.Dock = DockStyle.Fill;
+
+        TableLayoutPanel profBar = new()
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 4,
+            RowCount = 1,
+            Padding = new Padding(0),
+            Margin = new Padding(0),
+            BackColor = Color.Transparent,
+        };
+        profBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        profBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        profBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        profBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        profBar.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+
+        Label lblProf = new()
+        {
+            Text = "FAN PROFILE",
+            AutoSize = true,
+            Anchor = AnchorStyles.Left,
+            Font = new Font("Segoe UI", 8.5F, FontStyle.Bold),
+            ForeColor = ModernTheme.MsiRed,
+            Margin = new Padding(0, 0, S(10), 0),
+        };
+
+        cboProfSel.Anchor = AnchorStyles.Left;
+        cboProfSel.Margin = new Padding(0, 0, S(6), 0);
+
+        void StyleMiniCyberBtn(Button b)
+        {
+            b.FlatStyle = FlatStyle.Flat;
+            b.UseVisualStyleBackColor = false;
+            b.Size = new Size(S(26), S(24));
+            b.Anchor = AnchorStyles.Left;
+            b.Margin = new Padding(0, 0, S(4), 0);
+            b.BackColor = Theme.SurfaceAlt;
+            b.ForeColor = ModernTheme.TextPrimary;
+            b.Font = new Font("Consolas", 9.5F, FontStyle.Bold);
+            b.FlatAppearance.BorderSize = 1;
+            b.FlatAppearance.BorderColor = ModernTheme.BorderDefault;
+            b.FlatAppearance.MouseOverBackColor = Theme.SurfaceHover;
+            b.FlatAppearance.MouseDownBackColor = ModernTheme.MsiRedPressed;
+            b.Cursor = Cursors.Hand;
+        }
+        StyleMiniCyberBtn(btnProfAdd);
+        StyleMiniCyberBtn(btnProfDel);
+
+        FlowLayoutPanel btnGroup = new()
+        {
+            AutoSize = true,
+            Anchor = AnchorStyles.Left,
+            FlowDirection = FlowDirection.LeftToRight,
+            WrapContents = false,
+            Margin = new Padding(0),
+            BackColor = Color.Transparent,
+        };
+        btnGroup.Controls.Add(btnProfAdd);
+        btnGroup.Controls.Add(btnProfDel);
+
+        Label hintLbl = new()
+        {
+            Text = "7-STAGE EC THERMAL RESPONSE",
+            Dock = DockStyle.Fill,
+            Font = new Font("Consolas", 8F, FontStyle.Bold),
+            ForeColor = ModernTheme.TextMuted,
+            TextAlign = ContentAlignment.MiddleRight,
+        };
+
+        profBar.Controls.Add(lblProf, 0, 0);
+        profBar.Controls.Add(cboProfSel, 1, 0);
+        profBar.Controls.Add(btnGroup, 2, 0);
+        profBar.Controls.Add(hintLbl, 3, 0);
+        profCard.Controls.Add(profBar);
+        fanLayout.Controls.Add(profCard, 0, 0);
+
+        // Bottom Split: 7-stage thermal curve matrix (left) + live RPM Turbine Drive (right)
+        TableLayoutPanel bottomSplit = new()
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 2,
+            RowCount = 1,
+            Padding = new Padding(0),
+            Margin = new Padding(0),
+            BackColor = ModernTheme.BackgroundDeep,
+        };
+        bottomSplit.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        bottomSplit.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(186)));
+        bottomSplit.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+
+        BufferedPanel curveCard = CreateCardShell(
+            ModernTheme.MsiRed,
+            scale,
+            new Padding(S(8), S(8), S(8), S(8)),
+            new Padding(0, 0, S(6), 0));
+        curveCard.Dock = DockStyle.Fill;
+
+        tblCurve.Dock = DockStyle.Fill;
+        tblCurve.BackColor = Color.Transparent;
+        curveCard.Controls.Add(tblCurve);
+        bottomSplit.Controls.Add(curveCard, 0, 0);
+
+        BufferedPanel turbineCard = CreateCardShell(
+            ModernTheme.MsiRed,
+            scale,
+            new Padding(S(10), S(8), S(10), S(8)),
+            new Padding(0));
+        turbineCard.Dock = DockStyle.Fill;
+
+        TableLayoutPanel turbineGrid = new()
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 3,
+            Padding = new Padding(0),
+            Margin = new Padding(0),
+            BackColor = Color.Transparent,
+        };
+        turbineGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        turbineGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, S(26)));
+        turbineGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+        turbineGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, S(60)));
+
+        Label turbineTitle = new()
+        {
+            Text = "TURBINE DRIVE",
+            Dock = DockStyle.Fill,
+            Font = new Font("Segoe UI", 8.2F, FontStyle.Bold),
+            ForeColor = ModernTheme.MsiRed,
+            TextAlign = ContentAlignment.MiddleLeft,
+        };
+
+        _fanAnimPanel = new BufferedPanel
+        {
+            Dock = DockStyle.Fill,
+            Margin = new Padding(0),
+            BackColor = Color.Transparent,
+        };
+        _fanAnimPanel.Paint += (s, e) => DrawAnimatedFan(e.Graphics, _fanAnimPanel.ClientRectangle, scale);
+        ttMain.SetToolTip(_fanAnimPanel, "Live cooling turbine spin speed scaled dynamically from EC fan RPM.");
+
+        TableLayoutPanel turbineFooter = new()
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 2,
+            Padding = new Padding(0),
+            Margin = new Padding(0),
+            BackColor = Color.Transparent,
+        };
+        turbineFooter.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        turbineFooter.RowStyles.Add(new RowStyle(SizeType.Absolute, S(30)));
+        turbineFooter.RowStyles.Add(new RowStyle(SizeType.Absolute, S(30)));
+
+        _lblFanAnimRpm = new Label
+        {
+            Text = "-- RPM",
+            Dock = DockStyle.Fill,
+            Font = new Font("Consolas", 11F, FontStyle.Bold),
+            ForeColor = ModernTheme.TextPrimary,
+            TextAlign = ContentAlignment.MiddleCenter,
+        };
+        _lblFanAnimMeta = new Label
+        {
+            Text = "0% • AUTO",
+            Dock = DockStyle.Fill,
+            Font = new Font("Consolas", 8.5F, FontStyle.Bold),
+            ForeColor = ModernTheme.TextMuted,
+            TextAlign = ContentAlignment.MiddleCenter,
+        };
+        turbineFooter.Controls.Add(_lblFanAnimRpm, 0, 0);
+        turbineFooter.Controls.Add(_lblFanAnimMeta, 0, 1);
+
+        turbineGrid.Controls.Add(turbineTitle, 0, 0);
+        turbineGrid.Controls.Add(_fanAnimPanel, 0, 1);
+        turbineGrid.Controls.Add(turbineFooter, 0, 2);
+        turbineCard.Controls.Add(turbineGrid);
+        bottomSplit.Controls.Add(turbineCard, 1, 0);
+
+        fanLayout.Controls.Add(bottomSplit, 0, 1);
+
+        page.Controls.Add(fanLayout);
+    }
+
+    private static GraphicsPath BuildUnitRotorPath()
+    {
+        // Pre-bake all 9 swept impeller blades into one GraphicsPath at unit radius 100
+        // so every 30 FPS paint draws the entire rotor with 1 FillPath + 1 DrawPath.
+        GraphicsPath blade = new();
+        blade.AddBezier(
+            new PointF(0f, -22f),
+            new PointF(20f, -44f),
+            new PointF(30f, -70f),
+            new PointF(14f, -86f));
+        blade.AddArc(-86f, -86f, 172f, 172f, 279.25f, -17.29f);
+        blade.AddBezier(
+            new PointF(-12f, -85.16f),
+            new PointF(5f, -66f),
+            new PointF(2f, -42f),
+            new PointF(-11f, -20f));
+        blade.CloseFigure();
+
+        GraphicsPath rotor = new(FillMode.Winding);
+        using Matrix rot = new();
+        for (int i = 0; i < 9; i++)
+        {
+            using GraphicsPath copy = (GraphicsPath)blade.Clone();
+            if (i > 0)
+            {
+                rot.Reset();
+                rot.Rotate(i * 40f);
+                copy.Transform(rot);
+            }
+            rotor.AddPath(copy, false);
+        }
+        blade.Dispose();
+        return rotor;
+    }
+
+    private void FanAnimTimer_Tick(object sender, EventArgs e)
+    {
+        float targetRpm = _hasFanRpm
+            ? _lastFanRpm
+            : (_fanSpeedPct * _maxFanRpm / 100f);
+
+        _visualFanRpm += (targetRpm - _visualFanRpm) * 0.16f;
+        if (_visualFanRpm < 5f && targetRpm <= 0f)
+        {
+            _visualFanRpm = 0f;
+            _tmrFanAnim?.Stop();
+        }
+        else
+        {
+            // Optical sweep rate: fast enough to look responsive at high RPM without wagon-wheel aliasing.
+            float degPerFrame = _visualFanRpm <= 1f
+                ? 0f
+                : (float)(1.2 + Math.Min(16.8, _visualFanRpm / 340.0));
+            _fanBladeAngle = (_fanBladeAngle + degPerFrame) % 360f;
+        }
+
+        _fanAnimPanel?.Invalidate();
+    }
+
+    private void UpdateFanAnimationTimer()
+    {
+        if (_tmrFanAnim is null) return;
+
+        bool visible = Visible && WindowState != FormWindowState.Minimized && tcMain.SelectedTab == TabFanControl;
+        bool shouldSpin = visible && ((_hasFanRpm && _lastFanRpm > 0) || _fanSpeedPct > 0 || _visualFanRpm > 1f);
+        if (shouldSpin && !_tmrFanAnim.Enabled)
+        {
+            _tmrFanAnim.Start();
+        }
+        else if (!shouldSpin && _tmrFanAnim.Enabled)
+        {
+            _tmrFanAnim.Stop();
+        }
+    }
+
+    private void EnsureFanShroudCache(int width, int height, int pct, float scale)
+    {
+        if (_fanShroudCache != null &&
+            _fanShroudCacheW == width &&
+            _fanShroudCacheH == height &&
+            _fanShroudCachePct == pct)
+        {
+            return;
+        }
+
+        _fanShroudCache?.Dispose();
+        _fanShroudCache = new Bitmap(width, height, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+        _fanShroudCacheW = width;
+        _fanShroudCacheH = height;
+        _fanShroudCachePct = pct;
+
+        int size = Math.Min(width, height) - Math.Max(8, (int)Math.Round(10 * scale));
+        if (size <= 24) return;
+
+        using Graphics cg = Graphics.FromImage(_fanShroudCache);
+        cg.SmoothingMode = SmoothingMode.AntiAlias;
+        cg.Clear(Color.Transparent);
+
+        float cx = width / 2f;
+        float cy = height / 2f;
+        float radius = size / 2f;
+
+        RectangleF shroudRect = new(cx - radius, cy - radius, size, size);
+        cg.DrawEllipse(s_fanShroudBgPen, shroudRect);
+
+        float innerR = radius * 0.87f;
+        cg.DrawEllipse(s_fanInnerRingPen, cx - innerR, cy - innerR, innerR * 2f, innerR * 2f);
+
+        if (pct > 0)
+        {
+            float sweep = pct * 3.6f;
+            cg.DrawArc(s_fanArcGlowPen, shroudRect, -90f, sweep);
+            cg.DrawArc(s_fanArcPen, shroudRect, -90f, sweep);
+        }
+    }
+
+    private void DrawAnimatedFan(Graphics g, Rectangle rect, float scale)
+    {
+        if (rect.Width <= 24 || rect.Height <= 24) return;
+        int size = Math.Min(rect.Width, rect.Height) - Math.Max(8, (int)Math.Round(10 * scale));
+        if (size <= 24) return;
+
+        int pct = Math.Max(0, Math.Min(100, _fanSpeedPct));
+        EnsureFanShroudCache(rect.Width, rect.Height, pct, scale);
+
+        // Blit pre-rendered shroud + duty arc (rebuilt only on resize or duty % change)
+        g.DrawImageUnscaled(_fanShroudCache, rect.X, rect.Y);
+
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        float cx = rect.X + rect.Width / 2f;
+        float cy = rect.Y + rect.Height / 2f;
+        float radius = size / 2f;
+        float unitScale = (radius * 0.90f) / 100f;
+
+        g.TranslateTransform(cx, cy);
+
+        // Cached motion-blur ring above 2500 RPM (zero per-frame Pen/GraphicsState allocations)
+        if (_visualFanRpm > 2500f)
+        {
+            float blurR = radius * 0.72f;
+            float blurAngle = -_fanBladeAngle * 0.65f;
+            g.RotateTransform(blurAngle);
+            Pen blurPen = _visualFanRpm >= 4200f ? s_fanBlurHighPen : s_fanBlurMedPen;
+            g.DrawEllipse(blurPen, -blurR, -blurR, blurR * 2f, blurR * 2f);
+            g.RotateTransform(-blurAngle);
+        }
+
+        // Draw all 9 pre-baked blades in a single FillPath + DrawPath
+        bool highSpeed = chkFullBlast.Checked || _visualFanRpm >= 4000f;
+        SolidBrush bladeBrush = highSpeed ? s_fanBladeBoostBrush : s_fanBladeFillBrush;
+        Pen bladePen = highSpeed ? s_fanBoostBladeEdgePen : s_fanBladeEdgePen;
+
+        g.RotateTransform(_fanBladeAngle);
+        g.ScaleTransform(unitScale, unitScale);
+        g.FillPath(bladeBrush, s_fanRotorPath);
+        g.DrawPath(bladePen, s_fanRotorPath);
+
+        float invScale = 1f / unitScale;
+        g.ScaleTransform(invScale, invScale);
+        g.RotateTransform(-_fanBladeAngle);
+
+        // Center hub + glowing MSI core dot
+        float hubR = Math.Max(6f, radius * 0.22f);
+        g.FillEllipse(s_fanHubBrush, -hubR, -hubR, hubR * 2f, hubR * 2f);
+        g.DrawEllipse(s_fanHubBorderPen, -hubR, -hubR, hubR * 2f, hubR * 2f);
+
+        float coreR = Math.Max(2.5f, hubR * 0.36f);
+        g.FillEllipse(s_fanHubCoreBrush, -coreR, -coreR, coreR * 2f, coreR * 2f);
+
+        g.TranslateTransform(-cx, -cy);
+    }
+
+    private void SetupModernInfoTab()
+    {
+        TabPage page = tabInfo;
+        if (page == null) return;
+
+        float scale = CurrentAutoScaleDimensions.Height / 96f;
+        if (scale <= 0f) { scale = 1f; }
+        int S(int px) => (int)Math.Round(px * scale);
+
+        page.Controls.Clear();
+        page.BackColor = ModernTheme.BackgroundDeep;
+        page.Padding = new Padding(S(10), S(8), S(10), S(8));
+
+        TableLayoutPanel infoLayout = new()
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 2,
+            Padding = new Padding(0),
+            Margin = new Padding(0),
+            BackColor = ModernTheme.BackgroundDeep,
+        };
+        infoLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        infoLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 60F));
+        infoLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 40F));
+
+        // Card 1: Hardware & Firmware Identity
+        BufferedPanel idCard = CreateCardShell(
+            ModernTheme.MsiRed,
+            scale,
+            new Padding(S(14), S(10), S(14), S(10)),
+            new Padding(0, 0, 0, S(8)));
+        idCard.Dock = DockStyle.Fill;
+
+        TableLayoutPanel idGrid = new()
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 2,
+            RowCount = 7,
+            Padding = new Padding(0),
+            Margin = new Padding(0),
+            BackColor = Color.Transparent,
+        };
+        idGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(160)));
+        idGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        idGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, S(24)));
+        for (int i = 0; i < 5; i++)
+        {
+            idGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 20F));
+        }
+        idGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, S(34)));
+
+        Label idTitle = new()
+        {
+            Text = "HARDWARE & FIRMWARE IDENTITY",
+            Dock = DockStyle.Fill,
+            Font = new Font("Segoe UI", 8.5F, FontStyle.Bold),
+            ForeColor = ModernTheme.MsiRed,
+            TextAlign = ContentAlignment.MiddleLeft,
+        };
+        idGrid.Controls.Add(idTitle, 0, 0);
+        idGrid.SetColumnSpan(idTitle, 2);
+
+        void AddInfoField(string caption, TextBox tb, int row)
+        {
+            Label cap = new()
+            {
+                Text = caption,
+                Dock = DockStyle.Fill,
+                Font = new Font("Segoe UI", 8F, FontStyle.Bold),
+                ForeColor = ModernTheme.TextMuted,
+                TextAlign = ContentAlignment.MiddleLeft,
+            };
+            tb.Dock = DockStyle.Fill;
+            tb.BackColor = Theme.SurfaceAlt;
+            tb.ForeColor = ModernTheme.TextPrimary;
+            tb.Font = new Font("Consolas", 9.5F, FontStyle.Bold);
+            tb.BorderStyle = BorderStyle.None;
+            tb.Margin = new Padding(0, S(4), 0, S(4));
+
+            idGrid.Controls.Add(cap, 0, row);
+            idGrid.Controls.Add(tb, 1, row);
+        }
+
+        AddInfoField("CONFIG AUTHOR", txtAuthor, 1);
+        AddInfoField("MANUFACTURER", txtManufacturer, 2);
+        AddInfoField("LAPTOP MODEL", txtModel, 3);
+        AddInfoField("EC FIRMWARE", txtFirmVer, 4);
+        AddInfoField("EC BUILD DATE", txtFirmDate, 5);
+
+        btnGetModel.Text = "⚡ DETECT HARDWARE & EC";
+        btnGetModel.FlatStyle = FlatStyle.Flat;
+        btnGetModel.UseVisualStyleBackColor = false;
+        btnGetModel.Size = new Size(S(210), S(28));
+        btnGetModel.Anchor = AnchorStyles.Left;
+        btnGetModel.BackColor = Color.FromArgb(0x16, 0x10, 0x18);
+        btnGetModel.ForeColor = ModernTheme.TextPrimary;
+        btnGetModel.Font = new Font("Segoe UI", 8.5F, FontStyle.Bold);
+        btnGetModel.FlatAppearance.BorderSize = 1;
+        btnGetModel.FlatAppearance.BorderColor = ModernTheme.MsiRed;
+        btnGetModel.FlatAppearance.MouseOverBackColor = Theme.SurfaceHover;
+        btnGetModel.FlatAppearance.MouseDownBackColor = ModernTheme.MsiRedPressed;
+        btnGetModel.Cursor = Cursors.Hand;
+        idGrid.Controls.Add(btnGetModel, 1, 6);
+
+        idCard.Controls.Add(idGrid);
+        infoLayout.Controls.Add(idCard, 0, 0);
+
+        // Card 2: Runtime & Engine Telemetry
+        BufferedPanel rtCard = CreateCardShell(
+            ModernTheme.CyberEmber,
+            scale,
+            new Padding(S(14), S(10), S(14), S(10)),
+            new Padding(0));
+        rtCard.Dock = DockStyle.Fill;
+
+        TableLayoutPanel rtGrid = new()
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 2,
+            RowCount = 5,
+            Padding = new Padding(0),
+            Margin = new Padding(0),
+            BackColor = Color.Transparent,
+        };
+        rtGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(160)));
+        rtGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        rtGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, S(24)));
+        for (int i = 0; i < 4; i++)
+        {
+            rtGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 25F));
+        }
+
+        Label rtTitle = new()
+        {
+            Text = "ENGINE & RUNTIME TELEMETRY",
+            Dock = DockStyle.Fill,
+            Font = new Font("Segoe UI", 8.5F, FontStyle.Bold),
+            ForeColor = ModernTheme.CyberEmber,
+            TextAlign = ContentAlignment.MiddleLeft,
+        };
+        rtGrid.Controls.Add(rtTitle, 0, 0);
+        rtGrid.SetColumnSpan(rtTitle, 2);
+
+        void AddRtRow(string caption, string val, Color valColor, int row)
+        {
+            Label cap = new()
+            {
+                Text = caption,
+                Dock = DockStyle.Fill,
+                Font = new Font("Segoe UI", 8F, FontStyle.Bold),
+                ForeColor = ModernTheme.TextMuted,
+                TextAlign = ContentAlignment.MiddleLeft,
+            };
+            Label v = new()
+            {
+                Text = val,
+                Dock = DockStyle.Fill,
+                Font = new Font("Consolas", 9F, FontStyle.Bold),
+                ForeColor = valColor,
+                TextAlign = ContentAlignment.MiddleLeft,
+                AutoEllipsis = true,
+            };
+            rtGrid.Controls.Add(cap, 0, row);
+            rtGrid.Controls.Add(v, 1, row);
+        }
+
+        AddRtRow("EC TRANSPORT", "Embedded WMI2 (Zero Kernel Drivers)", ModernTheme.MsiRedGlow, 1);
+        AddRtRow("APP VERSION", $"v{Utils.GetVerString()}", ModernTheme.TextPrimary, 2);
+        AddRtRow("ACTIVE CONFIG", Paths.CurrentConfV2, ModernTheme.TextSecondary, 3);
+        AddRtRow("TELEMETRY STACK", "Windows Counters • RAPL • Intel Level Zero • IGCL • DXGI • ETW FPS", ModernTheme.TextSecondary, 4);
+
+        rtCard.Controls.Add(rtGrid);
+        infoLayout.Controls.Add(rtCard, 0, 1);
+
+        page.Controls.Add(infoLayout);
+    }
+
+    private sealed class CyberListView : ListView
+    {
+        private readonly Font _headerFont = new("Segoe UI", 7.5F, FontStyle.Bold);
+        private readonly Font _monoBoldFont = new("Consolas", 8.25F, FontStyle.Bold);
+        private readonly Font _itemFont = new("Segoe UI", 8.25F, FontStyle.Regular);
+        private readonly SolidBrush _headerBg = new(Color.FromArgb(0x13, 0x0E, 0x17));
+        private readonly SolidBrush _rowEvenBg = new(Color.FromArgb(0x09, 0x07, 0x0C));
+        private readonly SolidBrush _rowOddBg = new(Color.FromArgb(0x0D, 0x0A, 0x11));
+        private readonly SolidBrush _selBg = new(Color.FromArgb(0x26, 0x12, 0x1B));
+        private readonly SolidBrush _accentBar = new(ModernTheme.MsiRed);
+        private readonly Pen _headerLine = new(Color.FromArgb(0x55, 0x18, 0x2B), 1f);
+        private readonly Pen _rowGrid = new(Color.FromArgb(0x1D, 0x11, 0x18), 1f);
+
+        public CyberListView()
+        {
+            DoubleBuffered = true;
+            View = View.Details;
+            FullRowSelect = true;
+            HideSelection = false;
+            MultiSelect = false;
+            HeaderStyle = ColumnHeaderStyle.Nonclickable;
+            BorderStyle = BorderStyle.None;
+            OwnerDraw = true;
+            BackColor = Color.FromArgb(0x09, 0x07, 0x0C);
+            ForeColor = ModernTheme.TextPrimary;
+            Font = _itemFont;
+        }
+
+        protected override void OnDrawColumnHeader(DrawListViewColumnHeaderEventArgs e)
+        {
+            e.Graphics.FillRectangle(_headerBg, e.Bounds);
+            e.Graphics.DrawLine(_headerLine, e.Bounds.Left, e.Bounds.Bottom - 1, e.Bounds.Right, e.Bounds.Bottom - 1);
+            Rectangle textRect = new(e.Bounds.X + 4, e.Bounds.Y, Math.Max(0, e.Bounds.Width - 6), e.Bounds.Height);
+            TextRenderer.DrawText(
+                e.Graphics,
+                e.Header?.Text ?? "",
+                _headerFont,
+                textRect,
+                ModernTheme.TextSecondary,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        }
+
+        protected override void OnDrawItem(DrawListViewItemEventArgs e)
+        {
+            // SubItem drawing paints the full row per column cleanly.
+        }
+
+        protected override void OnDrawSubItem(DrawListViewSubItemEventArgs e)
+        {
+            bool selected = (e.ItemState & ListViewItemStates.Selected) != 0 || e.Item.Selected;
+            SolidBrush bg = selected ? _selBg : (e.ItemIndex % 2 == 0 ? _rowEvenBg : _rowOddBg);
+            e.Graphics.FillRectangle(bg, e.Bounds);
+            e.Graphics.DrawLine(_rowGrid, e.Bounds.Left, e.Bounds.Bottom - 1, e.Bounds.Right, e.Bounds.Bottom - 1);
+
+            if (selected && e.ColumnIndex == 0)
+            {
+                e.Graphics.FillRectangle(_accentBar, e.Bounds.X, e.Bounds.Y, 2, e.Bounds.Height);
+            }
+
+            string text = e.SubItem?.Text ?? "";
+            Font font = (e.ColumnIndex == 0 || e.ColumnIndex == 3) ? _monoBoldFont : _itemFont;
+            Color color = e.ColumnIndex == 3
+                ? e.SubItem.ForeColor
+                : (e.ColumnIndex == 0 ? ModernTheme.TextSecondary
+                : (e.ColumnIndex == 1 ? ModernTheme.TextMuted
+                : (e.ColumnIndex == 4 ? ModernTheme.TextSecondary : ModernTheme.TextPrimary)));
+
+            Rectangle textRect = new(e.Bounds.X + 5, e.Bounds.Y, Math.Max(0, e.Bounds.Width - 8), e.Bounds.Height);
+            TextRenderer.DrawText(
+                e.Graphics,
+                text,
+                font,
+                textRect,
+                color,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                _headerFont.Dispose();
+                _monoBoldFont.Dispose();
+                _itemFont.Dispose();
+                _headerBg.Dispose();
+                _rowEvenBg.Dispose();
+                _rowOddBg.Dispose();
+                _selBg.Dispose();
+                _accentBar.Dispose();
+                _headerLine.Dispose();
+                _rowGrid.Dispose();
+            }
+            base.Dispose(disposing);
+        }
+    }
+
+    private void SetupModernTuneTab()
+    {
+        float scale = CurrentAutoScaleDimensions.Height / 96f;
+        if (scale <= 0f) { scale = 1f; }
+        int S(int px) => (int)Math.Round(px * scale);
+
+        _tabTune = new TabPage
+        {
+            Name = "tabTune",
+            Text = "  🛠 SYS TUNER  ",
+            BackColor = ModernTheme.BackgroundDeep,
+            ForeColor = ModernTheme.TextPrimary,
+            Padding = new Padding(S(8), S(6), S(8), S(6)),
+            UseVisualStyleBackColor = false,
+        };
+
+        // .NET Framework 4.8 silently ignores TabPages.Insert() before handle creation;
+        // append via Add() around tabInfo so all 5 tabs exist in exact order.
+        if (tcMain.TabPages.Contains(tabInfo))
+        {
+            tcMain.TabPages.Remove(tabInfo);
+            tcMain.TabPages.Add(_tabTune);
+            tcMain.TabPages.Add(tabInfo);
+        }
+        else
+        {
+            tcMain.TabPages.Add(_tabTune);
+        }
+
+        TableLayoutPanel layout = new()
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 2,
+            Padding = new Padding(0),
+            Margin = new Padding(0),
+            BackColor = ModernTheme.BackgroundDeep,
+        };
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, S(104)));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+
+        Button MakeCyberBtn(string text, int width, bool primary = false)
+        {
+            Button b = new()
+            {
+                Text = text,
+                FlatStyle = FlatStyle.Flat,
+                UseVisualStyleBackColor = false,
+                Size = new Size(S(width), S(26)),
+                Margin = new Padding(0, 0, S(6), 0),
+                BackColor = primary ? ModernTheme.MsiRed : Color.FromArgb(0x16, 0x10, 0x18),
+                ForeColor = primary ? Color.White : ModernTheme.TextPrimary,
+                Font = new Font("Segoe UI", 7.8F, FontStyle.Bold),
+                Cursor = Cursors.Hand,
+            };
+            b.FlatAppearance.BorderSize = 1;
+            b.FlatAppearance.BorderColor = primary ? ModernTheme.MsiRedGlow : ModernTheme.BorderDefault;
+            b.FlatAppearance.MouseOverBackColor = primary ? ModernTheme.MsiRedGlow : Theme.SurfaceHover;
+            b.FlatAppearance.MouseDownBackColor = ModernTheme.MsiRedPressed;
+            return b;
+        }
+
+        // =====================================================================
+        // CARD 1: [19] NATIVE GPU DRIVER PIN vs WINDOWS UPDATE
+        // =====================================================================
+        BufferedPanel gpuCard = CreateCardShell(
+            ModernTheme.MsiRed,
+            scale,
+            new Padding(S(12), S(7), S(12), S(7)),
+            new Padding(0, 0, 0, S(6)));
+        gpuCard.Dock = DockStyle.Fill;
+
+        TableLayoutPanel gpuGrid = new()
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 2,
+            RowCount = 3,
+            Padding = new Padding(0),
+            Margin = new Padding(0),
+            BackColor = Color.Transparent,
+        };
+        gpuGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 68F));
+        gpuGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 32F));
+        gpuGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, S(20)));
+        gpuGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, S(18)));
+        gpuGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+
+        Label gpuTitle = new()
+        {
+            Text = "[19] GPU DRIVER UPDATE PIN  •  WINDOWS UPDATE SHIELD",
+            Dock = DockStyle.Fill,
+            Font = new Font("Segoe UI", 8.2F, FontStyle.Bold),
+            ForeColor = ModernTheme.MsiRed,
+            TextAlign = ContentAlignment.MiddleLeft,
+        };
+        _lblGpuPinBadge = new Label
+        {
+            Text = "CHECKING...",
+            Dock = DockStyle.Fill,
+            Font = new Font("Consolas", 8.5F, FontStyle.Bold),
+            ForeColor = ModernTheme.TextMuted,
+            TextAlign = ContentAlignment.MiddleRight,
+        };
+        _lblGpuPinDetail = new Label
+        {
+            Text = "Reads/writes HKLM WU Driver Exclude & DeviceInstall Deny directly (no reboot to toggle)",
+            Dock = DockStyle.Fill,
+            Font = new Font("Consolas", 7.8F, FontStyle.Regular),
+            ForeColor = ModernTheme.TextSecondary,
+            TextAlign = ContentAlignment.MiddleLeft,
+            AutoEllipsis = true,
+            UseMnemonic = false,
+        };
+        ttMain.SetToolTip(_lblGpuPinBadge,
+            "PINNED · STRICT: Global WU block + per-device deny for Iris Xe & Arc A370M.\n" +
+            "PINNED · GLOBAL: Global WU driver block only (manual Intel installers work).\n" +
+            "DEFAULT · UNPINNED: Windows Update can push & downgrade GPU drivers.");
+        ttMain.SetToolTip(_lblGpuPinDetail,
+            "Live 64-bit HKLM registry values controlling Windows Update driver installs for PCI\\VEN_8086&DEV_46A6 & DEV_5693.");
+        gpuGrid.Controls.Add(gpuTitle, 0, 0);
+        gpuGrid.Controls.Add(_lblGpuPinBadge, 1, 0);
+        gpuGrid.Controls.Add(_lblGpuPinDetail, 0, 1);
+        gpuGrid.SetColumnSpan(_lblGpuPinDetail, 2);
+
+        FlowLayoutPanel flwGpuBtns = new()
+        {
+            Dock = DockStyle.Fill,
+            FlowDirection = FlowDirection.LeftToRight,
+            WrapContents = false,
+            Padding = new Padding(0, S(4), 0, 0),
+            Margin = new Padding(0),
+            BackColor = Color.Transparent,
+        };
+
+        _btnPinGlobal = MakeCyberBtn("PIN GLOBAL (REC)", 134);
+        ttMain.SetToolTip(_btnPinGlobal,
+            "Blocks Windows Update from installing or downgrading drivers.\n" +
+            "Your manual driver installs from intel.com continue to work normally.");
+        _btnPinGlobal.Click += (s, e) => ApplyGpuPinAction(GpuPinAction.Global);
+
+        _btnPinStrict = MakeCyberBtn("PIN STRICT (HOME)", 138);
+        ttMain.SetToolTip(_btnPinStrict,
+            "Applies Global block PLUS hardware DenyDeviceIDs for Iris Xe (46A6) and Arc A370M (5693).\n" +
+            "Recommended on Windows Home so WU cannot bypass global policy.\n" +
+            "Note: Also blocks manual Intel installers until you click LIFT FOR UPDATE.");
+        _btnPinStrict.Click += (s, e) => ApplyGpuPinAction(GpuPinAction.PerDevice);
+
+        _btnPinLift = MakeCyberBtn("LIFT FOR UPDATE", 118);
+        ttMain.SetToolTip(_btnPinLift,
+            "Temporarily removes ONLY the per-device GPU lock while keeping Global WU block active.\n" +
+            "Click this before installing a new Intel driver manually, reboot, then click PIN STRICT (HOME).");
+        _btnPinLift.Click += (s, e) => ApplyGpuPinAction(GpuPinAction.Lift);
+
+        _btnPinRevert = MakeCyberBtn("REVERT DEFAULT", 116);
+        ttMain.SetToolTip(_btnPinRevert,
+            "Removes all GPU driver blocks (Global & Per-Device) and restores default Windows Update driver behavior.");
+        _btnPinRevert.Click += (s, e) => ApplyGpuPinAction(GpuPinAction.Revert);
+
+        Button btnPinRefresh = MakeCyberBtn("↻", 34);
+        btnPinRefresh.Margin = new Padding(0);
+        ttMain.SetToolTip(btnPinRefresh, "Re-read live registry status for [19] GPU Driver Pin.");
+        btnPinRefresh.Click += (s, e) => RefreshGpuPinUi();
+
+        flwGpuBtns.Controls.AddRange([_btnPinGlobal, _btnPinStrict, _btnPinLift, _btnPinRevert, btnPinRefresh]);
+        gpuGrid.Controls.Add(flwGpuBtns, 0, 2);
+        gpuGrid.SetColumnSpan(flwGpuBtns, 2);
+
+        gpuCard.Controls.Add(gpuGrid);
+        layout.Controls.Add(gpuCard, 0, 0);
+
+        // =====================================================================
+        // CARD 2: INTERACTIVE SYSTEM TUNING MATRIX [1]-[29] (tune.ps1)
+        // =====================================================================
+        BufferedPanel tuneCard = CreateCardShell(
+            ModernTheme.CyberRuby,
+            scale,
+            new Padding(S(12), S(7), S(12), S(7)),
+            new Padding(0));
+        tuneCard.Dock = DockStyle.Fill;
+
+        TableLayoutPanel tuneGrid = new()
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 4,
+            Padding = new Padding(0),
+            Margin = new Padding(0),
+            BackColor = Color.Transparent,
+        };
+        tuneGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        tuneGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, S(20)));
+        tuneGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, S(34)));
+        tuneGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+        tuneGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, S(20)));
+
+        Label tuneTitle = new()
+        {
+            Text = "SYSTEM TUNING MATRIX [1]-[29]  •  POWER, LATENCY, DEBLOAT & GAMING",
+            Dock = DockStyle.Fill,
+            Font = new Font("Segoe UI", 8.2F, FontStyle.Bold),
+            ForeColor = ModernTheme.CyberRuby,
+            TextAlign = ContentAlignment.MiddleLeft,
+        };
+        tuneGrid.Controls.Add(tuneTitle, 0, 0);
+
+        FlowLayoutPanel flwTuneBar = new()
+        {
+            Dock = DockStyle.Fill,
+            FlowDirection = FlowDirection.LeftToRight,
+            WrapContents = false,
+            Padding = new Padding(0, S(3), 0, 0),
+            Margin = new Padding(0),
+            BackColor = Color.Transparent,
+        };
+
+        _cboTuneGroup = new DarkComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            Width = S(104),
+            Font = new Font("Segoe UI", 8F, FontStyle.Bold),
+            Margin = new Padding(0, S(1), S(8), 0),
+        };
+        _cboTuneGroup.Items.AddRange(["ALL", "core", "baseline", "advanced", "debloat", "gaming"]);
+        _cboTuneGroup.SelectedIndex = 0;
+        ttMain.SetToolTip(_cboTuneGroup,
+            "Choose which tuning group to verify or apply:\n" +
+            "ALL • core [1]-[9] • baseline [4.1]-[4.5] • advanced [10]-[18] • debloat [20]-[27] • gaming [28]-[29].");
+
+        _chkTuneWhatIf = new DarkCheckBox
+        {
+            Text = "WhatIf",
+            AutoSize = true,
+            Font = new Font("Segoe UI", 8F, FontStyle.Bold),
+            ForeColor = ModernTheme.TextSecondary,
+            Margin = new Padding(0, S(4), S(8), 0),
+        };
+        ttMain.SetToolTip(_chkTuneWhatIf,
+            "Dry-run preview mode: shows WOULD FIX items when clicking Apply without changing any system setting.");
+
+        _chkTuneSkipWifi = new DarkCheckBox
+        {
+            Text = "Skip Wi-Fi Restart",
+            AutoSize = true,
+            Font = new Font("Segoe UI", 8F, FontStyle.Bold),
+            ForeColor = ModernTheme.TextSecondary,
+            Margin = new Padding(0, S(4), S(10), 0),
+        };
+        ttMain.SetToolTip(_chkTuneSkipWifi,
+            "Skips the ~5 s Wi-Fi adapter restart after applying wireless tweaks (changes apply on next reconnect/reboot).");
+
+        _btnTuneVerify = MakeCyberBtn("VERIFY", 82, primary: true);
+        ttMain.SetToolTip(_btnTuneVerify,
+            "Read-only scan of the selected group: checks current Windows settings and flags drifted items without making changes.");
+        _btnTuneVerify.Click += async (s, e) => await RunTuneOperationAsync(apply: false);
+
+        _btnTuneApply = MakeCyberBtn("APPLY DRIFTED", 112);
+        ttMain.SetToolTip(_btnTuneApply,
+            "Fixes every DRIFTED item in the selected group, then re-checks each fix to confirm it took.");
+        _btnTuneApply.Click += async (s, e) => await RunTuneOperationAsync(apply: true);
+
+        _btnTuneApplyItem = MakeCyberBtn("APPLY ITEM", 94);
+        _btnTuneApplyItem.Enabled = false;
+        _btnTuneApplyItem.Margin = new Padding(0);
+        ttMain.SetToolTip(_btnTuneApplyItem,
+            "Applies ONLY the currently selected row's item ID (you can also double-click a DRIFTED row).");
+        _btnTuneApplyItem.Click += async (s, e) =>
+        {
+            if (_lvTuneItems.SelectedItems.Count > 0 &&
+                _lvTuneItems.SelectedItems[0].Tag is TuneItemResult item &&
+                !string.IsNullOrEmpty(item.Id))
+            {
+                await RunTuneOperationAsync(apply: true, itemOverride: item.Id);
+            }
+        };
+
+        flwTuneBar.Controls.AddRange([_cboTuneGroup, _chkTuneWhatIf, _chkTuneSkipWifi, _btnTuneVerify, _btnTuneApply, _btnTuneApplyItem]);
+        tuneGrid.Controls.Add(flwTuneBar, 0, 1);
+
+        _lvTuneItems = new CyberListView
+        {
+            Dock = DockStyle.Fill,
+            Margin = new Padding(0, S(4), 0, S(4)),
+        };
+        _lvTuneItems.Columns.Add("ID", S(44));
+        _lvTuneItems.Columns.Add("GROUP", S(70));
+        _lvTuneItems.Columns.Add("TUNING SETTING", S(265));
+        _lvTuneItems.Columns.Add("STATUS", S(84));
+        _lvTuneItems.Columns.Add("DETAILS / ACTUAL", S(225));
+        _lvTuneItems.SizeChanged += (s, e) =>
+        {
+            if (_lvTuneItems.Columns.Count == 5 && _lvTuneItems.ClientSize.Width > 500)
+            {
+                int fixedCols = 0;
+                for (int i = 0; i < 4; i++) fixedCols += _lvTuneItems.Columns[i].Width;
+                _lvTuneItems.Columns[4].Width = Math.Max(S(140), _lvTuneItems.ClientSize.Width - fixedCols - S(4));
+            }
+        };
+        _lvTuneItems.SelectedIndexChanged += (s, e) => UpdateTuneApplyItemButton();
+        _lvTuneItems.MouseMove += (s, e) =>
+        {
+            ListViewItem hit = _lvTuneItems.GetItemAt(e.X, e.Y);
+            if (!ReferenceEquals(hit, _hoveredTuneRow))
+            {
+                _hoveredTuneRow = hit;
+                ttMain.SetToolTip(
+                    _lvTuneItems,
+                    hit?.Tag is TuneItemResult item ? SystemTuner.GetItemTooltip(item) : null);
+            }
+        };
+        _lvTuneItems.MouseLeave += (s, e) =>
+        {
+            if (_hoveredTuneRow is not null)
+            {
+                _hoveredTuneRow = null;
+                ttMain.SetToolTip(_lvTuneItems, null);
+            }
+        };
+        _lvTuneItems.DoubleClick += async (s, e) =>
+        {
+            if (!_tuneBusy &&
+                _lvTuneItems.SelectedItems.Count > 0 &&
+                _lvTuneItems.SelectedItems[0].Tag is TuneItemResult item &&
+                item.Status == "DRIFTED")
+            {
+                await RunTuneOperationAsync(apply: true, itemOverride: item.Id);
+            }
+        };
+        tuneGrid.Controls.Add(_lvTuneItems, 0, 2);
+
+        _lblTuneSummary = new Label
+        {
+            Text = SystemTuner.HasTuneScriptAvailable()
+                ? "Ready. Click VERIFY to audit system tuning without making changes."
+                : "tune.ps1 not found next to app or embedded in build.",
+            Dock = DockStyle.Fill,
+            Font = new Font("Consolas", 8F, FontStyle.Bold),
+            ForeColor = ModernTheme.TextMuted,
+            TextAlign = ContentAlignment.MiddleLeft,
+            AutoEllipsis = true,
+        };
+        tuneGrid.Controls.Add(_lblTuneSummary, 0, 3);
+
+        tuneCard.Controls.Add(tuneGrid);
+        layout.Controls.Add(tuneCard, 0, 1);
+
+        _tabTune.Controls.Add(layout);
+        RefreshGpuPinUi();
+    }
+
+    private void RefreshGpuPinUi()
+    {
+        if (_lblGpuPinBadge is null || _lblGpuPinDetail is null) return;
+
+        GpuPinState st = SystemTuner.GetGpuPinStatus();
+        if (st.GlobalExclude && st.PerDeviceDeny)
+        {
+            _lblGpuPinBadge.Text = "● PINNED · STRICT";
+            _lblGpuPinBadge.ForeColor = ModernTheme.CpuCyan;
+        }
+        else if (st.GlobalExclude)
+        {
+            _lblGpuPinBadge.Text = "● PINNED · GLOBAL";
+            _lblGpuPinBadge.ForeColor = ModernTheme.MemGreen;
+        }
+        else if (st.ExcludeWuDrivers == 1 || st.SearchOrderConfig == 0 || st.PerDeviceDeny)
+        {
+            _lblGpuPinBadge.Text = "● PARTIAL PIN";
+            _lblGpuPinBadge.ForeColor = ModernTheme.GpuAmber;
+        }
+        else
+        {
+            _lblGpuPinBadge.Text = "● DEFAULT · UNPINNED";
+            _lblGpuPinBadge.ForeColor = ModernTheme.MsiRed;
+        }
+
+        string exStr = st.ExcludeWuDrivers.HasValue ? st.ExcludeWuDrivers.Value.ToString(CultureInfo.InvariantCulture) : "unset";
+        string soStr = st.SearchOrderConfig.HasValue ? st.SearchOrderConfig.Value.ToString(CultureInfo.InvariantCulture) : "unset";
+        string denyStr = st.PerDeviceDeny ? string.Join(", ", st.DeniedIds) : "none";
+        _lblGpuPinDetail.Text = $"ExcludeWUDrivers={exStr} • SearchOrder={soStr} • PerDeviceDeny={denyStr}";
+
+        bool strictActive = st.GlobalExclude && st.PerDeviceDeny;
+        bool globalActive = st.GlobalExclude && !st.PerDeviceDeny;
+        bool defaultActive = !st.GlobalExclude && !st.PerDeviceDeny && st.ExcludeWuDrivers != 1 && st.SearchOrderConfig != 0;
+
+        SetPinBtnVisual(_btnPinGlobal, "PIN GLOBAL (REC)", globalActive, ModernTheme.MsiRed);
+        SetPinBtnVisual(_btnPinStrict, "PIN STRICT (HOME)", strictActive, ModernTheme.MsiRed);
+        if (_btnPinLift is not null)
+        {
+            _btnPinLift.Enabled = st.PerDeviceDeny;
+            SetPinBtnVisual(_btnPinLift, "LIFT FOR UPDATE", false, ModernTheme.MsiRed);
+        }
+        SetPinBtnVisual(_btnPinRevert, "REVERT DEFAULT", defaultActive, Color.FromArgb(0x52, 0x1A, 0x28));
+    }
+
+    private static void SetPinBtnVisual(Button btn, string baseText, bool active, Color activeBg)
+    {
+        if (btn is null) return;
+        btn.Text = active ? $"✓ {baseText}" : baseText;
+        btn.BackColor = active ? activeBg : Color.FromArgb(0x16, 0x10, 0x18);
+        btn.ForeColor = active ? Color.White : (btn.Enabled ? ModernTheme.TextPrimary : ModernTheme.TextMuted);
+        btn.FlatAppearance.BorderColor = active ? ModernTheme.MsiRedGlow : ModernTheme.BorderDefault;
+        btn.FlatAppearance.MouseOverBackColor = active ? ModernTheme.MsiRedGlow : Theme.SurfaceHover;
+    }
+
+    private void ApplyGpuPinAction(GpuPinAction action)
+    {
+        try
+        {
+            SystemTuner.ApplyGpuPin(action);
+            RefreshGpuPinUi();
+            _lblTuneSummary.Text = action switch
+            {
+                GpuPinAction.Global => "GPU driver pin set to GLOBAL (WU driver pushes blocked; manual Intel installs work).",
+                GpuPinAction.PerDevice => "GPU driver pin set to STRICT (per-device deny active for Iris Xe 46A6 & Arc A370M 5693).",
+                GpuPinAction.Lift => "Per-device GPU deny lifted — install your Intel driver + reboot, then re-pin.",
+                GpuPinAction.Revert => "GPU driver pin reverted to Windows Update default.",
+                _ => _lblTuneSummary.Text,
+            };
+            _lblTuneSummary.ForeColor = action == GpuPinAction.Revert ? ModernTheme.GpuAmber : ModernTheme.MemGreen;
+        }
+        catch (Exception ex)
+        {
+            _lblTuneSummary.Text = $"GPU pin failed: {ex.Message}";
+            _lblTuneSummary.ForeColor = ModernTheme.MsiRed;
+        }
+    }
+
+    private void UpdateTuneApplyItemButton()
+    {
+        if (_btnTuneApplyItem is null || _lvTuneItems is null) return;
+        _btnTuneApplyItem.Enabled = !_tuneBusy &&
+            _lvTuneItems.SelectedItems.Count > 0 &&
+            _lvTuneItems.SelectedItems[0].Tag is TuneItemResult item &&
+            !string.IsNullOrEmpty(item.Id);
+    }
+
+    private async Task RunTuneOperationAsync(bool apply, string itemOverride = null)
+    {
+        if (_tuneBusy) return;
+        _tuneBusy = true;
+
+        string group = itemOverride is null ? (_cboTuneGroup?.SelectedItem as string ?? "ALL") : null;
+        bool whatIf = _chkTuneWhatIf?.Checked ?? false;
+        bool skipWifi = _chkTuneSkipWifi?.Checked ?? false;
+
+        _btnTuneVerify.Enabled = false;
+        _btnTuneApply.Enabled = false;
+        _btnTuneApplyItem.Enabled = false;
+        _cboTuneGroup.Enabled = false;
+
+        _lblTuneSummary.Text = apply
+            ? (whatIf ? "Running WhatIf dry-run..." : "Applying tuning changes...")
+            : "Scanning system tuning status...";
+        _lblTuneSummary.ForeColor = ModernTheme.CpuCyan;
+
+        try
+        {
+            TuneRunReport report = await SystemTuner.RunTuneAsync(apply, group, itemOverride, whatIf, skipWifi);
+
+            _lvTuneItems.BeginUpdate();
+            try
+            {
+                if (itemOverride is null)
+                {
+                    _lvTuneItems.Items.Clear();
+                    foreach (TuneItemResult r in report.Items)
+                    {
+                        _lvTuneItems.Items.Add(CreateTuneListViewItem(r));
+                    }
+                }
+                else if (report.Items.Count > 0)
+                {
+                    // Update the matching rows in place when applying a single item ID
+                    foreach (TuneItemResult updated in report.Items)
+                    {
+                        bool replaced = false;
+                        for (int i = 0; i < _lvTuneItems.Items.Count; i++)
+                        {
+                            if (_lvTuneItems.Items[i].Tag is TuneItemResult existing &&
+                                existing.Id == updated.Id &&
+                                existing.Name == updated.Name)
+                            {
+                                _lvTuneItems.Items[i] = CreateTuneListViewItem(updated);
+                                replaced = true;
+                                break;
+                            }
+                        }
+                        if (!replaced)
+                        {
+                            _lvTuneItems.Items.Add(CreateTuneListViewItem(updated));
+                        }
+                    }
+                }
+            }
+            finally
+            {
+                _lvTuneItems.EndUpdate();
+            }
+
+            _lblTuneSummary.Text = string.IsNullOrEmpty(report.Summary)
+                ? $"Completed (exit {report.ExitCode})."
+                : report.Summary;
+
+            bool hasIssues = report.ExitCode != 0 ||
+                report.Items.Exists(i => i.Status is "DRIFTED" or "FAILED");
+            _lblTuneSummary.ForeColor = hasIssues ? ModernTheme.GpuAmber : ModernTheme.MemGreen;
+        }
+        catch (Exception ex)
+        {
+            _lblTuneSummary.Text = $"Tune runner error: {ex.Message}";
+            _lblTuneSummary.ForeColor = ModernTheme.MsiRed;
+        }
+        finally
+        {
+            _tuneBusy = false;
+            _btnTuneVerify.Enabled = true;
+            _btnTuneApply.Enabled = true;
+            _cboTuneGroup.Enabled = true;
+            UpdateTuneApplyItemButton();
+        }
+    }
+
+    private static ListViewItem CreateTuneListViewItem(TuneItemResult r)
+    {
+        ListViewItem lvi = new(r.Id) { Tag = r };
+        lvi.SubItems.Add(r.Group);
+        lvi.SubItems.Add(r.Name);
+
+        ListViewItem.ListViewSubItem statusSub = lvi.SubItems.Add(r.Status);
+        statusSub.ForeColor = r.Status switch
+        {
+            "OK" => ModernTheme.MemGreen,
+            "APPLIED" => ModernTheme.CpuCyan,
+            "DRIFTED" or "FAILED" => ModernTheme.MsiRed,
+            "MANUAL" or "WOULD FIX" => ModernTheme.GpuAmber,
+            _ => ModernTheme.TextMuted,
+        };
+
+        lvi.SubItems.Add(r.Details);
+        return lvi;
+    }
+
     private void UnifyProfileControls()
     {
-        Control lblPerf = tblFanControl?.GetControlFromPosition(4, 0);
-        if (lblPerf != null) lblPerf.Visible = false;
         if (cboProfPerfMode != null) cboProfPerfMode.Visible = false;
         if (cboProfSel != null)
         {
             float scale = CurrentAutoScaleDimensions.Height / 96f;
-            cboProfSel.Width = (int)(250 * scale);
-            cboProfSel.DropDownWidth = (int)(280 * scale);
+            if (scale <= 0f) { scale = 1f; }
+            cboProfSel.Width = (int)(240 * scale);
+            cboProfSel.DropDownWidth = (int)(270 * scale);
         }
     }
 
@@ -1043,9 +2439,9 @@ internal sealed partial class MainForm : Form
             // labels on left side
             tblCurve.ColumnStyles.Add(new ColumnStyle());
             tblCurve.Controls.Add(FanCurveLabel("[STAGE]", scale, 0, ContentAlignment.MiddleCenter, Theme.TextMuted), 0, 0);
-            tblCurve.Controls.Add(FanCurveLabel("⚡ Speed (%)", scale, 0, ContentAlignment.MiddleRight, Theme.Accent), 0, 1);
-            tblCurve.Controls.Add(FanCurveLabel("▲ Up (°C)", scale, (numFanSpds.Length + 1) * 2, ContentAlignment.MiddleRight, Theme.AccentAmber), 0, 3);
-            tblCurve.Controls.Add(FanCurveLabel("▼ Down (°C)", scale, (numFanSpds.Length + 1) * 3, ContentAlignment.MiddleRight, Theme.AccentCyan), 0, 4);
+            tblCurve.Controls.Add(FanCurveLabel("⚡ Speed (%)", scale, 0, ContentAlignment.MiddleRight, ModernTheme.MsiRed), 0, 1);
+            tblCurve.Controls.Add(FanCurveLabel("▲ Up (°C)", scale, (numFanSpds.Length + 1) * 2, ContentAlignment.MiddleRight, ModernTheme.CyberEmber), 0, 3);
+            tblCurve.Controls.Add(FanCurveLabel("▼ Down (°C)", scale, (numFanSpds.Length + 1) * 3, ContentAlignment.MiddleRight, ModernTheme.TextSecondary), 0, 4);
 
             for (int i = 0; i < numFanSpds.Length; i++)
             {
@@ -1053,7 +2449,7 @@ internal sealed partial class MainForm : Form
 
                 // Row 0: Point header card
                 string ptName = i == numFanSpds.Length - 1 ? $"[P{i + 1} MAX]" : $"[NODE {i + 1}]";
-                Color ptColor = i == numFanSpds.Length - 1 ? Theme.Accent : Theme.AccentCyan;
+                Color ptColor = i == numFanSpds.Length - 1 ? ModernTheme.MsiRed : ModernTheme.TextPrimary;
                 tblCurve.Controls.Add(FanCurveLabel(ptName, scale, 0, ContentAlignment.MiddleCenter, ptColor), i + 1, 0);
 
                 // Row 1: Speed NUD
@@ -1136,8 +2532,20 @@ internal sealed partial class MainForm : Form
 
         if (lblHeaderProf != null && cboProfSel.SelectedIndex >= 0 && cboProfSel.SelectedIndex < cfg.FanProfs.Count)
         {
-            lblHeaderProf.Text = $"PROFILE // {cfg.FanProfs[cboProfSel.SelectedIndex].Name.ToUpperInvariant()}";
+            lblHeaderProf.Text = $"PROFILE: {cfg.FanProfs[cboProfSel.SelectedIndex].Name.ToUpperInvariant()}";
             lblHeaderProf.Invalidate();
+        }
+
+        if (Config?.CpuFan?.FanProfs != null &&
+            cboProfSel.SelectedIndex >= 0 &&
+            cboProfSel.SelectedIndex < Config.CpuFan.FanProfs.Count)
+        {
+            string selectedName = Config.CpuFan.FanProfs[cboProfSel.SelectedIndex].Name;
+            if (SystemInformation.PowerStatus.PowerLineStatus == PowerLineStatus.Online &&
+                !IsBatteryProfileName(selectedName))
+            {
+                CommonConfig.SetLastAcProfile(selectedName);
+            }
         }
 
         if (!Visible || WindowState == FormWindowState.Minimized || !Focused)
@@ -1427,10 +2835,56 @@ internal sealed partial class MainForm : Form
     {
         ToggleSvcCmds(false);
         SendSvcMessage(new ServiceCommand(Command.SetFullBlast, chkFullBlast.Checked ? 1 : 0));
+        if (_fanBoostLabel != null)
+        {
+            _fanBoostLabel.Text = chkFullBlast.Checked ? "BOOST" : "AUTO";
+            _fanBoostLabel.ForeColor = chkFullBlast.Checked ? ModernTheme.FanRed : ModernTheme.TextSecondary;
+        }
+        UpdateEffectiveFanSpeedDisplay();
         if (!Visible || WindowState == FormWindowState.Minimized || !Focused)
         {
             ProfileOsdToast.ShowToast(chkFullBlast.Checked ? "COOLER BOOST: ACTIVE" : "COOLER BOOST: DISABLED");
         }
+    }
+
+    private void UpdateEffectiveFanSpeedDisplay()
+    {
+        int effective = _hasFanRpm
+            ? (int)Math.Round(Math.Min(100.0, _lastFanRpm * 100.0 / _maxFanRpm))
+            : (chkFullBlast.Checked ? 100 : Math.Max(_lastCpuFanTarget, _lastGpuFanTarget));
+
+        lblFanSpdC.Text = $"{effective}%";
+        lblFanSpdG.Text = $"{_lastGpuFanTarget}%";
+
+        if (_fanSpeedPct != effective)
+        {
+            _fanSpeedPct = effective;
+            _fanGaugePanel?.Invalidate();
+        }
+
+        if (_lblFanAnimRpm != null)
+        {
+            string rpmText = _hasFanRpm ? $"{_lastFanRpm} RPM" : "0 RPM";
+            if (_lblFanAnimRpm.Text != rpmText) _lblFanAnimRpm.Text = rpmText;
+        }
+        if (_lblFanAnimMeta != null)
+        {
+            string mode = chkFullBlast.Checked ? "BOOST" : "AUTO";
+            string metaText = $"{effective}% • {mode}";
+            if (_lblFanAnimMeta.Text != metaText) _lblFanAnimMeta.Text = metaText;
+            _lblFanAnimMeta.ForeColor = chkFullBlast.Checked ? ModernTheme.MsiRed : ModernTheme.TextMuted;
+        }
+
+        string tip = _hasFanRpm
+            ? $"RPM-based: {effective}% ({_lastFanRpm} / {_maxFanRpm} RPM) • EC targets: CPU {_lastCpuFanTarget}%, GPU {_lastGpuFanTarget}%"
+            : $"EC target: {effective}% (CPU {_lastCpuFanTarget}%, GPU {_lastGpuFanTarget}%)";
+        if (_prevFanTip != tip)
+        {
+            _prevFanTip = tip;
+            ttMain.SetToolTip(lblFanSpdC, tip);
+        }
+
+        UpdateFanAnimationTimer();
     }
 
     private void RevertConf(object sender, EventArgs e)
@@ -1506,7 +2960,45 @@ internal sealed partial class MainForm : Form
 
     private void tmrPoll_Tick(object sender, EventArgs e)
     {
+        // Fast poll (1s): EC temps, fan speeds, fan RPMs - lightweight IPC
         PollEC();
+
+        // Harvest completed background snapshot promptly, then schedule next read (~2s cadence)
+        UpdateSensorsFromBackground();
+        TriggerBackgroundSensorRead();
+    }
+
+    private void tmrSlowPoll_Tick(object sender, EventArgs e)
+    {
+        // Slow poll (2s): Harvest and kick off next background sensor snapshot
+        UpdateSensorsFromBackground();
+        TriggerBackgroundSensorRead();
+    }
+
+    private void TriggerBackgroundSensorRead(bool force = false)
+    {
+        bool tabVisible = tcMain.SelectedTab == TabMonitoring;
+        bool overlayUp = Overlay is not null && !Overlay.IsDisposed && Overlay.Visible;
+        if (Sensors is null || (!tabVisible && !overlayUp))
+        {
+            return;
+        }
+
+        lock (_sensorLock)
+        {
+            if (_isReading || (_readTask != null && !_readTask.IsCompleted))
+            {
+                return;
+            }
+            if (!force && (DateTime.UtcNow - _lastSlowPoll).TotalMilliseconds < 1800)
+            {
+                return;
+            }
+
+            _isReading = true;
+            _lastSlowPoll = DateTime.UtcNow;
+            _readTask = Task.Run(() => Sensors?.Read());
+        }
     }
 
     private void tmrStatusReset_Tick(object sender, EventArgs e)
@@ -1609,7 +3101,7 @@ internal sealed partial class MainForm : Form
         }
 
         cboFanMode.SelectedIndex = (int)Config.FanMode;
-        cboFanMode.Enabled = tsiAdvanced.Checked;
+        cboFanMode.Enabled = false;
 
         IPCClient.PushMessage(new ServiceCommand(Command.GetKeySwapSupported));
         ttMain.SetToolTip(chkWinFnSwap, Strings.GetString("ttNotSupported"));
@@ -1620,7 +3112,7 @@ internal sealed partial class MainForm : Form
 
         if (lblHeaderProf != null && Config?.CpuFan?.FanProfs != null && Config.CpuFan.ProfSel < Config.CpuFan.FanProfs.Count)
         {
-            lblHeaderProf.Text = $"PROFILE // {Config.CpuFan.FanProfs[Config.CpuFan.ProfSel].Name.ToUpperInvariant()}";
+            lblHeaderProf.Text = $"PROFILE: {Config.CpuFan.FanProfs[Config.CpuFan.ProfSel].Name.ToUpperInvariant()}";
             lblHeaderProf.Invalidate();
         }
 
@@ -1635,137 +3127,936 @@ internal sealed partial class MainForm : Form
 
     private void PollEC()
     {
+        // Fast poll (1s): EC temps, fan speeds, fan RPMs - lightweight IPC
         SendSvcMessage(new ServiceCommand(Command.GetTemps));
         SendSvcMessage(new ServiceCommand(Command.GetFanSpeeds));
         SendSvcMessage(new ServiceCommand(Command.GetFanRPMs));
-        RefreshSensors();
+        // Note: Heavy sensor reading is now done in background via tmrSlowPoll_Tick
     }
 
-    #region Monitoring tab
-    /// <summary>
-    /// Replaces the Monitoring tab's designer layout with one grouped by
-    /// device, adding the driver-free sensors to the EC's own readings.
-    /// </summary>
-    /// <remarks>
-    /// The existing EC labels are re-parented rather than replaced, so the
-    /// service's temperature/fan-speed messages keep updating them.
-    /// </remarks>
+    private sealed class BufferedPanel : Panel
+    {
+        public BufferedPanel()
+        {
+            DoubleBuffered = true;
+            ResizeRedraw = true;
+        }
+    }
+
+    private static Label CreateMetricValueLabel(string initialText, Color color, Font font = null)
+    {
+        return new Label
+        {
+            Text = initialText,
+            Dock = DockStyle.Fill,
+            Font = font ?? new Font("Consolas", 9F, FontStyle.Bold),
+            ForeColor = color,
+            TextAlign = ContentAlignment.MiddleRight,
+            AutoEllipsis = true,
+            Margin = new Padding(0),
+        };
+    }
+
+    private static void StyleExistingMetricLabel(Label label, Color color)
+    {
+        label.AutoSize = false;
+        label.Dock = DockStyle.Fill;
+        label.Font = new Font("Consolas", 9F, FontStyle.Bold);
+        label.ForeColor = color;
+        label.BackColor = Color.Transparent;
+        label.TextAlign = ContentAlignment.MiddleRight;
+        label.AutoEllipsis = true;
+        label.Margin = new Padding(0);
+    }
+
     private void BuildMonitoringTab()
     {
         try { Sensors = new SystemSensors(); }
         catch { Sensors = null; }
 
-        TableLayoutPanel t = new()
+        GpuLabels.Clear();
+        _gpuLoadPct.Clear();
+        _prevGpuValues.Clear();
+        _prevCpuLoad = _prevCpuClock = _prevCpuPkgW = _prevCpuCoreW = "";
+        _prevRamUsed = _prevRamPct = _prevBatPct = _prevBatState = _prevSysPower = _prevFps = _prevSensorSrc = _prevCpuTemp = "";
+        _cpuLoadPct = _ramLoadPct = _fanSpeedPct = _batLoadPct = 0;
+
+        float scale = CurrentAutoScaleDimensions.Height / 96f;
+        if (scale <= 0f) { scale = 1f; }
+        int S(int px) => (int)Math.Round(px * scale);
+
+        TabPage page = TabMonitoring;
+        page.Controls.Clear();
+        page.Padding = new Padding(S(8), S(6), S(8), S(6));
+        page.BackColor = Color.FromArgb(0x05, 0x05, 0x08);
+
+        // Unified Red & Black Cyberpunk HUD palette
+        Color cyberVoid = Color.FromArgb(0x05, 0x05, 0x08);
+        Color cyberCrimson = Color.FromArgb(0xFF, 0x00, 0x3C);
+        Color cyberEmber = Color.FromArgb(0xFF, 0x4D, 0x2A);
+        Color cyberRuby = Color.FromArgb(0xE0, 0x28, 0x58);
+        Color cyberPulse = Color.FromArgb(0xFF, 0x2E, 0x5B);
+        Color cyberWarmRed = Color.FromArgb(0xFF, 0x62, 0x42);
+        Color cyberWhite = Color.FromArgb(0xF4, 0xF6, 0xFA);
+        Color cyberSub = Color.FromArgb(0xC6, 0xB8, 0xC0);
+        Color cyberMuted = Color.FromArgb(0x88, 0x70, 0x7A);
+
+        // 2-column dashboard: Left = CPU + per-GPU instruments; Right = Fan/RAM/Batt tiles, Telemetry & FPS graph
+        TableLayoutPanel mainLayout = new()
         {
-            ColumnCount = 2,
             Dock = DockStyle.Fill,
-            AutoScroll = true,
-            Padding = new Padding(8, 6, 8, 6),
+            ColumnCount = 2,
+            RowCount = 1,
+            Padding = new Padding(0),
+            Margin = new Padding(0),
+            BackColor = cyberVoid,
         };
-        t.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 170));
-        t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        mainLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 55F));
+        mainLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 45F));
+        mainLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
 
-        int row = 0;
+        // =====================================================================
+        // LEFT COLUMN: CPU & PER-GPU INSTRUMENT MODULES (NO SCROLL FOR <= 3 CARDS)
+        // =====================================================================
+        IReadOnlyList<GpuReading> adapters = Sensors?.Adapters ?? [];
+        int cardCount = 1 + Math.Max(1, adapters.Count);
+        bool needsScroll = cardCount > 3;
 
-        void Header(string text, Color? color = null)
+        TableLayoutPanel leftStack = new()
         {
-            Label h = new()
-            {
-                Text = $"//  {text.ToUpperInvariant()}",
-                AutoSize = true,
-                Margin = new Padding(0, row == 0 ? 0 : 14, 0, 4),
-                Font = new Font("Segoe UI", 9.5F, FontStyle.Bold),
-                ForeColor = color ?? Theme.AccentCyan,
-            };
-            t.Controls.Add(h, 0, row);
-            t.SetColumnSpan(h, 2);
-            row++;
-        }
+            Dock = needsScroll ? DockStyle.Top : DockStyle.Fill,
+            AutoSize = needsScroll,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            ColumnCount = 1,
+            RowCount = cardCount,
+            Padding = new Padding(0),
+            Margin = new Padding(0, 0, S(4), 0),
+            BackColor = Color.Transparent,
+        };
+        leftStack.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
 
-        Label Row(string caption, Label value = null)
+        int leftRow = 0;
+        int scrollCardHeight = S(116);
+
+        void AddLeftModule(BufferedPanel module, bool isLast)
         {
-            Label c = new()
+            module.Margin = new Padding(0, 0, 0, isLast ? 0 : S(5));
+            if (needsScroll)
             {
-                Text = caption,
-                AutoSize = true,
-                Margin = new Padding(12, 2, 8, 2),
-                Font = new Font("Segoe UI", 9F, FontStyle.Regular),
-                ForeColor = Theme.TextMuted,
-            };
-            value ??= new Label { Text = "--", AutoSize = true };
-            value.Margin = new Padding(0, 2, 0, 2);
-            value.Font = new Font("Consolas", 9.5F, FontStyle.Bold);
-            value.ForeColor = Theme.Text;
-            t.Controls.Add(c, 0, row);
-            t.Controls.Add(value, 1, row);
-            row++;
-            return value;
-        }
-
-        // ---- CPU -----------------------------------------------------------
-        Header("01 // CPU CORE & THERMAL MATRIX", Theme.AccentCyan);
-        Row("Temperature", lblTempC);
-        lblCpuLoad = Row("Load");
-        lblCpuClock = Row("Clock");
-        lblCpuPkgW = Row("Package power");
-        lblCpuCoreW = Row("Cores power");
-
-        // ---- GPUs ----------------------------------------------------------
-        List<GpuReading> gpus = [];
-        try { gpus = Sensors?.Read().Gpus ?? []; }
-        catch { }
-
-        foreach (GpuReading g in gpus)
-        {
-            Header("02 // " + g.Name + (g.Discrete ? " (DISCRETE)" : " (INTEGRATED)"), Theme.AccentAmber);
-
-            // the EC's GPU thermal sensor and fan channel refer to the
-            // discrete GPU, so those rows only belong under it
-            if (g.Discrete)
-            {
-                Row("Temperature", lblTempG);
+                module.Dock = DockStyle.Top;
+                module.Height = scrollCardHeight;
+                leftStack.RowStyles.Add(new RowStyle(SizeType.Absolute, scrollCardHeight + (isLast ? 0 : S(5))));
             }
-
-            Label gpuTemp = g.Discrete ? null : Row("Temperature");
-            Label load = Row("Load");
-            Label clock = Row("Core clock");
-            Label vram = Row("VRAM");
-            Label watts = Row("Power");
-            GpuLabels[g.Luid] = (load, clock, vram, watts, gpuTemp ?? lblTempG);
+            else
+            {
+                module.Dock = DockStyle.Fill;
+                leftStack.RowStyles.Add(new RowStyle(SizeType.Percent, 100F / cardCount));
+            }
+            leftStack.Controls.Add(module, 0, leftRow++);
         }
 
-        // ---- Cooling -------------------------------------------------------
-        // This laptop has a single fan shared by the CPU and GPU, so listing a
-        // "fan speed" under each of them implied two fans that do not exist.
-        Header("03 // ACTIVE COOLING SUBSYSTEM", Theme.Accent);
-        Row("Fan speed", lblFanSpdC);
-        Row("Fan RPM", lblRPM1);
+        // CPU MODULE (reuses Designer lblTempC so fast 1s EC temps update directly)
+        StyleExistingMetricLabel(lblTempC, cyberPulse);
+        lblCpuClock = CreateMetricValueLabel("-- MHz", cyberWhite);
+        lblCpuPkgW = CreateMetricValueLabel("--", cyberWhite);
+        lblCpuCoreW = CreateMetricValueLabel("--", cyberSub);
 
-        // ---- System --------------------------------------------------------
-        Header("04 // SYSTEM METRICS & BATTERY", Theme.AccentGreen);
-        lblRamUsed = Row("Memory");
-        lblSysPower = Row("Battery draw");
-        lblFps = Row("Framerate");
-        lblSensorSrc = Row("Sensor source");
+        BufferedPanel cpuModule = CreateInstrumentModule(
+            "CPU • CORE MATRIX",
+            "LOAD",
+            cyberCrimson,
+            scale,
+            () => _cpuLoadPct,
+            out lblCpuLoad,
+            out _cpuGaugePanel,
+            ("TEMP", lblTempC),
+            ("CLOCK", lblCpuClock),
+            ("PKG PWR", lblCpuPkgW),
+            ("CORE PWR", lblCpuCoreW));
+        AddLeftModule(cpuModule, isLast: false);
 
-        TabMonitoring.Controls.Clear();
-        TabMonitoring.Controls.Add(t);
-        Theme.ApplyTo(t);
+        // PER-GPU MODULES (iGPU + dGPU)
+        if (adapters.Count > 0)
+        {
+            for (int i = 0; i < adapters.Count; i++)
+            {
+                GpuReading g = adapters[i];
+                string luid = g.Luid;
+                Color gpuAccent = g.Discrete ? cyberEmber : cyberRuby;
+                string gpuTag = g.Discrete ? "dGPU" : "iGPU";
+                string gpuTitle = $"{g.Name} ({gpuTag})";
 
-        // the unused RPM slots the EC always reports are hidden by
-        // RefreshSensors() once it knows how many fans actually exist
-        // The EC always reports four RPM slots; only the first is a real fan
-        // here. lblFanSpdG is still written to by the service's fan-speed
-        // message, so it is kept alive but not shown.
+                // Reuse Designer lblTempG for discrete GPU EC fallback
+                Label gpuTemp = g.Discrete ? lblTempG : CreateMetricValueLabel("CPU die", cyberSub);
+                if (g.Discrete)
+                {
+                    StyleExistingMetricLabel(lblTempG, cyberEmber);
+                }
+                else
+                {
+                    ttMain.SetToolTip(gpuTemp, "Integrated GPU shares the CPU silicon die; no separate user-mode sensor is exposed.");
+                }
+                Label gpuClk = CreateMetricValueLabel("--", cyberWhite);
+                Label gpuVram = CreateMetricValueLabel(
+                    g.VramTotalMB > 0 ? $"0 / {g.VramTotalMB:F0} MB" : "--",
+                    cyberSub);
+                Label gpuPwr = CreateMetricValueLabel("--", cyberWhite);
+                if (!g.Discrete)
+                {
+                    ttMain.SetToolTip(gpuPwr,
+                        "Integrated GPU graphics-slice power via RAPL PP1 (~0.0 W when idle; rises under iGPU 3D/media load). " +
+                        "Note: IGCL/HWiNFO's higher ~10 W 'iGPU Power' figure reflects the full CPU package rail.");
+                }
+
+                _gpuLoadPct[luid] = 0;
+                BufferedPanel gpuModule = CreateInstrumentModule(
+                    gpuTitle,
+                    gpuTag,
+                    gpuAccent,
+                    scale,
+                    () => _gpuLoadPct.TryGetValue(luid, out int pct) ? pct : 0,
+                    out Label gpuLoad,
+                    out BufferedPanel gpuGauge,
+                    ("TEMP", gpuTemp),
+                    ("CLOCK", gpuClk),
+                    ("VRAM", gpuVram),
+                    ("POWER", gpuPwr));
+
+                GpuLabels[luid] = (gpuLoad, gpuGauge, gpuClk, gpuVram, gpuPwr, gpuTemp);
+                AddLeftModule(gpuModule, isLast: i == adapters.Count - 1);
+            }
+        }
+        else
+        {
+            Label noGpuTemp = CreateMetricValueLabel("--", cyberMuted);
+            BufferedPanel noGpuModule = CreateInstrumentModule(
+                "GPU (NONE)",
+                "GPU",
+                cyberEmber,
+                scale,
+                () => 0,
+                out _,
+                out _,
+                ("STATUS", noGpuTemp));
+            AddLeftModule(noGpuModule, isLast: true);
+        }
+
+        if (needsScroll)
+        {
+            Panel leftScroll = new()
+            {
+                Dock = DockStyle.Fill,
+                AutoScroll = true,
+                Padding = new Padding(0, 0, S(4), 0),
+                Margin = new Padding(0, 0, S(4), 0),
+                BackColor = cyberVoid,
+            };
+            leftScroll.Controls.Add(leftStack);
+            mainLayout.Controls.Add(leftScroll, 0, 0);
+        }
+        else
+        {
+            mainLayout.Controls.Add(leftStack, 0, 0);
+        }
+
+        // =====================================================================
+        // RIGHT COLUMN: 3-UP CIRCULAR GAUGES (FAN / RAM / BATT), TELEMETRY & FPS GRAPH
+        // =====================================================================
+        TableLayoutPanel rightGrid = new()
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 3,
+            Padding = new Padding(0),
+            Margin = new Padding(S(4), 0, 0, 0),
+            BackColor = cyberVoid,
+        };
+        rightGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        rightGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, S(132))); // FAN + RAM + BATTERY tiles
+        rightGrid.RowStyles.Add(new RowStyle(SizeType.AutoSize));         // TELEMETRY & SOURCES
+        rightGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));     // FPS GRAPH
+
+        TableLayoutPanel tileRow = new()
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 3,
+            RowCount = 1,
+            Padding = new Padding(0),
+            Margin = new Padding(0, 0, 0, S(5)),
+            BackColor = Color.Transparent,
+        };
+        tileRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.34F));
+        tileRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.33F));
+        tileRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.33F));
+        tileRow.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+
+        // TILE 1: COOLING / FAN (circular % gauge reusing Designer lblFanSpdC & lblRPM1)
+        lblFanSpdC.AutoSize = false;
+        lblFanSpdC.Dock = DockStyle.Fill;
+        lblFanSpdC.Font = new Font("Consolas", 10.5F, FontStyle.Bold);
+        lblFanSpdC.ForeColor = cyberWhite;
+        lblFanSpdC.BackColor = Color.Transparent;
+        lblFanSpdC.TextAlign = ContentAlignment.MiddleCenter;
+        lblFanSpdC.Margin = new Padding(0);
+
+        lblRPM1.AutoSize = false;
+        lblRPM1.Dock = DockStyle.Fill;
+        lblRPM1.Font = new Font("Consolas", 8.5F, FontStyle.Bold);
+        lblRPM1.ForeColor = cyberWhite;
+        lblRPM1.BackColor = Color.Transparent;
+        lblRPM1.TextAlign = ContentAlignment.MiddleCenter;
+        lblRPM1.AutoEllipsis = true;
+        lblRPM1.Margin = new Padding(0);
+
+        _fanBoostLabel = new Label
+        {
+            Text = chkFullBlast.Checked ? "BOOST" : "AUTO",
+            Dock = DockStyle.Fill,
+            Font = new Font("Segoe UI", 7F, FontStyle.Bold),
+            ForeColor = chkFullBlast.Checked ? cyberCrimson : cyberMuted,
+            TextAlign = ContentAlignment.MiddleCenter,
+            Margin = new Padding(0),
+        };
+
+        BufferedPanel fanTile = CreateCompactGaugeTile(
+            "FAN",
+            "SPD",
+            cyberCrimson,
+            scale,
+            () => Math.Min(100, _fanSpeedPct),
+            out _,
+            out _fanGaugePanel,
+            lblFanSpdC,
+            lblRPM1,
+            _fanBoostLabel,
+            new Padding(0, 0, S(4), 0));
+        tileRow.Controls.Add(fanTile, 0, 0);
+
+        // TILE 2: MEMORY / RAM (circular % gauge)
+        lblRamUsed = new Label
+        {
+            Text = "-- / -- GB",
+            Dock = DockStyle.Fill,
+            Font = new Font("Consolas", 8F, FontStyle.Bold),
+            ForeColor = cyberWhite,
+            TextAlign = ContentAlignment.MiddleCenter,
+            AutoEllipsis = true,
+            Margin = new Padding(0),
+        };
+        Label ramSubLabel = new()
+        {
+            Text = "SYSTEM RAM",
+            Dock = DockStyle.Fill,
+            Font = new Font("Segoe UI", 7F, FontStyle.Bold),
+            ForeColor = cyberMuted,
+            TextAlign = ContentAlignment.MiddleCenter,
+            Margin = new Padding(0),
+        };
+        BufferedPanel ramTile = CreateCompactGaugeTile(
+            "RAM",
+            "MEM",
+            cyberPulse,
+            scale,
+            () => _ramLoadPct,
+            out _ramLoadLabel,
+            out _ramGaugePanel,
+            null,
+            lblRamUsed,
+            ramSubLabel,
+            new Padding(0, 0, S(4), 0));
+        tileRow.Controls.Add(ramTile, 1, 0);
+
+        // TILE 3: BATTERY (circular charge % gauge)
+        PowerStatus initPs = SystemInformation.PowerStatus;
+        bool initHasBat = (initPs.BatteryChargeStatus & BatteryChargeStatus.NoSystemBattery) == 0 &&
+            initPs.BatteryLifePercent is >= 0f and <= 1f;
+        _batLoadPct = initHasBat ? (int)Math.Round(initPs.BatteryLifePercent * 100f) : 0;
+
+        lblSysPower = new Label
+        {
+            Text = initHasBat && initPs.PowerLineStatus == PowerLineStatus.Online ? "on AC" : "--",
+            Dock = DockStyle.Fill,
+            Font = new Font("Consolas", 8.5F, FontStyle.Bold),
+            ForeColor = cyberWhite,
+            TextAlign = ContentAlignment.MiddleCenter,
+            AutoEllipsis = true,
+            Margin = new Padding(0),
+        };
+        _batStateLabel = new Label
+        {
+            Text = !initHasBat ? "NO BATT"
+                : (initPs.BatteryChargeStatus & BatteryChargeStatus.Charging) != 0 ? "CHARGING"
+                : initPs.PowerLineStatus == PowerLineStatus.Online ? "AC ONLINE" : "ON BATT",
+            Dock = DockStyle.Fill,
+            Font = new Font("Segoe UI", 7F, FontStyle.Bold),
+            ForeColor = cyberMuted,
+            TextAlign = ContentAlignment.MiddleCenter,
+            Margin = new Padding(0),
+        };
+        BufferedPanel batTile = CreateCompactGaugeTile(
+            "BATT",
+            "CHG",
+            cyberWarmRed,
+            scale,
+            () => _batLoadPct,
+            out _batLoadLabel,
+            out _batGaugePanel,
+            null,
+            lblSysPower,
+            _batStateLabel,
+            new Padding(0));
+        if (initHasBat)
+        {
+            _batLoadLabel.Text = $"{_batLoadPct}%";
+            _prevBatPct = _batLoadLabel.Text;
+        }
+        else
+        {
+            _batLoadLabel.Text = "--";
+        }
+        tileRow.Controls.Add(batTile, 2, 0);
+
+        rightGrid.Controls.Add(tileRow, 0, 0);
+
+        // TELEMETRY & SENSOR SOURCES PANEL
+        lblFps = CreateMetricValueLabel("--", cyberPulse);
+        lblSensorSrc = CreateMetricValueLabel("--", cyberSub, new Font("Segoe UI", 8.5F, FontStyle.Bold));
+        Panel telemetryPanel = CreateDetailPanel("TELEMETRY", cyberCrimson, scale,
+            ("FRAMERATE", lblFps),
+            ("SOURCES", lblSensorSrc));
+        rightGrid.Controls.Add(telemetryPanel, 0, 1);
+
+        // LIVE FPS GRAPH CARD
+        BufferedPanel fpsCard = CreateCardShell(cyberCrimson, scale, new Padding(S(10), S(6), S(10), S(6)), new Padding(0));
+        fpsCard.Dock = DockStyle.Fill;
+
+        TableLayoutPanel fpsLayout = new()
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 2,
+            RowCount = 2,
+            BackColor = Color.Transparent,
+            Padding = new Padding(0),
+            Margin = new Padding(0),
+        };
+        fpsLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 34F));
+        fpsLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 66F));
+        fpsLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, S(18)));
+        fpsLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+
+        Label fpsTitle = new()
+        {
+            Text = "FPS TELEMETRY",
+            Dock = DockStyle.Fill,
+            Font = new Font("Segoe UI", 8F, FontStyle.Bold),
+            ForeColor = cyberCrimson,
+            TextAlign = ContentAlignment.MiddleLeft,
+        };
+        _fpsPeakLabel = new Label
+        {
+            Text = "STANDBY",
+            Dock = DockStyle.Fill,
+            Font = new Font("Consolas", 8.5F, FontStyle.Bold),
+            ForeColor = cyberMuted,
+            TextAlign = ContentAlignment.MiddleRight,
+        };
+        fpsLayout.Controls.Add(fpsTitle, 0, 0);
+        fpsLayout.Controls.Add(_fpsPeakLabel, 1, 0);
+
+        _fpsGraphPanel = new BufferedPanel
+        {
+            Dock = DockStyle.Fill,
+            Margin = new Padding(0, S(4), 0, 0),
+            BackColor = Color.FromArgb(0x07, 0x06, 0x0A),
+        };
+        _fpsGraphPanel.Paint += (s, e) => DrawFpsGraph(e.Graphics, _fpsGraphPanel.ClientRectangle, scale);
+        fpsLayout.Controls.Add(_fpsGraphPanel, 0, 1);
+        fpsLayout.SetColumnSpan(_fpsGraphPanel, 2);
+
+        fpsCard.Controls.Add(fpsLayout);
+        rightGrid.Controls.Add(fpsCard, 0, 2);
+
+        mainLayout.Controls.Add(rightGrid, 1, 0);
+        page.Controls.Add(mainLayout);
+
+        // Hide unused EC RPM / GPU-fan labels (still updated by service IPC)
         foreach (Label l in new[] { lblRPM2, lblRPM3, lblRPM4, lblFanSpdG })
         {
             l.Visible = false;
         }
     }
 
+    private static BufferedPanel CreateCardShell(Color accent, float scale, Padding padding, Padding margin)
+    {
+        BufferedPanel card = new()
+        {
+            Padding = padding,
+            Margin = margin,
+            BackColor = ModernTheme.BackgroundDeep,
+        };
+        int cut = Math.Max(6, (int)Math.Round(8 * scale));
+        int arm = Math.Max(6, (int)Math.Round(10 * scale));
+        card.Paint += (s, e) =>
+        {
+            Panel p = (Panel)s;
+            ModernTheme.DrawCyberCard(e.Graphics, p.Width, p.Height, accent, cut, arm);
+        };
+        return card;
+    }
+
+    private static BufferedPanel CreateCompactGaugeTile(
+        string title,
+        string ringTag,
+        Color accent,
+        float scale,
+        Func<int> getPercent,
+        out Label gaugeLabel,
+        out BufferedPanel gaugePanel,
+        Label existingGaugeLabel,
+        Label primarySubLabel,
+        Label secondarySubLabel,
+        Padding margin)
+    {
+        int S(int px) => (int)Math.Round(px * scale);
+
+        BufferedPanel tile = CreateCardShell(
+            accent,
+            scale,
+            new Padding(S(6), S(5), S(6), S(5)),
+            margin);
+        tile.Dock = DockStyle.Fill;
+
+        TableLayoutPanel grid = new()
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 4,
+            Padding = new Padding(0),
+            Margin = new Padding(0),
+            BackColor = Color.Transparent,
+        };
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        grid.RowStyles.Add(new RowStyle(SizeType.Absolute, S(16)));
+        grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+        grid.RowStyles.Add(new RowStyle(SizeType.Absolute, S(16)));
+        grid.RowStyles.Add(new RowStyle(SizeType.Absolute, S(14)));
+
+        Label titleLabel = new()
+        {
+            Text = title,
+            Dock = DockStyle.Fill,
+            Font = new Font("Segoe UI", 7.5F, FontStyle.Bold),
+            ForeColor = accent,
+            TextAlign = ContentAlignment.MiddleLeft,
+            Padding = new Padding(S(2), 0, 0, 0),
+        };
+        grid.Controls.Add(titleLabel, 0, 0);
+
+        gaugePanel = new BufferedPanel
+        {
+            Dock = DockStyle.Fill,
+            Margin = new Padding(0, S(2), 0, S(2)),
+            BackColor = Color.Transparent,
+        };
+        gaugeLabel = existingGaugeLabel ?? new Label
+        {
+            Text = "0%",
+            Dock = DockStyle.Fill,
+            Font = new Font("Consolas", 10.5F, FontStyle.Bold),
+            ForeColor = Color.FromArgb(0xF4, 0xF6, 0xFA),
+            BackColor = Color.Transparent,
+            TextAlign = ContentAlignment.MiddleCenter,
+        };
+        BufferedPanel gp = gaugePanel;
+        gp.Paint += (s, e) =>
+        {
+            DrawCircularGauge(e.Graphics, gp.ClientRectangle, getPercent(), accent, ringTag, scale);
+        };
+        gp.Controls.Add(gaugeLabel);
+        grid.Controls.Add(gp, 0, 1);
+
+        grid.Controls.Add(primarySubLabel, 0, 2);
+        grid.Controls.Add(secondarySubLabel, 0, 3);
+
+        tile.Controls.Add(grid);
+        return tile;
+    }
+
+    // Helper: Create instrument module with cockpit circular arc gauge and key/value metrics
+    private static BufferedPanel CreateInstrumentModule(
+        string title,
+        string ringTag,
+        Color accent,
+        float scale,
+        Func<int> getPercent,
+        out Label gaugeLabel,
+        out BufferedPanel gaugePanel,
+        params (string caption, Label valueLabel)[] metrics)
+    {
+        int S(int px) => (int)Math.Round(px * scale);
+
+        BufferedPanel module = CreateCardShell(
+            accent,
+            scale,
+            new Padding(S(10), S(5), S(10), S(5)),
+            new Padding(0, 0, 0, S(5)));
+
+        TableLayoutPanel grid = new()
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 2,
+            RowCount = 2,
+            Padding = new Padding(0),
+            Margin = new Padding(0),
+            BackColor = Color.Transparent,
+        };
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(84)));
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        grid.RowStyles.Add(new RowStyle(SizeType.Absolute, S(18)));
+        grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+
+        // Title
+        Label titleLabel = new()
+        {
+            Text = title,
+            Dock = DockStyle.Fill,
+            Font = new Font("Segoe UI", 8F, FontStyle.Bold),
+            ForeColor = accent,
+            TextAlign = ContentAlignment.MiddleLeft,
+            AutoEllipsis = true,
+            Padding = new Padding(S(2), 0, 0, 0),
+        };
+        grid.Controls.Add(titleLabel, 0, 0);
+        grid.SetColumnSpan(titleLabel, 2);
+
+        // Circular Gauge (left side)
+        gaugePanel = new BufferedPanel
+        {
+            Dock = DockStyle.Fill,
+            Margin = new Padding(0, S(2), S(6), S(2)),
+            BackColor = Color.Transparent,
+        };
+        gaugeLabel = new Label
+        {
+            Text = "0%",
+            Dock = DockStyle.Fill,
+            Font = new Font("Consolas", 11F, FontStyle.Bold),
+            ForeColor = Color.FromArgb(0xF4, 0xF6, 0xFA),
+            BackColor = Color.Transparent,
+            TextAlign = ContentAlignment.MiddleCenter,
+        };
+        BufferedPanel gp = gaugePanel;
+        gp.Paint += (s, e) =>
+        {
+            DrawCircularGauge(e.Graphics, gp.ClientRectangle, getPercent(), accent, ringTag, scale);
+        };
+        gp.Controls.Add(gaugeLabel);
+        grid.Controls.Add(gp, 0, 1);
+
+        // Metrics (right side)
+        TableLayoutPanel detailGrid = new()
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 2,
+            RowCount = Math.Max(1, metrics.Length),
+            Padding = new Padding(S(4), 0, 0, 0),
+            Margin = new Padding(0),
+            BackColor = Color.Transparent,
+        };
+        detailGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(66)));
+        detailGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+
+        for (int i = 0; i < metrics.Length; i++)
+        {
+            detailGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 100F / metrics.Length));
+            var (caption, valueLabel) = metrics[i];
+            Label cap = new()
+            {
+                Text = caption,
+                Dock = DockStyle.Fill,
+                Font = new Font("Segoe UI", 7.5F, FontStyle.Bold),
+                ForeColor = Color.FromArgb(0x88, 0x70, 0x7A),
+                TextAlign = ContentAlignment.MiddleLeft,
+                Margin = new Padding(0),
+            };
+            detailGrid.Controls.Add(cap, 0, i);
+            detailGrid.Controls.Add(valueLabel, 1, i);
+        }
+
+        grid.Controls.Add(detailGrid, 1, 1);
+        module.Controls.Add(grid);
+        return module;
+    }
+
+    // Helper: Create compact detail card for right column
+    private static BufferedPanel CreateDetailPanel(string title, Color accent, float scale, params (string caption, Label valueLabel)[] items)
+    {
+        int S(int px) => (int)Math.Round(px * scale);
+
+        BufferedPanel panel = CreateCardShell(
+            accent,
+            scale,
+            new Padding(S(10), S(5), S(10), S(5)),
+            new Padding(0, 0, 0, S(5)));
+        panel.Dock = DockStyle.Top;
+        panel.Height = S(20 + items.Length * 19 + 10);
+
+        TableLayoutPanel grid = new()
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 2,
+            RowCount = items.Length + 1,
+            Padding = new Padding(0),
+            Margin = new Padding(0),
+            BackColor = Color.Transparent,
+        };
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(78)));
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        grid.RowStyles.Add(new RowStyle(SizeType.Absolute, S(18)));
+
+        Label titleLabel = new()
+        {
+            Text = title,
+            Dock = DockStyle.Fill,
+            Font = new Font("Segoe UI", 8F, FontStyle.Bold),
+            ForeColor = accent,
+            TextAlign = ContentAlignment.MiddleLeft,
+            Padding = new Padding(S(2), 0, 0, 0),
+        };
+        grid.Controls.Add(titleLabel, 0, 0);
+        grid.SetColumnSpan(titleLabel, 2);
+
+        for (int i = 0; i < items.Length; i++)
+        {
+            grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100F / items.Length));
+            var (caption, valueLabel) = items[i];
+            Label cap = new()
+            {
+                Text = caption,
+                Dock = DockStyle.Fill,
+                Font = new Font("Segoe UI", 7.5F, FontStyle.Bold),
+                ForeColor = Color.FromArgb(0x88, 0x70, 0x7A),
+                TextAlign = ContentAlignment.MiddleLeft,
+                Padding = new Padding(S(2), 0, 0, 0),
+                Margin = new Padding(0),
+            };
+            grid.Controls.Add(cap, 0, i + 1);
+            grid.Controls.Add(valueLabel, 1, i + 1);
+        }
+
+        panel.Controls.Add(grid);
+        return panel;
+    }
+
+    private static (Pen LitTick, Pen Bg, Pen Glow, Pen Fg) GetGaugePens(Color accentColor, float stroke, float scale)
+    {
+        int strokeKey = (int)Math.Round(stroke * 10f);
+        var key = (accentColor.ToArgb(), strokeKey);
+        if (!s_gaugePenCache.TryGetValue(key, out var pens))
+        {
+            pens = (
+                new Pen(Color.FromArgb(200, accentColor), 1.2f),
+                new Pen(s_gaugeBgArcColor, stroke) { StartCap = LineCap.Round, EndCap = LineCap.Round },
+                new Pen(Color.FromArgb(52, accentColor), stroke + 3.5f * scale) { StartCap = LineCap.Round, EndCap = LineCap.Round },
+                new Pen(accentColor, stroke) { StartCap = LineCap.Round, EndCap = LineCap.Round }
+            );
+            s_gaugePenCache[key] = pens;
+        }
+        return pens;
+    }
+
+    // Draw cyberpunk 270-degree cockpit HUD ring with outer ticks, neon halo, and glowing tip
+    private static void DrawCircularGauge(Graphics g, Rectangle rect, int percent, Color accentColor, string tag, float scale)
+    {
+        int pad = Math.Max(8, (int)Math.Round(10 * scale));
+        int size = Math.Min(rect.Width, rect.Height) - pad;
+        if (size <= 12) return;
+
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        float cx = rect.X + rect.Width / 2f;
+        float cy = rect.Y + rect.Height / 2f;
+        float radius = size / 2f;
+        float x = cx - radius;
+        float y = cy - radius;
+        float stroke = Math.Max(3.5f, 4.2f * scale);
+        var pens = GetGaugePens(accentColor, stroke, scale);
+
+        const float startAngle = 135f;
+        const float maxSweep = 270f;
+        int clamped = Math.Max(0, Math.Min(100, percent));
+
+        // Outer tactical radial tick marks (11 ticks across 270 deg)
+        const int tickCount = 11;
+        float tickInner = radius + stroke * 0.65f;
+        float tickOuter = tickInner + Math.Max(2.5f, 3f * scale);
+        for (int i = 0; i < tickCount; i++)
+        {
+            float frac = (float)i / (tickCount - 1);
+            double rad = (startAngle + frac * maxSweep) * Math.PI / 180.0;
+            bool lit = clamped > 0 && frac * 100f <= clamped + 0.5f;
+            Pen tp = lit ? pens.LitTick : s_gaugeTickUnlitPen;
+            float cos = (float)Math.Cos(rad);
+            float sin = (float)Math.Sin(rad);
+            g.DrawLine(
+                tp,
+                cx + cos * tickInner,
+                cy + sin * tickInner,
+                cx + cos * tickOuter,
+                cy + sin * tickOuter);
+        }
+
+        // Inner hairline ring
+        float innerPad = stroke * 1.15f;
+        if (size - innerPad * 2 > 8)
+        {
+            g.DrawArc(s_gaugeInnerPen, x + innerPad, y + innerPad, size - innerPad * 2, size - innerPad * 2, startAngle, maxSweep);
+        }
+
+        // Background track arc
+        g.DrawArc(pens.Bg, x, y, size, size, startAngle, maxSweep);
+
+        if (clamped > 0)
+        {
+            float sweep = clamped * (maxSweep / 100f);
+
+            // Soft neon outer glow pass + crisp active arc
+            g.DrawArc(pens.Glow, x, y, size, size, startAngle, sweep);
+            g.DrawArc(pens.Fg, x, y, size, size, startAngle, sweep);
+
+            // Hot tip node at leading edge
+            double tipRad = (startAngle + sweep) * Math.PI / 180.0;
+            float tx = cx + (float)Math.Cos(tipRad) * radius;
+            float ty = cy + (float)Math.Sin(tipRad) * radius;
+            float dotR = Math.Max(2f, 2.3f * scale);
+            g.FillEllipse(s_gaugeHotTipBrush, tx - dotR, ty - dotR, dotR * 2, dotR * 2);
+        }
+
+        // Bottom-gap micro tag (LOAD / SPD / MEM / CHG)
+        if (!string.IsNullOrEmpty(tag) && size >= 44)
+        {
+            Rectangle tagRect = new(
+                (int)(cx - radius * 0.7f),
+                (int)(cy + radius * 0.42f),
+                (int)(radius * 1.4f),
+                (int)Math.Max(11, 13 * scale));
+            TextRenderer.DrawText(
+                g,
+                tag,
+                s_gaugeTagFont,
+                tagRect,
+                s_gaugeTagColor,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+        }
+    }
+
+    // Draw cyberpunk crimson FPS telemetry sparkline
+    private void DrawFpsGraph(Graphics g, Rectangle rect, float scale)
+    {
+        if (rect.Width <= 16 || rect.Height <= 16) return;
+
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        int pad = (int)Math.Round(6 * scale);
+        int ox = rect.X + pad;
+        int oy = rect.Y + pad;
+        int w = rect.Width - pad * 2;
+        int h = rect.Height - pad * 2;
+        if (w <= 4 || h <= 4) return;
+
+        g.DrawRectangle(s_fpsBorderPen, rect.X, rect.Y, rect.Width - 1, rect.Height - 1);
+
+        for (int i = 1; i < 4; i++)
+        {
+            int gy = oy + i * h / 4;
+            g.DrawLine(s_fpsGridPen, ox, gy, ox + w, gy);
+        }
+        for (int i = 1; i < 6; i++)
+        {
+            int gx = ox + i * w / 6;
+            g.DrawLine(s_fpsGridPen, gx, oy, gx, oy + h);
+        }
+
+        int count = _fpsHistory.Count;
+        int maxSample = 0;
+        for (int i = 0; i < count; i++)
+        {
+            if (_fpsHistory[i] > maxSample) maxSample = _fpsHistory[i];
+        }
+
+        if (count == 0 || maxSample <= 0)
+        {
+            int midY = oy + h / 2;
+            g.DrawLine(s_fpsBaseLinePen, ox, midY, ox + w, midY);
+            TextRenderer.DrawText(
+                g,
+                "AWAITING FOREGROUND FRAMES",
+                s_fpsHintFont,
+                rect,
+                Color.FromArgb(0x7A, 0x5E, 0x68),
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+            return;
+        }
+
+        int ceiling = Math.Max(60, ((maxSample + 29) / 30) * 30);
+        if (_fpsPtsBuf.Length != count)
+        {
+            _fpsPtsBuf = new PointF[count];
+        }
+        for (int i = 0; i < count; i++)
+        {
+            float px = count == 1
+                ? ox + w
+                : ox + (float)i * w / (count - 1);
+            float ratio = Math.Min(1f, Math.Max(0f, (float)_fpsHistory[i] / ceiling));
+            float py = oy + h - ratio * h;
+            _fpsPtsBuf[i] = new PointF(px, py);
+        }
+
+        if (count >= 2)
+        {
+            if (_fpsPolyBuf.Length != count + 2)
+            {
+                _fpsPolyBuf = new PointF[count + 2];
+            }
+            Array.Copy(_fpsPtsBuf, _fpsPolyBuf, count);
+            _fpsPolyBuf[count] = new PointF(_fpsPtsBuf[count - 1].X, oy + h);
+            _fpsPolyBuf[count + 1] = new PointF(_fpsPtsBuf[0].X, oy + h);
+
+            Rectangle areaRect = new(ox, oy, w, h);
+            if (_fpsAreaBrush == null || _fpsAreaRect != areaRect)
+            {
+                _fpsAreaBrush?.Dispose();
+                _fpsAreaRect = areaRect;
+                _fpsAreaBrush = new LinearGradientBrush(
+                    areaRect,
+                    Color.FromArgb(85, 0xFF, 0x00, 0x3C),
+                    Color.FromArgb(5, 0xFF, 0x00, 0x3C),
+                    LinearGradientMode.Vertical);
+            }
+            g.FillPolygon(_fpsAreaBrush, _fpsPolyBuf);
+
+            g.DrawLines(s_fpsGlowPen, _fpsPtsBuf);
+            g.DrawLines(s_fpsLinePen, _fpsPtsBuf);
+
+            PointF last = _fpsPtsBuf[count - 1];
+            g.FillEllipse(s_fpsTipGlowBrush, last.X - 5, last.Y - 5, 10, 10);
+            g.FillEllipse(s_gaugeHotTipBrush, last.X - 2.2f, last.Y - 2.2f, 4.4f, 4.4f);
+        }
+        else
+        {
+            g.FillEllipse(s_fpsDotBrush, _fpsPtsBuf[0].X - 3, _fpsPtsBuf[0].Y - 3, 6, 6);
+        }
+
+        TextRenderer.DrawText(
+            g,
+            $"{ceiling}",
+            s_fpsAxisFont,
+            new Point(ox + 2, oy),
+            Color.FromArgb(0x9A, 0x76, 0x82));
+    }
+
     /// <summary>
-    /// Replaces the Extras tab with modern gaming hardware control cards.
-    /// Grouped into Battery Health Master, Keyboard &amp; Hardware Input, and System Power.
+    /// Replaces the Extras tab with chamfered Red &amp; Black cyberpunk hardware control cards.
+    /// Grouped into Battery Health Master, Keyboard &amp; Hardware Input, System Power.
     /// </summary>
     private void SetupModernExtrasTab()
     {
@@ -1773,355 +4064,659 @@ internal sealed partial class MainForm : Form
         if (page == null) return;
 
         float scale = CurrentAutoScaleDimensions.Height / 96f;
+        if (scale <= 0f) { scale = 1f; }
+        int S(int px) => (int)Math.Round(px * scale);
+
         page.Controls.Clear();
+        page.BackColor = ModernTheme.BackgroundDeep;
+        page.Padding = new Padding(S(8), S(6), S(8), S(6));
 
         TableLayoutPanel mainLayout = new()
         {
             Dock = DockStyle.Fill,
-            AutoScroll = true,
-            Padding = new Padding((int)(14 * scale), (int)(10 * scale), (int)(14 * scale), (int)(10 * scale)),
             ColumnCount = 1,
-            RowCount = 2,
+            RowCount = 3,
+            Padding = new Padding(0),
+            Margin = new Padding(0),
+            BackColor = ModernTheme.BackgroundDeep,
         };
         mainLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        mainLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        mainLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        mainLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 39F));
+        mainLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 36F));
+        mainLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 25F));
+
+        Padding cardPad = new(S(14), S(8), S(14), S(8));
+        Color cardSurface = Color.FromArgb(0x0D, 0x0B, 0x10);
 
         // =====================================================================
         // CARD 1: BATTERY HEALTH MASTER
         // =====================================================================
-        GroupBox gbBattery = new()
+        TableLayoutPanel batGrid = new()
         {
-            Text = "  🔋 BATTERY HEALTH MASTER  ",
-            Dock = DockStyle.Top,
-            AutoSize = true,
-            Font = new Font("Segoe UI", 9.5F, FontStyle.Bold),
-            ForeColor = Theme.Accent,
-            Padding = new Padding((int)(14 * scale), (int)(12 * scale), (int)(14 * scale), (int)(14 * scale)),
-            Margin = new Padding(0, 0, 0, (int)(12 * scale)),
-        };
-
-        TableLayoutPanel tblBat = new()
-        {
-            Dock = DockStyle.Top,
-            AutoSize = true,
             ColumnCount = 1,
-            RowCount = 3,
+            RowCount = 2,
+            Padding = new Padding(0),
+            Margin = new Padding(0),
+            BackColor = Color.Transparent,
         };
-        tblBat.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-
-        Label lblBatDesc = new()
-        {
-            Text = "Protect lithium-ion battery lifespan and prevent wear when plugged into AC power. EC caps charging at the selected threshold.",
-            Font = new Font("Segoe UI", 8.5F, FontStyle.Regular),
-            ForeColor = Theme.TextMuted,
-            AutoSize = true,
-            Margin = new Padding((int)(2 * scale), (int)(2 * scale), (int)(2 * scale), (int)(10 * scale)),
-        };
-        tblBat.Controls.Add(lblBatDesc, 0, 0);
+        batGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        batGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 48F));
+        batGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 52F));
 
         FlowLayoutPanel flwBatControls = new()
         {
-            AutoSize = true,
+            Dock = DockStyle.Fill,
             FlowDirection = FlowDirection.LeftToRight,
             WrapContents = false,
-            Margin = new Padding(0, 0, 0, (int)(8 * scale)),
+            Margin = new Padding(0),
+            BackColor = Color.Transparent,
         };
 
         chkChgLim.Text = "Limit Peak Charge to:";
         chkChgLim.Font = new Font("Segoe UI", 9F, FontStyle.Bold);
-        chkChgLim.Margin = new Padding((int)(3 * scale), (int)(4 * scale), (int)(8 * scale), (int)(4 * scale));
+        chkChgLim.Margin = new Padding(0, S(5), S(8), 0);
         chkChgLim.AutoSize = true;
+        chkChgLim.BackColor = cardSurface;
+        Theme.ApplyTo(chkChgLim);
 
-        numChgLim.Margin = new Padding(0, (int)(2 * scale), (int)(4 * scale), (int)(2 * scale));
-        numChgLim.Width = (int)(65 * scale);
-        numChgLim.Font = new Font("Segoe UI", 9F, FontStyle.Bold);
+        numChgLim.Margin = new Padding(0, S(3), S(4), 0);
+        numChgLim.Width = S(62);
+        numChgLim.Font = new Font("Consolas", 10F, FontStyle.Bold);
         numChgLim.TextAlign = HorizontalAlignment.Center;
+        Theme.ApplyTo(numChgLim);
 
         Label lblBatPct = new()
         {
             Text = "%",
             Font = new Font("Segoe UI", 9F, FontStyle.Bold),
-            ForeColor = Theme.Text,
+            ForeColor = ModernTheme.TextPrimary,
             AutoSize = true,
-            Margin = new Padding(0, (int)(5 * scale), (int)(12 * scale), 0),
+            Margin = new Padding(0, S(6), S(12), 0),
         };
 
         flwBatControls.Controls.Add(chkChgLim);
         flwBatControls.Controls.Add(numChgLim);
         flwBatControls.Controls.Add(lblBatPct);
-        tblBat.Controls.Add(flwBatControls, 0, 1);
+        batGrid.Controls.Add(flwBatControls, 0, 0);
 
         FlowLayoutPanel flwBatPresets = new()
         {
-            AutoSize = true,
+            Dock = DockStyle.Fill,
             FlowDirection = FlowDirection.LeftToRight,
-            Margin = new Padding(0, (int)(2 * scale), 0, (int)(4 * scale)),
+            WrapContents = false,
+            Margin = new Padding(0),
+            BackColor = Color.Transparent,
         };
 
-        Button btnBat60 = new()
-        {
-            Text = "60% (Max Lifespan - AC Desk)",
-            AutoSize = true,
-            Height = (int)(28 * scale),
-            Font = new Font("Segoe UI", 8.5F, FontStyle.Bold),
-            Margin = new Padding(0, 0, (int)(8 * scale), 0),
-        };
-        btnBat60.Click += (s, e) =>
-        {
-            chkChgLim.Checked = true;
-            numChgLim.Value = 60;
-        };
+        Button btnBat60 = ModernTheme.CreateButton("60% (Max Lifespan)", false, S(148), S(28));
+        btnBat60.Margin = new Padding(0, S(2), S(8), 0);
+        btnBat60.Click += (s, e) => { chkChgLim.Checked = true; numChgLim.Value = 60; };
 
-        Button btnBat80 = new()
-        {
-            Text = "80% (Balanced Health - Recommended)",
-            AutoSize = true,
-            Height = (int)(28 * scale),
-            Font = new Font("Segoe UI", 8.5F, FontStyle.Bold),
-            Margin = new Padding(0, 0, (int)(8 * scale), 0),
-        };
-        btnBat80.Click += (s, e) =>
-        {
-            chkChgLim.Checked = true;
-            numChgLim.Value = 80;
-        };
+        Button btnBat80 = ModernTheme.CreateButton("80% (Balanced • Rec)", true, S(176), S(28));
+        btnBat80.Margin = new Padding(0, S(2), S(8), 0);
+        btnBat80.Click += (s, e) => { chkChgLim.Checked = true; numChgLim.Value = 80; };
 
-        Button btnBat100 = new()
-        {
-            Text = "100% (Full Capacity)",
-            AutoSize = true,
-            Height = (int)(28 * scale),
-            Font = new Font("Segoe UI", 8.5F, FontStyle.Regular),
-            Margin = new Padding(0, 0, (int)(8 * scale), 0),
-        };
-        btnBat100.Click += (s, e) =>
-        {
-            chkChgLim.Checked = false;
-            numChgLim.Value = 100;
-        };
+        Button btnBat100 = ModernTheme.CreateButton("100% (Full Capacity)", false, S(150), S(28));
+        btnBat100.Margin = new Padding(0, S(2), 0, 0);
+        btnBat100.Click += (s, e) => { chkChgLim.Checked = false; numChgLim.Value = 100; };
 
         flwBatPresets.Controls.Add(btnBat60);
         flwBatPresets.Controls.Add(btnBat80);
         flwBatPresets.Controls.Add(btnBat100);
-        tblBat.Controls.Add(flwBatPresets, 0, 2);
+        batGrid.Controls.Add(flwBatPresets, 0, 1);
 
-        gbBattery.Controls.Add(tblBat);
-        mainLayout.Controls.Add(gbBattery, 0, 0);
+        ModernTheme.CyberPanel batCard = ModernTheme.CreateCyberCard(
+            "BATTERY HEALTH MASTER",
+            "EC caps battery charging at selected threshold to reduce lithium-ion wear",
+            Color.FromArgb(0xFF, 0x62, 0x42),
+            batGrid,
+            cardPad);
+        batCard.Dock = DockStyle.Fill;
+        batCard.Margin = new Padding(0, 0, 0, S(6));
+        mainLayout.Controls.Add(batCard, 0, 0);
 
         // =====================================================================
-        // CARD 2: KEYBOARD & HARDWARE CONTROLS
+        // CARD 2: KEYBOARD & HARDWARE INPUT
         // =====================================================================
-        GroupBox gbInput = new()
+        TableLayoutPanel inputGrid = new()
         {
-            Text = "  ⌨️ KEYBOARD & HARDWARE INPUT  ",
-            Dock = DockStyle.Top,
-            AutoSize = true,
-            Font = new Font("Segoe UI", 9.5F, FontStyle.Bold),
-            ForeColor = Theme.Accent,
-            Padding = new Padding((int)(14 * scale), (int)(12 * scale), (int)(14 * scale), (int)(14 * scale)),
-            Margin = new Padding(0, 0, 0, (int)(12 * scale)),
-        };
-
-        TableLayoutPanel tblInput = new()
-        {
-            Dock = DockStyle.Top,
-            AutoSize = true,
             ColumnCount = 2,
             RowCount = 2,
+            Padding = new Padding(0),
+            Margin = new Padding(0),
+            BackColor = Color.Transparent,
         };
-        tblInput.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, (int)(220 * scale)));
-        tblInput.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        inputGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(195)));
+        inputGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        inputGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 48F));
+        inputGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 52F));
 
-        // Win/Fn Key Swap
         Label lblSwapDesc = new()
         {
             Text = "Hardware Key Mapping:",
-            Font = new Font("Segoe UI", 9F, FontStyle.Bold),
-            ForeColor = Theme.Text,
-            AutoSize = true,
-            Margin = new Padding((int)(2 * scale), (int)(6 * scale), (int)(8 * scale), (int)(6 * scale)),
+            Font = new Font("Segoe UI", 8.5F, FontStyle.Bold),
+            ForeColor = ModernTheme.TextPrimary,
+            Dock = DockStyle.Fill,
+            TextAlign = ContentAlignment.MiddleLeft,
         };
-        FlowLayoutPanel flwSwap = new()
-        {
-            AutoSize = true,
-            FlowDirection = FlowDirection.TopDown,
-            Margin = new Padding(0, (int)(2 * scale), 0, (int)(10 * scale)),
-        };
+
         chkWinFnSwap.Text = "Swap Fn and Windows Keys (Hardware EC level)";
-        chkWinFnSwap.Font = new Font("Segoe UI", 9F, FontStyle.Regular);
+        chkWinFnSwap.Font = new Font("Segoe UI", 8.5F, FontStyle.Regular);
         chkWinFnSwap.AutoSize = true;
-        Label lblSwapHint = new()
-        {
-            Text = "Swaps physical Fn and Win key functionality in the EC, preventing accidental Windows key presses while gaming.",
-            Font = new Font("Segoe UI", 8.2F, FontStyle.Regular),
-            ForeColor = Theme.TextMuted,
-            AutoSize = true,
-            Margin = new Padding((int)(2 * scale), (int)(2 * scale), 0, 0),
-        };
-        flwSwap.Controls.Add(chkWinFnSwap);
-        flwSwap.Controls.Add(lblSwapHint);
+        chkWinFnSwap.Anchor = AnchorStyles.Left;
+        chkWinFnSwap.Margin = new Padding(0);
+        chkWinFnSwap.BackColor = cardSurface;
+        Theme.ApplyTo(chkWinFnSwap);
 
-        tblInput.Controls.Add(lblSwapDesc, 0, 0);
-        tblInput.Controls.Add(flwSwap, 1, 0);
+        inputGrid.Controls.Add(lblSwapDesc, 0, 0);
+        inputGrid.Controls.Add(chkWinFnSwap, 1, 0);
 
-        // Keyboard Backlight
         Label lblKbDesc = new()
         {
             Text = "Keyboard Backlight:",
-            Font = new Font("Segoe UI", 9F, FontStyle.Bold),
-            ForeColor = Theme.Text,
-            AutoSize = true,
-            Margin = new Padding((int)(2 * scale), (int)(8 * scale), (int)(8 * scale), (int)(6 * scale)),
+            Font = new Font("Segoe UI", 8.5F, FontStyle.Bold),
+            ForeColor = ModernTheme.TextPrimary,
+            Dock = DockStyle.Fill,
+            TextAlign = ContentAlignment.MiddleLeft,
         };
 
         FlowLayoutPanel flwLight = new()
         {
             AutoSize = true,
+            Anchor = AnchorStyles.Left,
             FlowDirection = FlowDirection.LeftToRight,
-            Margin = new Padding(0, (int)(4 * scale), 0, (int)(6 * scale)),
+            WrapContents = false,
+            Margin = new Padding(0),
+            BackColor = Color.Transparent,
         };
-        tbKeyLight.Width = (int)(180 * scale);
-        tbKeyLight.Margin = new Padding(0, 0, (int)(8 * scale), 0);
-        tbKeyLight.TickStyle = TickStyle.Both;
+
+        tbKeyLight.Width = S(180);
+        tbKeyLight.Height = S(24);
+        tbKeyLight.Margin = new Padding(0, 0, S(8), 0);
+        tbKeyLight.TickStyle = TickStyle.None;
+        tbKeyLight.BackColor = cardSurface;
 
         lblKeyLightLow.Text = "Off";
-        lblKeyLightLow.Font = new Font("Segoe UI", 8.5F, FontStyle.Bold);
-        lblKeyLightLow.Margin = new Padding(0, (int)(12 * scale), (int)(6 * scale), 0);
+        lblKeyLightLow.Font = new Font("Consolas", 8.5F, FontStyle.Bold);
+        lblKeyLightLow.ForeColor = ModernTheme.TextMuted;
+        lblKeyLightLow.Margin = new Padding(0, S(4), S(6), 0);
 
         lblKeyLightHigh.Text = "Max";
-        lblKeyLightHigh.Font = new Font("Segoe UI", 8.5F, FontStyle.Bold);
-        lblKeyLightHigh.Margin = new Padding((int)(6 * scale), (int)(12 * scale), 0, 0);
+        lblKeyLightHigh.Font = new Font("Consolas", 8.5F, FontStyle.Bold);
+        lblKeyLightHigh.ForeColor = ModernTheme.TextMuted;
+        lblKeyLightHigh.Margin = new Padding(S(6), S(4), 0, 0);
 
         flwLight.Controls.Add(lblKeyLightLow);
         flwLight.Controls.Add(tbKeyLight);
         flwLight.Controls.Add(lblKeyLightHigh);
 
-        tblInput.Controls.Add(lblKbDesc, 0, 1);
-        tblInput.Controls.Add(flwLight, 1, 1);
+        inputGrid.Controls.Add(lblKbDesc, 0, 1);
+        inputGrid.Controls.Add(flwLight, 1, 1);
 
-        gbInput.Controls.Add(tblInput);
-        mainLayout.Controls.Add(gbInput, 0, 1);
+        ModernTheme.CyberPanel inputCard = ModernTheme.CreateCyberCard(
+            "KEYBOARD & HARDWARE INPUT",
+            "Hardware EC Fn/Win swap • Per-key backlight control (if supported)",
+            ModernTheme.MsiRed,
+            inputGrid,
+            cardPad);
+        inputCard.Dock = DockStyle.Fill;
+        inputCard.Margin = new Padding(0, 0, 0, S(6));
+        mainLayout.Controls.Add(inputCard, 0, 1);
 
         // =====================================================================
-        // CARD 3: SYSTEM POWER & ADVANCED EC
+        // CARD 3: SYSTEM POWER
         // =====================================================================
-        GroupBox gbPower = new()
+        TableLayoutPanel powerGrid = new()
         {
-            Text = "  ⚡ SYSTEM POWER & ADVANCED EC  ",
-            Dock = DockStyle.Top,
-            AutoSize = true,
-            Font = new Font("Segoe UI", 9.5F, FontStyle.Bold),
-            ForeColor = Theme.Accent,
-            Padding = new Padding((int)(14 * scale), (int)(12 * scale), (int)(14 * scale), (int)(14 * scale)),
-            Margin = new Padding(0, 0, 0, (int)(12 * scale)),
-        };
-
-        TableLayoutPanel tblPower = new()
-        {
-            Dock = DockStyle.Top,
-            AutoSize = true,
             ColumnCount = 2,
-            RowCount = 2,
+            RowCount = 1,
+            Padding = new Padding(0),
+            Margin = new Padding(0),
+            BackColor = Color.Transparent,
         };
-        tblPower.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, (int)(220 * scale)));
-        tblPower.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        powerGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(195)));
+        powerGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        powerGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
 
         Label lblPwrDesc = new()
         {
-            Text = "Global Power Profile:",
-            Font = new Font("Segoe UI", 9F, FontStyle.Bold),
-            ForeColor = Theme.Text,
-            AutoSize = true,
-            Margin = new Padding((int)(2 * scale), (int)(6 * scale), (int)(8 * scale), (int)(6 * scale)),
-        };
-        cboPerfMode.Width = (int)(220 * scale);
-        cboPerfMode.Margin = new Padding(0, (int)(4 * scale), 0, (int)(8 * scale));
-
-        tblPower.Controls.Add(lblPwrDesc, 0, 0);
-        tblPower.Controls.Add(cboPerfMode, 1, 0);
-
-        Label lblFanAdvDesc = new()
-        {
-            Text = "EC Operating Mode (Advanced):",
-            Font = new Font("Segoe UI", 9F, FontStyle.Bold),
-            ForeColor = Theme.Text,
-            AutoSize = true,
-            Margin = new Padding((int)(2 * scale), (int)(6 * scale), (int)(8 * scale), (int)(6 * scale)),
+            Text = "Global Performance Profile:",
+            Font = new Font("Segoe UI", 8.5F, FontStyle.Bold),
+            ForeColor = ModernTheme.TextPrimary,
+            Dock = DockStyle.Fill,
+            TextAlign = ContentAlignment.MiddleLeft,
         };
 
-        cboFanMode.Width = (int)(220 * scale);
-        cboFanMode.Margin = new Padding(0, (int)(4 * scale), 0, (int)(4 * scale));
+        cboPerfMode.Width = S(220);
+        cboPerfMode.Anchor = AnchorStyles.Left;
+        cboPerfMode.Margin = new Padding(0);
+        cboPerfMode.Font = new Font("Segoe UI", 9F, FontStyle.Regular);
 
-        tblPower.Controls.Add(lblFanAdvDesc, 0, 1);
-        tblPower.Controls.Add(cboFanMode, 1, 1);
+        powerGrid.Controls.Add(lblPwrDesc, 0, 0);
+        powerGrid.Controls.Add(cboPerfMode, 1, 0);
+
+        ModernTheme.CyberPanel powerCard = ModernTheme.CreateCyberCard(
+            "SYSTEM POWER",
+            "Global EC power/performance profile",
+            ModernTheme.CyberEmber,
+            powerGrid,
+            cardPad);
+        powerCard.Dock = DockStyle.Fill;
+        powerCard.Margin = new Padding(0);
+        mainLayout.Controls.Add(powerCard, 0, 2);
 
         page.Controls.Add(mainLayout);
-        Theme.ApplyTo(page);
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        if (!_hotkeyRegistered)
+        {
+            _hotkeyRegistered = RegisterHotKey(
+                Handle,
+                HotKeyOverlayId,
+                ModControl | ModAlt | ModNoRepeat,
+                (uint)Keys.O);
+        }
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        if (m.Msg == WmHotkey && m.WParam.ToInt32() == HotKeyOverlayId && tsiOverlay != null)
+        {
+            tsiOverlay.Checked = !tsiOverlay.Checked;
+            return;
+        }
+        base.WndProc(ref m);
     }
 
     /// <summary>
-    /// Adds the overlay toggle to the Options menu.
+    /// Adds the overlay, corner, AC/Battery auto-switch, and logon-minimized
+    /// entries to the Options menu.
     /// </summary>
     private void AddOverlayMenuItem()
     {
-        tsiOverlay = new ToolStripMenuItem("Show &overlay")
+        tsiOverlay = new ToolStripMenuItem("Show &overlay\tCtrl+Alt+O")
         {
             CheckOnClick = true,
-            ToolTipText = "Show a click-through readout on top of other windows. " +
-                "Works over the desktop and windowed or borderless games, but not " +
-                "over a game in exclusive fullscreen.",
+            ToolTipText = "Toggle the live cyberpunk sensor overlay (Ctrl+Alt+O global hotkey). " +
+                "Works over the desktop and windowed or borderless games.",
         };
         tsiOverlay.CheckedChanged += ToggleOverlay;
 
-        tsiOsd = new ToolStripMenuItem("Show in-&game OSD (RTSS)")
+        OverlayCorner savedCorner = CommonConfig.GetOverlayCorner();
+        _tsiOverlayCornerMenu = new ToolStripMenuItem("Overlay &position")
+        {
+            ToolTipText = "Choose which screen corner anchors the overlay.",
+        };
+        (string Label, OverlayCorner Corner)[] corners =
+        [
+            ("Top-Left", OverlayCorner.TopLeft),
+            ("Top-Right", OverlayCorner.TopRight),
+            ("Bottom-Left", OverlayCorner.BottomLeft),
+            ("Bottom-Right", OverlayCorner.BottomRight),
+        ];
+        foreach (var (label, corner) in corners)
+        {
+            ToolStripMenuItem item = new(label)
+            {
+                Tag = corner,
+                Checked = savedCorner == corner,
+            };
+            item.Click += OnOverlayCornerSelected;
+            _tsiOverlayCornerMenu.DropDownItems.Add(item);
+        }
+
+        _tsiAutoPowerSwitch = new ToolStripMenuItem("Auto-switch profile (AC / Battery)")
         {
             CheckOnClick = true,
-            ToolTipText = "Send these readings to RivaTuner Statistics Server, which " +
-                "draws them inside the game - including in exclusive fullscreen, " +
-                "where a normal window cannot appear. Requires RTSS to be running.",
+            Checked = CommonConfig.GetAutoSwitchProfile(),
+            ToolTipText = "Automatically switch to Super Battery / Silent when unplugged, " +
+                "and restore your active AC profile when plugged back in.",
         };
-        tsiOsd.CheckedChanged += ToggleOsd;
+        _tsiAutoPowerSwitch.CheckedChanged += OnAutoPowerSwitchChanged;
 
-        // sits with the other view options
+        _tsiStartMinimized = new ToolStripMenuItem("Start minimized to tray at logon")
+        {
+            CheckOnClick = true,
+            ToolTipText = "Update the Windows logon scheduled task (\\MSI GF63 Tuner) " +
+                "to launch minimized in the system tray (--minimized).",
+        };
+        RefreshStartMinimizedMenuState();
+        _tsiStartMinimized.CheckedChanged += OnStartMinimizedChanged;
+
+        SystemEvents.PowerModeChanged += OnPowerModeChanged;
+
         if (tsiOptions?.DropDownItems is not null)
         {
             tsiOptions.DropDownItems.Insert(0, tsiOverlay);
-            tsiOptions.DropDownItems.Insert(1, tsiOsd);
-            tsiOptions.DropDownItems.Insert(2, new ToolStripSeparator());
+            tsiOptions.DropDownItems.Insert(1, _tsiOverlayCornerMenu);
+            tsiOptions.DropDownItems.Insert(2, _tsiAutoPowerSwitch);
+            tsiOptions.DropDownItems.Insert(3, _tsiStartMinimized);
+            tsiOptions.DropDownItems.Insert(4, new ToolStripSeparator());
         }
     }
 
-    private void ToggleOsd(object sender, EventArgs e)
+    private void OnOverlayCornerSelected(object sender, EventArgs e)
     {
-        if (!tsiOsd.Checked)
+        if (sender is not ToolStripMenuItem clicked || clicked.Tag is not OverlayCorner corner)
         {
-            // hand the slot back so our text does not linger in the overlay
-            Osd.Clear();
-            UpdatePolling();
+            return;
+        }
+        foreach (ToolStripItem child in _tsiOverlayCornerMenu.DropDownItems)
+        {
+            if (child is ToolStripMenuItem mi)
+            {
+                mi.Checked = ReferenceEquals(mi, clicked);
+            }
+        }
+        CommonConfig.SetOverlayCorner(corner);
+        if (Overlay is not null && !Overlay.IsDisposed)
+        {
+            Overlay.SetCorner(corner);
+        }
+    }
+
+    private void OnAutoPowerSwitchChanged(object sender, EventArgs e)
+    {
+        bool enabled = _tsiAutoPowerSwitch.Checked;
+        CommonConfig.SetAutoSwitchProfile(enabled);
+        _lastPowerLine = SystemInformation.PowerStatus.PowerLineStatus;
+        if (enabled)
+        {
+            ApplyAutoPowerProfile(_lastPowerLine);
+        }
+    }
+
+    private void OnPowerModeChanged(object sender, PowerModeChangedEventArgs e)
+    {
+        if (e.Mode != PowerModes.StatusChange || IsDisposed)
+        {
+            return;
+        }
+        if (InvokeRequired)
+        {
+            try { BeginInvoke(new Action(HandlePowerLineTransition)); }
+            catch { }
+            return;
+        }
+        HandlePowerLineTransition();
+    }
+
+    private void HandlePowerLineTransition()
+    {
+        PowerLineStatus line = SystemInformation.PowerStatus.PowerLineStatus;
+        if (line == _lastPowerLine)
+        {
+            return;
+        }
+        _lastPowerLine = line;
+        if (_tsiAutoPowerSwitch is not null && _tsiAutoPowerSwitch.Checked)
+        {
+            ApplyAutoPowerProfile(line);
+        }
+    }
+
+    private void ApplyAutoPowerProfile(PowerLineStatus line)
+    {
+        if (Config?.CpuFan?.FanProfs == null || Config.CpuFan.FanProfs.Count == 0 || cboProfSel.Items.Count == 0)
+        {
             return;
         }
 
-        if (!Osd.Write("msi_gf63_tuner starting..."))
+        int curIdx = cboProfSel.SelectedIndex;
+        string curName = curIdx >= 0 && curIdx < Config.CpuFan.FanProfs.Count
+            ? Config.CpuFan.FanProfs[curIdx].Name
+            : null;
+
+        int targetIdx = -1;
+        string suffix;
+        if (line == PowerLineStatus.Offline)
         {
-            // ShowWarning here would offer Yes/No, which makes no sense for a
-            // statement of fact; ShowInfo defaults to a single OK button.
-            Utils.ShowInfo(
-                "Could not reach RivaTuner Statistics Server." +
-                Environment.NewLine + Environment.NewLine +
-                "RTSS must be running for the in-game OSD. It is installed " +
-                "alongside MSI Afterburner, or separately from guru3d.com.",
-                "RTSS not running", MessageBoxButtons.OK);
-            tsiOsd.Checked = false;
+            if (!string.IsNullOrEmpty(curName) && !IsBatteryProfileName(curName))
+            {
+                CommonConfig.SetLastAcProfile(curName);
+            }
+            targetIdx = FindProfileIndex("Super Battery");
+            if (targetIdx < 0) { targetIdx = FindProfileIndex("Silent"); }
+            suffix = "Battery";
         }
-        UpdatePolling();
+        else if (line == PowerLineStatus.Online)
+        {
+            string savedAc = CommonConfig.GetLastAcProfile();
+            if (!string.IsNullOrEmpty(savedAc))
+            {
+                targetIdx = FindProfileIndex(savedAc);
+            }
+            if (targetIdx < 0) { targetIdx = FindProfileIndex("Balanced"); }
+            if (targetIdx < 0) { targetIdx = FindProfileIndex("Performance"); }
+            suffix = "AC";
+        }
+        else
+        {
+            return;
+        }
+
+        if (targetIdx >= 0 && targetIdx != curIdx && targetIdx < cboProfSel.Items.Count)
+        {
+            cboProfSel.SelectedIndex = targetIdx;
+            ApplyConf(this, EventArgs.Empty);
+            string targetName = Config.CpuFan.FanProfs[targetIdx].Name;
+            ProfileOsdToast.ShowToast($"{targetName} ({suffix})");
+        }
+    }
+
+    private int FindProfileIndex(string name)
+    {
+        if (string.IsNullOrEmpty(name) || Config?.CpuFan?.FanProfs == null)
+        {
+            return -1;
+        }
+        for (int i = 0; i < Config.CpuFan.FanProfs.Count; i++)
+        {
+            if (string.Equals(Config.CpuFan.FanProfs[i].Name, name, StringComparison.OrdinalIgnoreCase))
+            {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private static bool IsBatteryProfileName(string name) =>
+        string.Equals(name, "Super Battery", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(name, "Silent", StringComparison.OrdinalIgnoreCase);
+
+    private void RefreshStartMinimizedMenuState()
+    {
+        _updatingTaskOption = true;
+        try
+        {
+            if (TryGetLogonTaskMinimized(out bool isMin))
+            {
+                _tsiStartMinimized.Enabled = true;
+                _tsiStartMinimized.Checked = isMin;
+            }
+            else
+            {
+                _tsiStartMinimized.Enabled = false;
+                _tsiStartMinimized.Checked = false;
+                _tsiStartMinimized.ToolTipText = "Scheduled task '\\MSI GF63 Tuner' not found.";
+            }
+        }
+        finally
+        {
+            _updatingTaskOption = false;
+        }
+    }
+
+    private void OnStartMinimizedChanged(object sender, EventArgs e)
+    {
+        if (_updatingTaskOption)
+        {
+            return;
+        }
+        bool wantMinimized = _tsiStartMinimized.Checked;
+        if (!TrySetLogonTaskMinimized(wantMinimized, out string error))
+        {
+            _updatingTaskOption = true;
+            _tsiStartMinimized.Checked = !wantMinimized;
+            _updatingTaskOption = false;
+            Utils.ShowError($"Unable to update logon task '\\MSI GF63 Tuner': {error}");
+        }
+    }
+
+    private static bool TryGetLogonTaskMinimized(out bool isMinimized)
+    {
+        isMinimized = false;
+        try
+        {
+            if (!TryOpenLogonTask(out object folder, out object def, out object action, out string args))
+            {
+                return false;
+            }
+            isMinimized = ContainsArgToken(args, "--minimized");
+            ReleaseCom(action, def, folder);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static object ComInvoke(object target, string name, BindingFlags flags, params object[] args) =>
+        target.GetType().InvokeMember(name, flags, null, target, args, CultureInfo.InvariantCulture);
+
+    private static bool TrySetLogonTaskMinimized(bool minimized, out string error)
+    {
+        error = null;
+        try
+        {
+            if (!TryOpenLogonTask(out object folder, out object def, out object action, out string args))
+            {
+                error = "Scheduled task not found.";
+                return false;
+            }
+
+            string updated = SetArgToken(args, "--minimized", minimized);
+            _ = ComInvoke(action, "Arguments", BindingFlags.SetProperty, updated);
+
+            object principal = ComInvoke(def, "Principal", BindingFlags.GetProperty);
+            int logonType = Convert.ToInt32(
+                ComInvoke(principal, "LogonType", BindingFlags.GetProperty),
+                CultureInfo.InvariantCulture);
+
+            _ = ComInvoke(
+                folder,
+                "RegisterTaskDefinition",
+                BindingFlags.InvokeMethod,
+                "MSI GF63 Tuner", def, 6 /* TASK_CREATE_OR_UPDATE */, null, null, logonType);
+
+            ReleaseCom(principal, action, def, folder);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            error = ex.InnerException?.Message ?? ex.Message;
+            return false;
+        }
+    }
+
+    private static bool TryOpenLogonTask(out object folder, out object def, out object action, out string args)
+    {
+        folder = null;
+        def = null;
+        action = null;
+        args = string.Empty;
+
+        Type tsType = Type.GetTypeFromProgID("Schedule.Service");
+        if (tsType == null)
+        {
+            return false;
+        }
+
+        object svc = Activator.CreateInstance(tsType);
+        object task = null;
+        object actions = null;
+        try
+        {
+            _ = ComInvoke(svc, "Connect", BindingFlags.InvokeMethod);
+            folder = ComInvoke(svc, "GetFolder", BindingFlags.InvokeMethod, @"\");
+            task = ComInvoke(folder, "GetTask", BindingFlags.InvokeMethod, "MSI GF63 Tuner");
+            def = ComInvoke(task, "Definition", BindingFlags.GetProperty);
+            actions = ComInvoke(def, "Actions", BindingFlags.GetProperty);
+            action = ComInvoke(actions, "Item", BindingFlags.GetProperty, 1);
+            args = ComInvoke(action, "Arguments", BindingFlags.GetProperty) as string ?? string.Empty;
+            return true;
+        }
+        catch
+        {
+            ReleaseCom(action, actions, def, task, folder);
+            folder = null;
+            def = null;
+            action = null;
+            return false;
+        }
+        finally
+        {
+            ReleaseCom(actions, task, svc);
+        }
+    }
+
+    private static bool ContainsArgToken(string args, string token)
+    {
+        if (string.IsNullOrWhiteSpace(args))
+        {
+            return false;
+        }
+        foreach (string part in args.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (string.Equals(part, token, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static string SetArgToken(string args, string token, bool present)
+    {
+        List<string> parts = [];
+        if (!string.IsNullOrWhiteSpace(args))
+        {
+            foreach (string part in args.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (!string.Equals(part, token, StringComparison.OrdinalIgnoreCase))
+                {
+                    parts.Add(part);
+                }
+            }
+        }
+        if (present)
+        {
+            parts.Add(token);
+        }
+        return string.Join(" ", parts);
+    }
+
+    private static void ReleaseCom(params object[] objects)
+    {
+        foreach (object o in objects)
+        {
+            if (o != null && Marshal.IsComObject(o))
+            {
+                _ = Marshal.FinalReleaseComObject(o);
+            }
+        }
     }
 
     private void ToggleOverlay(object sender, EventArgs e)
     {
         if (tsiOverlay.Checked)
         {
-            Overlay ??= new OverlayForm();
+            Overlay ??= new OverlayForm(CommonConfig.GetOverlayCorner());
+            Overlay.ApplyCornerPosition();
             Overlay.Show();
         }
         else
@@ -2151,15 +4746,15 @@ internal sealed partial class MainForm : Form
     }
 
     /// <summary>
-    /// Pulls a fresh sensor snapshot into the Monitoring tab.
+    /// Updates the Monitoring tab and Overlay from the completed
+    /// background sensor read. Uses diffing to avoid unnecessary UI updates.
     /// </summary>
-    private void RefreshSensors()
+    private void UpdateSensorsFromBackground()
     {
         bool tabVisible = tcMain.SelectedTab == TabMonitoring;
         bool overlayUp = Overlay is not null && !Overlay.IsDisposed && Overlay.Visible;
-        bool osdOn = tsiOsd is not null && tsiOsd.Checked;
 
-        if (Sensors is null || (!tabVisible && !overlayUp && !osdOn))
+        if (Sensors is null || (!tabVisible && !overlayUp))
         {
             MonitorWasVisible = false;
             LastDiscreteGpuTempC = null;
@@ -2169,23 +4764,33 @@ internal sealed partial class MainForm : Form
         SensorSnapshot s;
         try
         {
-            // SystemSensors enforces its own minimum energy window, so no
-            // priming read is needed here - one would only restart that
-            // window and delay the first real figure.
-            MonitorWasVisible = true;
-            s = Sensors.Read();
+            lock (_sensorLock)
+            {
+                if (_readTask == null || !_readTask.IsCompleted)
+                {
+                    return;
+                }
+                s = _readTask.Result;
+                _readTask = null;
+                _isReading = false;
+            }
         }
-        catch { return; }
+        catch
+        {
+            lock (_sensorLock)
+            {
+                _readTask = null;
+                _isReading = false;
+            }
+            return;
+        }
 
-        static string Watts(double? w) => w.HasValue ? $"{w.Value:F1} W" : "n/a";
+        if (s is null)
+        {
+            return;
+        }
 
-        int fanPct = ParseLeadingInt(lblFanSpdC.Text);
-        int fanRpm = ParseLeadingInt(lblRPM1.Text);
-
-        // CpuTempC is only filled in by Afterburner, which is optional - but
-        // the EC reports CPU temperature to us regardless, via the service.
-        // Without this the overlay and the OSD showed no CPU temperature at
-        // all unless Afterburner happened to be running.
+        // EC temperature fallbacks when Level Zero / IGCL cannot supply one
         if (!s.CpuTempC.HasValue)
         {
             int ecTemp = ParseLeadingInt(lblTempC.Text);
@@ -2195,7 +4800,6 @@ internal sealed partial class MainForm : Form
             }
         }
 
-        // same for the discrete GPU, when Level Zero cannot supply one
         foreach (GpuReading gpu in s.Gpus)
         {
             if (gpu.Discrete)
@@ -2222,14 +4826,11 @@ internal sealed partial class MainForm : Form
 
         if (overlayUp)
         {
+            int fanPct = ParseLeadingInt(lblFanSpdC.Text);
+            int fanRpm = ParseLeadingInt(lblRPM1.Text);
             Overlay.FanPercent = fanPct;
             Overlay.FanRpm = fanRpm;
             Overlay.Update(s);
-        }
-
-        if (osdOn)
-        {
-            Osd.Write(RtssOsd.Format(s, fanPct, fanRpm));
         }
 
         if (!tabVisible)
@@ -2237,70 +4838,167 @@ internal sealed partial class MainForm : Form
             return;
         }
 
-        lblCpuLoad.Text = $"{s.CpuLoadPercent:F0}%";
-        lblCpuClock.Text = s.CpuMHz > 0 ? $"{s.CpuMHz:F0} MHz" : "--";
-        lblCpuPkgW.Text = Watts(s.CpuPackageWatts);
-        lblCpuCoreW.Text = Watts(s.CpuCoresWatts);
+        MonitorWasVisible = true;
 
-        lblRamUsed.Text = s.RamTotalMB > 0
-            ? $"{s.RamUsedMB / 1024:F1} / {s.RamTotalMB / 1024:F1} GB"
-            : "--";
-        lblSysPower.Text = s.BatteryWatts.HasValue
-            ? $"{s.BatteryWatts.Value:F1} W"
-            : "on AC";
-        lblFps.Text = s.Fps.HasValue && s.Fps.Value > 0
-            ? $"{s.Fps.Value:F0} FPS"
-            : "--";
-        List<string> src = ["Windows counters"];
-        if (s.LevelZeroActive) { src.Add("Intel Level Zero"); }
-        if (s.IgclActive) { src.Add("Intel IGCL"); }
-        if (s.AfterburnerActive) { src.Add("MSI Afterburner"); }
-        lblSensorSrc.Text = string.Join(" + ", src) +
-            (s.AfterburnerActive ? string.Empty : "  (no kernel driver)");
-
-        if (s.CpuTempC.HasValue)
+        // --- CPU metrics ---
+        int cpuPct = (int)Math.Round(Math.Max(0, Math.Min(100, s.CpuLoadPercent)));
+        UpdateLabelIfChanged(lblCpuLoad, ref _prevCpuLoad, $"{cpuPct}%");
+        if (_cpuLoadPct != cpuPct)
         {
-            lblTempC.Text = $"{s.CpuTempC.Value:F0}°C";
+            _cpuLoadPct = cpuPct;
+            _cpuGaugePanel?.Invalidate();
+        }
+        UpdateLabelIfChanged(lblCpuClock, ref _prevCpuClock, s.CpuMHz > 0 ? $"{s.CpuMHz:F0} MHz" : "--");
+        UpdateLabelIfChanged(lblCpuPkgW, ref _prevCpuPkgW, FormatWatts(s.CpuPackageWatts));
+        UpdateLabelIfChanged(lblCpuCoreW, ref _prevCpuCoreW, FormatWatts(s.CpuCoresWatts));
+
+        // Memory (usage % gauge + GB + battery)
+        int ramPct = s.RamTotalMB > 0
+            ? (int)Math.Round(Math.Max(0, Math.Min(100, s.RamUsedMB * 100.0 / s.RamTotalMB)))
+            : 0;
+        UpdateLabelIfChanged(_ramLoadLabel, ref _prevRamPct, s.RamTotalMB > 0 ? $"{ramPct}%" : "--");
+        if (_ramLoadPct != ramPct)
+        {
+            _ramLoadPct = ramPct;
+            _ramGaugePanel?.Invalidate();
+        }
+        UpdateLabelIfChanged(lblRamUsed, ref _prevRamUsed,
+            s.RamTotalMB > 0 ? $"{s.RamUsedMB / 1024:F1} / {s.RamTotalMB / 1024:F1} GB" : "--");
+
+        // Battery charge % gauge + draw + power state
+        PowerStatus ps = SystemInformation.PowerStatus;
+        bool hasBat = (ps.BatteryChargeStatus & BatteryChargeStatus.NoSystemBattery) == 0 &&
+            ps.BatteryLifePercent is >= 0f and <= 1f;
+        int batPct = hasBat ? (int)Math.Round(ps.BatteryLifePercent * 100f) : 0;
+        UpdateLabelIfChanged(_batLoadLabel, ref _prevBatPct, hasBat ? $"{batPct}%" : "--");
+        if (_batLoadPct != batPct)
+        {
+            _batLoadPct = batPct;
+            _batGaugePanel?.Invalidate();
+        }
+        string batState = !hasBat ? "NO BATT"
+            : (ps.BatteryChargeStatus & BatteryChargeStatus.Charging) != 0 ? "CHARGING"
+            : ps.PowerLineStatus == PowerLineStatus.Online ? "AC ONLINE"
+            : "ON BATT";
+        UpdateLabelIfChanged(_batStateLabel, ref _prevBatState, batState);
+        UpdateLabelIfChanged(lblSysPower, ref _prevSysPower,
+            s.BatteryWatts.HasValue ? $"{s.BatteryWatts.Value:F1} W"
+            : (hasBat && ps.PowerLineStatus == PowerLineStatus.Online ? "on AC" : "--"));
+
+        // FPS + 1% Low + sparkline history
+        int fpsSample = s.Fps.HasValue && s.Fps.Value > 0 ? (int)Math.Round(s.Fps.Value) : 0;
+        int fps1Low = s.Fps1Low.HasValue && s.Fps1Low.Value > 0 ? (int)Math.Round(s.Fps1Low.Value) : 0;
+        UpdateLabelIfChanged(lblFps, ref _prevFps, fpsSample > 0 ? $"{fpsSample} FPS" : "--");
+        if (fpsSample > 0 || _fpsHistory.Exists(v => v > 0))
+        {
+            _fpsHistory.Add(fpsSample);
+            if (_fpsHistory.Count > MaxFpsHistory)
+            {
+                _fpsHistory.RemoveAt(0);
+            }
+            int peak = 0;
+            for (int i = 0; i < _fpsHistory.Count; i++)
+            {
+                if (_fpsHistory[i] > peak) peak = _fpsHistory[i];
+            }
+            if (_fpsPeakLabel != null)
+            {
+                string lowPart = fps1Low > 0 ? $" • 1% {fps1Low}" : string.Empty;
+                _fpsPeakLabel.Text = fpsSample > 0 ? $"{fpsSample} FPS{lowPart} • PK {peak}" : $"STANDBY • PK {peak}";
+                _fpsPeakLabel.ForeColor = fpsSample > 0 ? Color.FromArgb(0xFF, 0x2E, 0x5B) : Color.FromArgb(0x88, 0x70, 0x7A);
+            }
+            _fpsGraphPanel?.Invalidate();
         }
 
+        // Sensor sources (compact readout + full tooltip)
+        string compactSrc = "Win" +
+            (s.LevelZeroActive ? " +LZ" : "") +
+            (s.IgclActive ? " +IGCL" : "") +
+            (s.EtwFpsActive ? " +ETW" : "");
+        if (_prevSensorSrc != compactSrc)
+        {
+            UpdateLabelIfChanged(lblSensorSrc, ref _prevSensorSrc, compactSrc);
+            List<string> fullSrc = ["Windows counters"];
+            if (s.LevelZeroActive) { fullSrc.Add("Intel Level Zero"); }
+            if (s.IgclActive) { fullSrc.Add("Intel IGCL"); }
+            if (s.EtwFpsActive) { fullSrc.Add("ETW Present (FPS)"); }
+            ttMain.SetToolTip(lblSensorSrc, string.Join(" + ", fullSrc) + " (no kernel driver)");
+        }
+
+        // CPU Temperature
+        if (s.CpuTempC.HasValue)
+        {
+            UpdateLabelIfChanged(lblTempC, ref _prevCpuTemp, $"{s.CpuTempC.Value:F0}°C");
+        }
+
+        // --- Per-GPU metrics with diffing ---
         foreach (GpuReading g in s.Gpus)
         {
-            if (!GpuLabels.TryGetValue(g.Luid, out (Label Load, Label Clock, Label Vram, Label Watts, Label Temp) l))
+            if (!GpuLabels.TryGetValue(g.Luid, out var l))
             {
                 continue;
             }
 
-            l.Load.Text = $"{g.LoadPercent:F0}%";
-            l.Vram.Text = g.VramTotalMB > 0
-                ? $"{g.VramUsedMB:F0} / {g.VramTotalMB:F0} MB"
-                : "--";
-            // Windows exposes no GPU clock at all, and no power for a discrete
-            // GPU: both only arrive when Afterburner is running. Say so rather
-            // than showing a misleading zero.
-            l.Clock.Text = g.CoreMHz.HasValue
-                ? (g.MemoryMHz.HasValue
-                    ? $"{g.CoreMHz.Value:F0} MHz   (mem {g.MemoryMHz.Value:F0} MHz)"
-                    : $"{g.CoreMHz.Value:F0} MHz")
-                : "--";
+            if (!_prevGpuValues.TryGetValue(g.Luid, out var prev))
+            {
+                prev = (Load: "", Clock: "", Vram: "", Watts: "", Temp: "");
+                _prevGpuValues[g.Luid] = prev;
+            }
 
-            // Level Zero reports the die temperature even when the card is
-            // parked, where the EC's GPU sensor just reads 0.
+            int gpuPct = (int)Math.Round(Math.Max(0, Math.Min(100, g.LoadPercent)));
+            UpdateLabelIfChanged(l.Load, ref prev.Load, $"{gpuPct}%");
+            if (!_gpuLoadPct.TryGetValue(g.Luid, out int oldGpuPct) || oldGpuPct != gpuPct)
+            {
+                _gpuLoadPct[g.Luid] = gpuPct;
+                l.Gauge?.Invalidate();
+            }
+
+            UpdateLabelIfChanged(l.Clock, ref prev.Clock,
+                g.CoreMHz.HasValue
+                    ? (g.MemoryMHz.HasValue ? $"{g.CoreMHz:F0} MHz (mem {g.MemoryMHz:F0})" : $"{g.CoreMHz:F0} MHz")
+                    : "--");
+
+            UpdateLabelIfChanged(l.Vram, ref prev.Vram,
+                g.VramTotalMB > 0 ? $"{g.VramUsedMB:F0} / {g.VramTotalMB:F0} MB" : "--");
+
             if (g.TempC.HasValue && l.Temp is not null)
             {
-                l.Temp.Text = $"{g.TempC.Value:F0}°C";
+                if (!g.Discrete)
+                {
+                    l.Temp.ForeColor = Color.FromArgb(0xF4, 0xF6, 0xFA);
+                }
+                UpdateLabelIfChanged(l.Temp, ref prev.Temp, $"{g.TempC.Value:F0}°C");
             }
-            l.Watts.Text = g.Watts.HasValue
-                ? $"{g.Watts.Value:F1} W"
-                : g.PowerOnCpuPackage
-                    ? "shared with CPU package"
-                    : s.AfterburnerActive
-                        ? "idle"
-                        : (s.LevelZeroActive || s.IgclActive)
-                            ? (Sensors.HasPowerBaseline ? "parked / idle" : "--")
-                            : "needs Afterburner";
+
+            string wattsStr = g.Watts.HasValue ? $"{g.Watts.Value:F1} W"
+                : g.PowerOnCpuPackage ? "shared CPU"
+                : (s.LevelZeroActive || s.IgclActive) ? (Sensors.HasPowerBaseline ? "parked / idle" : "--")
+                : "--";
+            UpdateLabelIfChanged(l.Watts, ref prev.Watts, wattsStr);
+
+            _prevGpuValues[g.Luid] = prev;
+        }
+
+        _lastSnapshot = s;
+    }
+
+    /// <summary>
+    /// Helper to update a label only if the text actually changed.
+    /// </summary>
+    private static void UpdateLabelIfChanged(Label label, ref string prevValue, string newValue)
+    {
+        if (label is null) return;
+        if (prevValue != newValue)
+        {
+            prevValue = newValue;
+            label.Text = newValue;
         }
     }
-    #endregion
+
+    /// <summary>
+    /// Format watts with "n/a" for null.
+    /// </summary>
+    private static string FormatWatts(double? w) => w.HasValue ? $"{w.Value:F1} W" : "n/a";
 
     private static Label FanCurveLabel(string text, float scale, int tabIdx, ContentAlignment align = ContentAlignment.MiddleRight, Color? foreColor = null)
     {
@@ -2402,6 +5100,20 @@ internal sealed partial class MainForm : Form
 
     private void tcMain_SelectedIndexChanged(object sender, EventArgs e)
     {
+        TabPage active = tcMain.SelectedTab;
+        if (active != null)
+        {
+            active.Invalidate(true);
+            active.Update();
+        }
+        if (active == TabMonitoring)
+        {
+            UpdateSensorsFromBackground();
+        }
+        else if (active == _tabTune)
+        {
+            RefreshGpuPinUi();
+        }
         UpdatePolling();
     }
 
@@ -2411,25 +5123,44 @@ internal sealed partial class MainForm : Form
     /// <remarks>
     /// This used to start the timer only on the Monitoring tab and stop it
     /// everywhere else, which was fine when that tab was the only consumer.
-    /// The overlay and the RTSS OSD are used precisely when the window is NOT
-    /// in front, so that gating stopped feeding them the moment you switched
-    /// tabs or alt-tabbed into a game - both simply went blank.
+    /// The overlay is used precisely when the window is NOT in front, so that
+    /// gating stopped feeding it the moment you switched tabs or alt-tabbed.
     /// </remarks>
     private void UpdatePolling()
     {
         bool formVisible = Visible && WindowState != FormWindowState.Minimized;
         bool overlayUp = Overlay is not null && !Overlay.IsDisposed && Overlay.Visible;
-        bool osdOn = tsiOsd is not null && tsiOsd.Checked;
+        bool needSensors = (formVisible && tcMain.SelectedTab == TabMonitoring) || overlayUp;
+        bool fastEc = needSensors || (formVisible && tcMain.SelectedTab == TabFanControl);
 
-        if (formVisible || overlayUp || osdOn)
+        tmrPoll.Interval = fastEc ? 1000 : 2000;
+
+        if (Sensors is not null)
+        {
+            bool enableFps = needSensors;
+            _ = Task.Run(() => Sensors?.SetFpsMonitoringActive(enableFps));
+        }
+
+        if (formVisible || overlayUp)
         {
             PollEC();
             tmrPoll.Start();
+            if (needSensors)
+            {
+                TriggerBackgroundSensorRead(force: true);
+                tmrSlowPoll.Start();
+            }
+            else
+            {
+                tmrSlowPoll.Stop();
+            }
         }
         else
         {
             tmrPoll.Stop();
+            tmrSlowPoll.Stop();
         }
+        UpdateFanAnimationTimer();
     }
 
     private void ToggleSvcCmds(bool enable)
@@ -2491,14 +5222,25 @@ internal sealed partial class MainForm : Form
             default:
                 persist = true;
                 AppStatus.Repeats = 0;
-                lblStatus.Text = "SYSTEM // READY [WMI2 ACTIVE]";
-                lblStatus.ForeColor = Theme.AccentCyan;
+                lblStatus.Text = string.Empty;
                 break;
         }
 
-        if (AppStatus.Repeats > 0)
+        if (AppStatus.Repeats > 0 && !string.IsNullOrEmpty(lblStatus.Text))
         {
             lblStatus.Text += $" (x{AppStatus.Repeats + 1})";
+        }
+
+        bool hasText = !string.IsNullOrEmpty(lblStatus.Text);
+        if (lblStatus.Parent != null)
+        {
+            lblStatus.Parent.Visible = hasText;
+        }
+        if (tblMain != null && tblMain.RowStyles.Count > 3)
+        {
+            float uiScale = CurrentAutoScaleDimensions.Height / 96f;
+            if (uiScale <= 0f) { uiScale = 1f; }
+            tblMain.RowStyles[3].Height = hasText ? 20F * uiScale : 0F;
         }
 
         tmrStatusReset.Stop();
@@ -2538,7 +5280,6 @@ internal sealed partial class MainForm : Form
         }
     }
 
-    #region System Tray & RAM Optimization
     private void InitSystemTray()
     {
         cmsTray = new ContextMenuStrip();
@@ -2620,7 +5361,15 @@ internal sealed partial class MainForm : Form
     private void HideToTray()
     {
         Hide();
-        tmrPoll.Stop();
+        UpdatePolling();
+        _fanShroudCache?.Dispose();
+        _fanShroudCache = null;
+        _fanShroudCachePct = -1;
+        _fpsAreaBrush?.Dispose();
+        _fpsAreaBrush = null;
+        _hdrLaserBrush?.Dispose();
+        _hdrLaserBrush = null;
+        _hdrLaserW = -1;
         TrimMemory();
 
         if (!hasShownTrayBalloon && notifyIcon != null)
@@ -2651,18 +5400,13 @@ internal sealed partial class MainForm : Form
     {
         try
         {
-            GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, true);
-            GC.WaitForPendingFinalizers();
-            GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, true);
-            using (Process proc = Process.GetCurrentProcess())
-            {
-                SetProcessWorkingSetSize(proc.Handle, (IntPtr)(-1), (IntPtr)(-1));
-            }
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Optimized, false);
+            using Process proc = Process.GetCurrentProcess();
+            _ = SetProcessWorkingSetSize(proc.Handle, (IntPtr)(-1), (IntPtr)(-1));
         }
         catch
         {
         }
     }
-    #endregion
-    #endregion  // Private methods
 }
+#endregion  // Private methods

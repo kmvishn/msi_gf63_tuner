@@ -20,6 +20,8 @@ namespace YAMDCC.Service.FanControllers;
 internal sealed class Wmi2FanController : IFanController, IDisposable
 {
     private readonly Logger Log;
+    private readonly object _wmiLock = new();
+    private readonly byte[] _readBuf = new byte[32];
     private ManagementObject Instance;
     private ManagementBaseObject Params;
 
@@ -67,43 +69,54 @@ internal sealed class Wmi2FanController : IFanController, IDisposable
 
     private bool ReadWMI2(string method, byte subVal, out byte[] result)
     {
-        if (Instance is null || Params is null)
+        lock (_wmiLock)
         {
-            throw new InvalidOperationException("WMI2 backend is not initialised.");
+            if (Instance is null || Params is null)
+            {
+                throw new InvalidOperationException("WMI2 backend is not initialised.");
+            }
+
+            ManagementBaseObject paramData = (ManagementBaseObject)Params["Data"];
+            Array.Clear(_readBuf, 0, _readBuf.Length);
+            _readBuf[0] = subVal;
+
+            paramData.SetPropertyValue("Bytes", _readBuf);
+            Params.SetPropertyValue("Data", paramData);
+            using ManagementBaseObject outParams = Instance.InvokeMethod(method, Params, null);
+            using ManagementBaseObject outData = (ManagementBaseObject)outParams["Data"];
+            result = (byte[])outData["Bytes"];
+
+            if (Log.IsDebugEnabled)
+            {
+                StringBuilder sb = new($"{method} ({subVal}) returned: ");
+                for (int i = 0; i < result.Length; i++)
+                {
+                    if (i > 0) sb.Append(", ");
+                    sb.Append($"0x{result[i]:X2}");
+                }
+                Log.Debug(sb.ToString());
+            }
+            return result[0] == 1;
         }
-
-        ManagementBaseObject paramData = (ManagementBaseObject)Params["Data"];
-        byte[] data = new byte[32];
-        data[0] = subVal;
-
-        paramData.SetPropertyValue("Bytes", data);
-        Params.SetPropertyValue("Data", paramData);
-        result = (byte[])((ManagementBaseObject)Instance.InvokeMethod(
-            method, Params, null)["Data"])["Bytes"];
-
-        StringBuilder sb = new($"{method} ({subVal}) returned: ");
-        for (int i = 0; i < result.Length; i++)
-        {
-            sb.Append($"0x{result[i]:X2}, ");
-        }
-        Log.Debug(sb.ToString().Substring(0, sb.Length - 2));
-        return result[0] == 1;
     }
 
     private bool WriteWMI2(string method, byte[] data)
     {
-        if (Instance is null || Params is null)
+        lock (_wmiLock)
         {
-            throw new InvalidOperationException("WMI2 backend is not initialised.");
+            if (Instance is null || Params is null)
+            {
+                throw new InvalidOperationException("WMI2 backend is not initialised.");
+            }
+
+            ManagementBaseObject paramData = (ManagementBaseObject)Params["Data"];
+            paramData.SetPropertyValue("Bytes", data);
+            Params.SetPropertyValue("Data", paramData);
+            using ManagementBaseObject outParams = Instance.InvokeMethod(method, Params, null);
+            using ManagementBaseObject outData = (ManagementBaseObject)outParams["Data"];
+            byte[] result = (byte[])outData["Bytes"];
+            return result[0] == 1;
         }
-
-        ManagementBaseObject paramData = (ManagementBaseObject)Params["Data"];
-
-        paramData.SetPropertyValue("Bytes", data);
-        Params.SetPropertyValue("Data", paramData);
-        byte[] result = (byte[])((ManagementBaseObject)Instance.InvokeMethod(
-            method, Params, null)["Data"])["Bytes"];
-        return result[0] == 1;
     }
 
     public EcInfo GetEcFirmwareInfo()

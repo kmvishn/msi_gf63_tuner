@@ -1,104 +1,117 @@
 # MSI GF63 Tuner (Thin 12HW / MS-16R7)
 
-A high-performance, lightweight fan control, hardware tuning, and sensor monitoring suite built specifically for the **MSI Thin GF63 12HW** (MS-16R7) series, completely replacing MSI Center and MSI Afterburner.
+A lightweight, high-performance fan control, hardware tuning, system optimization, and telemetry suite built specifically for the **MSI Thin GF63 12HW** (`MS-16R7`), completely replacing MSI Center, Afterburner, and RTSS.
 
-**~950 MB MSI Center bloat → ~2.4 MB All-in-One Standalone Single Binary. 100% Driverless. Zero Kernel Drivers.**
-
----
-
-## ⚡ Key Highlights
-
-* **Single Standalone Executable (`msi_gf63_tuner.exe`):** No loose companion DLLs, no extra EXEs, and no separate Windows service installation needed. All core assemblies and the embedded fan control engine are packed into a single portable binary.
-* **100% Driverless ACPI Control (WMI2):** Communicates with the embedded controller directly through MSI's native `MSI_ACPI` WMI interface (`root\WMI`). Eliminates vulnerable kernel drivers like `WinRing0.sys` or `RTCore64.sys` so Windows Defender will never flag or block it.
-* **Cyberpunk Sci-Fi Tactical HUD UI:** High-tech dark aesthetic featuring chamfered sci-fi tabs, live laser telemetry pods with HUD bracket corners `[  ]`, high-voltage reactor sliders, and Arasaka Neon Red (`#FF003C`) & Electric Cyber Cyan (`#00F0FF`) accents.
-* **Unified Single-Fan Architecture & 5-Profile Performance Matrix:** Specifically designed for the single-fan cooling loop of the GF63. Eliminates confusing dual-fan CPU/GPU toggles and phantom sensors while transparently writing synchronized curves to both EC thermal registers. Features five tailored profiles:
-  - **Balanced:** Daily optimal acoustic and thermal balance.
-  - **Performance:** Aggressive ramp-up to 100% fan speed for intensive workloads and gaming.
-  - **Sustained 35W:** Custom engineered curve for PL1=35W / PL2=60W sustained thin-chassis thermals.
-  - **Silent:** Ultra-quiet fan curve tailored for office, library, and media playback.
-  - **Super Battery:** Minimal-power cooling curve with battery conservation.
-* **Real-Time Continuous Telemetry:** Instant live CPU/GPU temperatures and fan RPM polling displayed immediately on startup and continuously across all tabs.
-* **MSI Center-Style OSD Toasts:** Sleek bottom-center floating on-screen display (OSD) notifications when switching profiles via keyboard shortcuts or system tray, without stealing focus or interrupting games.
-* **Hardware Module Controls:** Built-in battery charge thresholds (60% Desk Mode, 80% Balanced, 100% Full Capacity), hardware-level Win/Fn key swap, Cooler Boost (100% fan override), and keyboard backlight controls.
-* **System Tray & Taskbar Integration:** Custom red-and-black cyber dragon icon embedded across window titlebars, taskbars, and the system tray with minimize-to-tray support.
+**~950 MB MSI Center bloat -> ~2.5 MB All-in-One Standalone Single Binary. 100% Driverless. Zero Kernel Drivers. Zero Injection.**
 
 ---
 
-## 🎯 Target Hardware & Verified Specifications
+## Screenshots
 
-All curves, register addresses, and telemetry sensors were measured directly on real hardware:
+### Sensor HUD & FPS Telemetry
+![Sensor HUD](Media/tuner-Monitoring.png)
+
+### Fan Matrix (7-Stage Curve & Live Animated Turbine)
+![Fan Matrix](Media/tuner-FanControl.png)
+
+### System Tuner & GPU Driver Pin
+![System Tuner](Media/tuner-SysTuner.png)
+
+### Hardware Controls & Telemetry Info
+| Hardware Controls | Engine & EC Telemetry |
+|---|---|
+| ![Hardware Controls](Media/tuner-Extras.png) | ![Telemetry Info](Media/tuner-Telemetry.png) |
+
+### In-Game Cyberpunk Overlay (`Ctrl+Alt+O`)
+![Cyberpunk Sensor Overlay](Media/tuner-Overlay.png)
+
+---
+
+## Key Highlights
+
+* **Single Standalone Executable (`msi_gf63_tuner.exe`):** No loose companion DLLs, no extra EXEs, and no separate background Windows service needed. All dependencies and the embedded fan engine are ILRepacked into a single ~2.5 MB executable.
+* **100% Driverless ACPI Control (WMI2):** Talks to the Embedded Controller through MSI's native `MSI_ACPI` WMI interface (`root\WMI`). Zero kernel drivers (`WinRing0.sys` / `RTCore64.sys`), so Windows Defender and anti-cheat stay clean.
+* **Zero-Injection ETW FPS & 1% Low Telemetry:** Tracks live foreground application **Average FPS**, **1% Low FPS**, and **Peak FPS** directly via native Windows ETW Present events (`Microsoft-Windows-DXGI` / `D3D9`) with zero RTSS/DLL hooking.
+* **Low-Overhead Sensor Engine (`8-13 ms` Steady-State):**
+  - **Win32 Native Core Sensors:** `GetSystemTimes` + `GlobalMemoryStatusEx` replace heavyweight `.NET PerformanceCounter` & startup WMI queries.
+  - **Direct Win32 PDH GPU Telemetry:** Reads `\GPU Engine(*)\Utilization Percentage` and `\GPU Adapter Memory(*)\Dedicated & Shared Usage` via `pdh.dll` (double-buffered wildcard refresh) + lazy battery WMI query (skipped on AC).
+  - **Intel Native Telemetry:** Enriches clocks, temperatures, and wattage via **Intel Level Zero** (`ze_loader.dll`) and **Intel Control Library (IGCL)** (`ControlLib.dll`) plus RAPL `Energy Meter` domains.
+* **RPM-Driven Animated Fan Matrix:** 7-stage thermal curve with hysteresis up/down thresholds, five tuned presets (**Balanced**, **Performance**, **Sustained 35W**, **Silent**, **Super Battery**), and a live 9-blade animated turbine synced to EC RPM.
+* **Built-In System Tuner (`SYS TUNER`):** Embeds the Windows tuning & debloat auditor (`[1]`-`[29]`, group filter, `WhatIf` dry-run, single-item & drifted apply) plus `[19]` **GPU Driver Update Pin** (`Pin Global`, `Pin Strict`, `Lift for Update`, `Revert Default`).
+* **Cyberpunk Desktop / In-Game Overlay:** Translucent click-through Red & Black telemetry HUD toggled globally via **`Ctrl+Alt+O`**, with selectable screen corners under `Options -> Overlay position`.
+* **Smart Power & Tray Automation:**
+  - **AC / Battery Auto Profile Switch** (`Options -> Auto-switch profile (AC / Battery)`): automatically switches to `Super Battery` / `Silent` on battery and restores your last AC profile when plugged back in, with non-intrusive OSD toasts.
+  - **Adaptive Polling & Lean Tray Idle:** Polls EC every `1000 ms` on active sensor/fan views and `2000 ms` elsewhere; pauses ETW & fan animation timers and trims cached bitmaps when minimized to tray.
+  - **Logon Startup Toggle** (`Options -> Start minimized to tray at logon`): updates `--minimized` on the `\MSI GF63 Tuner` scheduled task.
+
+---
+
+## Target Hardware & Verified Specifications
 
 | Component | Specification |
 |---|---|
-| **Laptop Model** | MSI Thin GF63 12HW-004IN / MS-16R7 |
-| **BIOS Version** | E16R7IMS.10F |
+| **Laptop Model** | MSI Thin GF63 12HW / MS-16R7 |
 | **EC Firmware** | `16R7IMS1.104` |
 | **CPU** | Intel Core i5-12500H (12 Cores, 16 Threads) |
 | **Integrated GPU** | Intel Iris Xe Graphics |
 | **Discrete GPU** | Intel Arc A370M |
-| **Fan Configuration** | Single high-speed blower fan shared across CPU & GPU |
-| **EC Interface** | Driverless WMI2 (`root\WMI` -> `MSI_ACPI`, Version 2.8) |
-| **Driver Dependency** | **None** (No WinRing0, No RTCore64, No Kernel Drivers) |
+| **Fan Architecture** | Single shared high-speed blower fan (synchronized CPU/GPU EC tables) |
+| **EC Interface** | Driverless WMI2 (`root\WMI` -> `MSI_ACPI`) |
+| **Kernel Drivers / Hooks** | **None** (Zero WinRing0, Zero RTCore64, Zero RTSS/DLL injection) |
 
 ---
 
-## 📊 Feature Overview
+## Tabs & Feature Overview
 
-| Feature | Details |
+| Tab | Capabilities |
 |---|---|
-| **Fan Curve Matrix** | 7-point custom thermal curve with programmable up/down hysteresis thresholds |
-| **Cooler Boost** | Instant 100% fan blast toggle |
-| **Battery Health Limiter** | Hardware EC charge capping at 60%, 80%, or 100% to preserve battery lifespan |
-| **Key Mapping** | Hardware-level Win ↔ Fn key swap to prevent accidental key presses during gameplay |
-| **Telemetry HUD** | Live CPU temp & RPM, GPU temp, clocks, power draw, load, and memory usage |
-| **Desktop Overlay** | Click-through, borderless, always-on-top transparent telemetry HUD |
-| **In-Game OSD** | Optional RivaTuner Statistics Server (RTSS) integration for full-screen games |
-| **Profile OSD Toast** | Non-intrusive bottom-center toast notification for profile changes and Cooler Boost |
+| **SENSOR HUD** | CPU, Iris Xe iGPU, Arc A370M dGPU circular gauges, RAM & Battery meters, FPS + 1% Low sparkline |
+| **FAN MATRIX** | 7-stage fan curve sliders with hysteresis thresholds, profile management, Cooler Boost, live RPM turbine |
+| **HARDWARE** | Battery charge thresholds (`60%` / `80%` / `100%`), Win/Fn hardware key swap, keyboard backlight, Global Profile |
+| **SYS TUNER** | `[19]` GPU Driver Update Pin (`HKLM` 64-bit) + `[1]`-`[29]` Windows tuning audit/apply (`Verify` / `Apply Drifted` / `Apply Item`) |
+| **TELEMETRY** | EC firmware identity, config path, active sensor stack diagnostics |
 
 ---
 
-## 🚀 Quick Start & Installation
+## Quick Start & Deployment
 
 ### Option 1: 1-Click Deployment (Recommended)
-1. Download the latest release from the [Releases](../../releases) section.
-2. Extract the package and double-click `deploy.cmd` (or run `powershell -ExecutionPolicy Bypass -File .\deploy.ps1` as Administrator).
-3. The script automatically:
-   - Terminates any existing tuner instances
-   - Installs the standalone `msi_gf63_tuner.exe` single binary into `C:\Program Files\kmvishn\msi_gf63_tuner\`
-   - Configures driverless WMI2 mode in `ProgramData`
-   - Creates a Desktop shortcut with the custom cyber dragon icon
-   - Flushes the Windows Explorer icon cache and launches the tuner
+1. Download or build the package.
+2. Run `.\deploy.cmd` or run `.\deploy.ps1` in an **Administrator PowerShell** prompt:
+   - Stops any running instances cleanly
+   - Installs `msi_gf63_tuner.exe` to `C:\Program Files\kmvishn\msi_gf63_tuner\`
+   - Configures driverless `UseWMI2` mode in `ProgramData`
+   - Registers the logon scheduled task (`\MSI GF63 Tuner`), Desktop shortcut, and launches the tuner
 
-### Option 2: Standalone Portable Mode
-Simply place `msi_gf63_tuner.exe` anywhere and run it as Administrator!
+### Option 2: Portable Mode
+Run `msi_gf63_tuner.exe` directly as Administrator.
 
-> **Note:** Do not run MSI Center simultaneously with MSI GF63 Tuner, as both programs interact with the same ACPI EC registers.
+> **Note:** Do not run MSI Center simultaneously with MSI GF63 Tuner, as both interact with the same ACPI EC registers.
 
 ---
 
-## 🛠️ Building from Source
+## Building from Source
 
-This project builds cleanly with the standard .NET 8.0 / 9.0 SDK without requiring Visual Studio:
+Requires the **.NET SDK** targeting `.NET Framework 4.8`:
 
 ```powershell
-# Clone the repository
-git clone https://github.com/kmvishn/msi_gf63_tuner.git
-cd msi_gf63_tuner
+# Single-binary Release build + release_pkg + standalone archive
+.\build.ps1
 
-# Build Release binary (automatically ILRepacks into single executable)
-dotnet build -c Release YAMDCC.sln
+# Or full solution Release build
+dotnet build YAMDCC.sln -c Release -p:Platform="Any CPU"
 
-# Deploy to local system
-.\deploy.cmd
+# Deploy (Administrator PowerShell)
+.\deploy.ps1
 ```
 
-The compiled standalone executable will be located at:
+Compiled standalone executable output:
 `YAMDCC.ConfigEditor\bin\Release\net48\msi_gf63_tuner.exe`
 
 ---
 
-## 📜 Credits & License
+## Credits & License
 
 * Originally based on [YAMDCC](https://codeberg.org/Sparronator9999/YAMDCC) by **Sparronator9999**.
-* Single-binary architecture, WMI2 driverless enforcement, live telemetry polling, 5-profile performance matrix, Cyberpunk Sci-Fi UI redesign, OSD toast notifications, and MSI Thin GF63 (MS-16R7) retargeting by **kmvishn** ([jztchl](https://github.com/jztchl)).
-* Licensed under **GPL-3.0-or-later**. See [LICENSE.md](LICENSE.md) for full license details.
+* Single-binary architecture, WMI2 driverless enforcement, Win32/PDH/Level Zero/IGCL/ETW telemetry stack, 1% low FPS, animated fan matrix, embedded System Tuner, Cyberpunk HUD & Overlay, and MSI Thin GF63 (`MS-16R7`) retargeting by **kmvishn** ([jztchl](https://github.com/jztchl)).
+* Licensed under **GPL-3.0-or-later**. See [LICENSE.md](LICENSE.md).

@@ -167,59 +167,113 @@ internal sealed class ProfileOsdToast : Form
         }
     }
 
+    private static readonly SolidBrush s_bgBrush = new(Color.FromArgb(16, 16, 22));
+    private static readonly Pen s_borderPen = new(Theme.Accent, 1.8f);
+    private static readonly SolidBrush s_badgeBgBrush = new(Color.FromArgb(28, 20, 24));
+    private static readonly Pen s_badgeBorderPen = new(Color.FromArgb(90, Theme.Accent), 1.2f);
+    private static readonly SolidBrush s_titleBrush = new(Color.White);
+    private static readonly SolidBrush s_subBrush = new(Theme.TextMuted);
+    private static readonly Font s_symFont = new("Segoe UI Emoji", 16F, FontStyle.Bold);
+    private static readonly Font s_titleFont = new("Segoe UI", 12.5F, FontStyle.Bold);
+    private static readonly Font s_subFont = new("Segoe UI", 8.2F, FontStyle.Bold);
+    private static readonly StringFormat s_sfSym = new()
+    {
+        Alignment = StringAlignment.Center,
+        LineAlignment = StringAlignment.Center,
+    };
+    private static readonly StringFormat s_sfText = new()
+    {
+        Alignment = StringAlignment.Near,
+        LineAlignment = StringAlignment.Center,
+        Trimming = StringTrimming.EllipsisCharacter,
+    };
+
+    private int _paintW = -1, _paintH = -1;
+    private GraphicsPath _outerPath, _badgePath, _stripePath;
+    private LinearGradientBrush _shineBrush, _stripeBrush;
+
+    private void EnsurePaintCache()
+    {
+        if (_outerPath != null && _paintW == Width && _paintH == Height)
+        {
+            return;
+        }
+        DisposePaintCache();
+        _paintW = Width;
+        _paintH = Height;
+
+        Rectangle rect = new(1, 1, Math.Max(4, Width - 3), Math.Max(4, Height - 3));
+        _outerPath = GetRoundedRect(rect, 14);
+        Rectangle topShine = new(rect.X, rect.Y, rect.Width, Math.Max(1, rect.Height / 2));
+        _shineBrush = new LinearGradientBrush(
+            topShine,
+            Color.FromArgb(40, 255, 255, 255),
+            Color.FromArgb(0, 255, 255, 255),
+            LinearGradientMode.Vertical);
+
+        int badgeSize = Math.Max(8, Height - 24);
+        _badgePath = GetRoundedRect(new Rectangle(14, 12, badgeSize, badgeSize), 8);
+
+        const int stripeHeight = 3;
+        const int stripeMargin = 40;
+        Rectangle stripeRect = new(stripeMargin, Height - stripeHeight - 3, Math.Max(4, Width - (stripeMargin * 2)), stripeHeight);
+        _stripePath = GetRoundedRect(stripeRect, 2);
+        _stripeBrush = new LinearGradientBrush(
+            stripeRect,
+            Color.FromArgb(0, Theme.Accent),
+            Theme.Accent,
+            LinearGradientMode.Horizontal);
+        _stripeBrush.SetBlendTriangularShape(0.5f);
+    }
+
+    private void DisposePaintCache()
+    {
+        _outerPath?.Dispose(); _outerPath = null;
+        _badgePath?.Dispose(); _badgePath = null;
+        _stripePath?.Dispose(); _stripePath = null;
+        _shineBrush?.Dispose(); _shineBrush = null;
+        _stripeBrush?.Dispose(); _stripeBrush = null;
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _animTimer?.Stop();
+            _animTimer?.Dispose();
+            DisposePaintCache();
+        }
+        base.Dispose(disposing);
+    }
+
     protected override void OnPaint(PaintEventArgs e)
     {
         base.OnPaint(e);
+        EnsurePaintCache();
 
         Graphics g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
         g.InterpolationMode = InterpolationMode.HighQualityBicubic;
 
-        Rectangle rect = new(1, 1, Width - 3, Height - 3);
-
         // 1. Draw rounded capsule background (Obsidian dark glass)
-        using (GraphicsPath path = GetRoundedRect(rect, 14))
-        {
-            using (SolidBrush bgBrush = new(Color.FromArgb(16, 16, 22)))
-            {
-                g.FillPath(bgBrush, path);
-            }
+        g.FillPath(s_bgBrush, _outerPath);
 
-            // Top subtle carbon gradient shine
-            Rectangle topShine = new(rect.X, rect.Y, rect.Width, rect.Height / 2);
-            using (LinearGradientBrush shineBrush = new(
-                topShine,
-                Color.FromArgb(40, 255, 255, 255),
-                Color.FromArgb(0, 255, 255, 255),
-                LinearGradientMode.Vertical))
-            {
-                using GraphicsPath shinePath = GetRoundedRect(rect, 14);
-                g.SetClip(shinePath);
-                g.FillRectangle(shineBrush, topShine);
-                g.ResetClip();
-            }
+        Rectangle topShine = new(1, 1, Math.Max(4, Width - 3), Math.Max(1, (Height - 3) / 2));
+        g.SetClip(_outerPath);
+        g.FillRectangle(_shineBrush, topShine);
+        g.ResetClip();
 
-            // Neon Red gaming border
-            using Pen borderPen = new(Theme.Accent, 1.8f);
-            g.DrawPath(borderPen, path);
-        }
+        // Neon Red gaming border
+        g.DrawPath(s_borderPen, _outerPath);
 
         // 2. Icon Badge on Left
         int badgeSize = Height - 24;
-        int badgeX = 14;
-        int badgeY = 12;
+        const int badgeX = 14, badgeY = 12;
         Rectangle badgeRect = new(badgeX, badgeY, badgeSize, badgeSize);
 
-        using (GraphicsPath badgePath = GetRoundedRect(badgeRect, 8))
-        {
-            using (SolidBrush badgeBg = new(Color.FromArgb(28, 20, 24)))
-            {
-                g.FillPath(badgeBg, badgePath);
-            }
-            using Pen badgeBorder = new(Color.FromArgb(90, Theme.Accent), 1.2f);
-            g.DrawPath(badgeBorder, badgePath);
-        }
+        g.FillPath(s_badgeBgBrush, _badgePath);
+        g.DrawPath(s_badgeBorderPen, _badgePath);
 
         // Determine symbol and color based on active profile
         string symbol = "⚡";
@@ -251,61 +305,20 @@ internal sealed class ProfileOsdToast : Form
             symColor = Color.FromArgb(255, 120, 40);
         }
 
-        using (Font symFont = new("Segoe UI Emoji", 16F, FontStyle.Bold))
         using (SolidBrush symBrush = new(symColor))
         {
-            StringFormat sfSym = new()
-            {
-                Alignment = StringAlignment.Center,
-                LineAlignment = StringAlignment.Center
-            };
-            g.DrawString(symbol, symFont, symBrush, badgeRect, sfSym);
+            g.DrawString(symbol, s_symFont, symBrush, badgeRect, s_sfSym);
         }
 
         // 3. Text Layout (Title + Subtitle)
         int textX = badgeX + badgeSize + 14;
         int textWidth = Width - textX - 16;
 
-        Rectangle titleRect = new(textX, 14, textWidth, 26);
-        using (Font titleFont = new("Segoe UI", 12.5F, FontStyle.Bold))
-        using (SolidBrush titleBrush = new(Color.White))
-        {
-            StringFormat sfTitle = new()
-            {
-                Alignment = StringAlignment.Near,
-                LineAlignment = StringAlignment.Center,
-                Trimming = StringTrimming.EllipsisCharacter
-            };
-            g.DrawString(_profileName, titleFont, titleBrush, titleRect, sfTitle);
-        }
-
-        Rectangle subRect = new(textX, 41, textWidth, 18);
-        using (Font subFont = new("Segoe UI", 8.2F, FontStyle.Bold))
-        using (SolidBrush subBrush = new(Theme.TextMuted))
-        {
-            StringFormat sfSub = new()
-            {
-                Alignment = StringAlignment.Near,
-                LineAlignment = StringAlignment.Center,
-                Trimming = StringTrimming.EllipsisCharacter
-            };
-            g.DrawString(_detail, subFont, subBrush, subRect, sfSub);
-        }
+        g.DrawString(_profileName, s_titleFont, s_titleBrush, new Rectangle(textX, 14, textWidth, 26), s_sfText);
+        g.DrawString(_detail, s_subFont, s_subBrush, new Rectangle(textX, 41, textWidth, 18), s_sfText);
 
         // 4. Subtle bottom glowing red accent stripe
-        int stripeHeight = 3;
-        int stripeMargin = 40;
-        Rectangle stripeRect = new(stripeMargin, Height - stripeHeight - 3, Width - (stripeMargin * 2), stripeHeight);
-        using (LinearGradientBrush stripeBrush = new(
-            stripeRect,
-            Color.FromArgb(0, Theme.Accent),
-            Theme.Accent,
-            LinearGradientMode.Horizontal))
-        {
-            stripeBrush.SetBlendTriangularShape(0.5f);
-            using GraphicsPath stripePath = GetRoundedRect(stripeRect, 2);
-            g.FillPath(stripeBrush, stripePath);
-        }
+        g.FillPath(_stripeBrush, _stripePath);
     }
 
     private static GraphicsPath GetRoundedRect(Rectangle bounds, int radius)

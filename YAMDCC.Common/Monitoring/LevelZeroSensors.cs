@@ -56,7 +56,7 @@ public sealed class ZeGpu
 /// </para>
 /// <para>
 /// When a driver leaves the energy counter timestamp stalled, <see cref="ZeGpu.Watts"/>
-/// stays <see langword="null"/> so callers fall back to IGCL or MSI Afterburner.
+/// stays <see langword="null"/> so callers fall back to IGCL.
 /// </para>
 /// </remarks>
 public sealed class LevelZeroSensors
@@ -145,8 +145,19 @@ public sealed class LevelZeroSensors
     }
     #endregion
 
+    private sealed class CachedDevice
+    {
+        public uint DeviceId;
+        public string Name;
+        public (IntPtr Handle, int DomainType)[] FreqDomains;
+        public IntPtr[] TempSensors;
+        public IntPtr PowerDomain;
+    }
+
     private bool _initialised;
     private bool _unavailable;
+    private readonly List<CachedDevice> _cachedDevices = [];
+    private readonly List<ZeGpu> _result = [];
     private readonly Dictionary<uint, (ulong Energy, ulong Time)> _lastEnergy = [];
     private readonly Dictionary<uint, double> _lastWatts = [];
 
@@ -161,10 +172,10 @@ public sealed class LevelZeroSensors
     /// </summary>
     public List<ZeGpu> Read()
     {
-        List<ZeGpu> result = [];
+        _result.Clear();
         if (_unavailable)
         {
-            return result;
+            return _result;
         }
 
         try
@@ -177,44 +188,18 @@ public sealed class LevelZeroSensors
                 if (zeInit(0) != 0)
                 {
                     _unavailable = true;
-                    return result;
+                    return _result;
                 }
+                CacheDevices();
                 _initialised = true;
             }
 
-            uint driverCount = 0;
-            if (zeDriverGet(ref driverCount, null) != 0 || driverCount == 0)
+            for (int i = 0; i < _cachedDevices.Count; i++)
             {
-                return result;
-            }
-
-            IntPtr[] drivers = new IntPtr[driverCount];
-            if (zeDriverGet(ref driverCount, drivers) != 0)
-            {
-                return result;
-            }
-
-            foreach (IntPtr driver in drivers)
-            {
-                uint deviceCount = 0;
-                if (zeDeviceGet(driver, ref deviceCount, null) != 0 || deviceCount == 0)
+                ZeGpu gpu = ReadDevice(_cachedDevices[i]);
+                if (gpu is not null)
                 {
-                    continue;
-                }
-
-                IntPtr[] devices = new IntPtr[deviceCount];
-                if (zeDeviceGet(driver, ref deviceCount, devices) != 0)
-                {
-                    continue;
-                }
-
-                foreach (IntPtr device in devices)
-                {
-                    ZeGpu gpu = ReadDevice(device);
-                    if (gpu is not null)
-                    {
-                        result.Add(gpu);
-                    }
+                    _result.Add(gpu);
                 }
             }
         }
@@ -230,64 +215,147 @@ public sealed class LevelZeroSensors
         }
         catch { }
 
-        Available = result.Count > 0;
-        return result;
+        Available = _result.Count > 0;
+        return _result;
     }
 
-    private ZeGpu ReadDevice(IntPtr device)
+    private void CacheDevices()
     {
-        DeviceProperties props = new() { Stype = DevicePropertiesStype };
-        if (zeDeviceGetProperties(device, ref props) != 0)
+        _cachedDevices.Clear();
+        uint driverCount = 0;
+        if (zeDriverGet(ref driverCount, null) != 0 || driverCount == 0)
         {
-            return null;
+            return;
         }
 
+        IntPtr[] drivers = new IntPtr[driverCount];
+        if (zeDriverGet(ref driverCount, drivers) != 0)
+        {
+            return;
+        }
+
+        foreach (IntPtr driver in drivers)
+        {
+            uint deviceCount = 0;
+            if (zeDeviceGet(driver, ref deviceCount, null) != 0 || deviceCount == 0)
+            {
+                continue;
+            }
+
+            IntPtr[] devices = new IntPtr[deviceCount];
+            if (zeDeviceGet(driver, ref deviceCount, devices) != 0)
+            {
+                continue;
+            }
+
+            foreach (IntPtr device in devices)
+            {
+                DeviceProperties props = new() { Stype = DevicePropertiesStype };
+                if (zeDeviceGetProperties(device, ref props) != 0)
+                {
+                    continue;
+                }
+
+                CachedDevice cd = new()
+                {
+                    DeviceId = props.DeviceId,
+                    Name = props.Name?.Trim(),
+                    FreqDomains = [],
+                    TempSensors = [],
+                };
+
+                try
+                {
+                    uint count = 0;
+                    if (zesDeviceEnumFrequencyDomains(device, ref count, null) == 0 && count > 0)
+                    {
+                        IntPtr[] handles = new IntPtr[count];
+                        if (zesDeviceEnumFrequencyDomains(device, ref count, handles) == 0)
+                        {
+                            cd.FreqDomains = new (IntPtr, int)[count];
+                            for (uint i = 0; i < count; i++)
+                            {
+                                FreqProperties fProps = new() { Stype = FreqPropertiesStype };
+                                int type = zesFrequencyGetProperties(handles[i], ref fProps) == 0
+                                    ? fProps.Type
+                                    : -1;
+                                cd.FreqDomains[i] = (handles[i], type);
+                            }
+                        }
+                    }
+                }
+                catch { }
+
+                try
+                {
+                    uint count = 0;
+                    if (zesDeviceEnumTemperatureSensors(device, ref count, null) == 0 && count > 0)
+                    {
+                        IntPtr[] handles = new IntPtr[count];
+                        if (zesDeviceEnumTemperatureSensors(device, ref count, handles) == 0)
+                        {
+                            cd.TempSensors = handles;
+                        }
+                    }
+                }
+                catch { }
+
+                try
+                {
+                    uint count = 0;
+                    if (zesDeviceEnumPowerDomains(device, ref count, null) == 0 && count > 0)
+                    {
+                        IntPtr[] handles = new IntPtr[count];
+                        if (zesDeviceEnumPowerDomains(device, ref count, handles) == 0)
+                        {
+                            cd.PowerDomain = handles[0];
+                        }
+                    }
+                }
+                catch { }
+
+                _cachedDevices.Add(cd);
+            }
+        }
+    }
+
+    private ZeGpu ReadDevice(CachedDevice cd)
+    {
         ZeGpu gpu = new()
         {
-            DeviceId = props.DeviceId,
-            Name = props.Name?.Trim(),
+            DeviceId = cd.DeviceId,
+            Name = cd.Name,
         };
 
         try
         {
-            uint count = 0;
-            if (zesDeviceEnumFrequencyDomains(device, ref count, null) == 0 && count > 0)
+            for (int i = 0; i < cd.FreqDomains.Length; i++)
             {
-                IntPtr[] handles = new IntPtr[count];
-                if (zesDeviceEnumFrequencyDomains(device, ref count, handles) == 0)
+                FrequencyState state = new();
+                if (zesFrequencyGetState(cd.FreqDomains[i].Handle, ref state) != 0 || state.Actual <= 0)
                 {
-                    for (uint i = 0; i < count; i++)
-                    {
-                        FrequencyState state = new();
-                        if (zesFrequencyGetState(handles[i], ref state) != 0 || state.Actual <= 0)
-                        {
-                            continue;
-                        }
+                    continue;
+                }
 
-                        FreqProperties fProps = new() { Stype = FreqPropertiesStype };
-                        if (zesFrequencyGetProperties(handles[i], ref fProps) == 0)
-                        {
-                            if (fProps.Type == FreqDomainGpu && !gpu.CoreMHz.HasValue)
-                            {
-                                gpu.CoreMHz = state.Actual;
-                                continue;
-                            }
-                            if (fProps.Type == FreqDomainMemory && !gpu.MemoryMHz.HasValue)
-                            {
-                                gpu.MemoryMHz = state.Actual;
-                                continue;
-                            }
-                        }
+                int type = cd.FreqDomains[i].DomainType;
+                if (type == FreqDomainGpu && !gpu.CoreMHz.HasValue)
+                {
+                    gpu.CoreMHz = state.Actual;
+                    continue;
+                }
+                if (type == FreqDomainMemory && !gpu.MemoryMHz.HasValue)
+                {
+                    gpu.MemoryMHz = state.Actual;
+                    continue;
+                }
 
-                        if (i == 0 && !gpu.CoreMHz.HasValue)
-                        {
-                            gpu.CoreMHz = state.Actual;
-                        }
-                        else if (!gpu.MemoryMHz.HasValue)
-                        {
-                            gpu.MemoryMHz = state.Actual;
-                        }
-                    }
+                if (i == 0 && !gpu.CoreMHz.HasValue)
+                {
+                    gpu.CoreMHz = state.Actual;
+                }
+                else if (!gpu.MemoryMHz.HasValue)
+                {
+                    gpu.MemoryMHz = state.Actual;
                 }
             }
         }
@@ -297,52 +365,36 @@ public sealed class LevelZeroSensors
         // one. An integrated GPU exposes none, since it sits on the CPU die.
         try
         {
-            uint count = 0;
-            if (zesDeviceEnumTemperatureSensors(device, ref count, null) == 0 && count > 0)
+            double hottest = 0;
+            for (int i = 0; i < cd.TempSensors.Length; i++)
             {
-                IntPtr[] handles = new IntPtr[count];
-                if (zesDeviceEnumTemperatureSensors(device, ref count, handles) == 0)
+                double t = 0;
+                if (zesTemperatureGetState(cd.TempSensors[i], ref t) == 0 && t > hottest)
                 {
-                    double hottest = 0;
-                    for (uint i = 0; i < count; i++)
-                    {
-                        double t = 0;
-                        if (zesTemperatureGetState(handles[i], ref t) == 0 && t > hottest)
-                        {
-                            hottest = t;
-                        }
-                    }
-                    if (hottest > 0)
-                    {
-                        gpu.TempC = hottest;
-                    }
+                    hottest = t;
                 }
+            }
+            if (hottest > 0)
+            {
+                gpu.TempC = hottest;
             }
         }
         catch { }
 
-        gpu.Watts = ReadPower(device, props.DeviceId);
+        gpu.Watts = ReadPower(cd.PowerDomain, cd.DeviceId);
         return gpu;
     }
 
-    private double? ReadPower(IntPtr device, uint deviceId)
+    private double? ReadPower(IntPtr powerDomain, uint deviceId)
     {
+        if (powerDomain == IntPtr.Zero)
+        {
+            return null;
+        }
         try
         {
-            uint count = 0;
-            if (zesDeviceEnumPowerDomains(device, ref count, null) != 0 || count == 0)
-            {
-                return null;
-            }
-
-            IntPtr[] handles = new IntPtr[count];
-            if (zesDeviceEnumPowerDomains(device, ref count, handles) != 0)
-            {
-                return null;
-            }
-
             EnergyCounter ec = new();
-            if (zesPowerGetEnergyCounter(handles[0], ref ec) != 0 || (ec.Energy == 0 && ec.Timestamp == 0))
+            if (zesPowerGetEnergyCounter(powerDomain, ref ec) != 0 || (ec.Energy == 0 && ec.Timestamp == 0))
             {
                 return null;
             }

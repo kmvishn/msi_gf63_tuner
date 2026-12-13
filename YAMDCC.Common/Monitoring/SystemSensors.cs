@@ -20,6 +20,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
 using System.Management;
+using System.Runtime.InteropServices;
 using Microsoft.Win32;
 
 namespace YAMDCC.Common.Monitoring;
@@ -63,15 +64,15 @@ public sealed class GpuReading
     /// Package power in watts, or <see langword="null"/> when unavailable.
     /// </summary>
     /// <remarks>
-    /// Without help, only the integrated GPU reports power, via the CPU
-    /// package's RAPL PP1 domain. When MSI Afterburner is running its reading
-    /// is used instead, which also covers the discrete GPU.
+    /// On hybrid systems, the integrated GPU shares the CPU package RAPL PP1
+    /// domain, while the discrete GPU reports power via Intel Level Zero or
+    /// IGCL when awake.
     /// </remarks>
     public double? Watts { get; set; }
 
     /// <summary>
-    /// Core clock in MHz, or <see langword="null"/>. Windows exposes no GPU
-    /// clock counter, so this is only available via MSI Afterburner.
+    /// Core clock in MHz, or <see langword="null"/> when unavailable
+    /// (populated via Intel Level Zero / IGCL when supported).
     /// </summary>
     public double? CoreMHz { get; set; }
 
@@ -95,11 +96,14 @@ public sealed class SensorSnapshot
     public double RamTotalMB { get; set; }
     public double? BatteryWatts { get; set; }
 
-    /// <summary>CPU package temperature, from Afterburner when available.</summary>
+    /// <summary>CPU package temperature in °C, or <see langword="null"/> when supplied by the EC.</summary>
     public double? CpuTempC { get; set; }
 
-    /// <summary>Frames per second, when RivaTuner Statistics Server is running.</summary>
+    /// <summary>Frames per second of the foreground app via native Windows ETW Present events.</summary>
     public double? Fps { get; set; }
+
+    /// <summary>1% low FPS of the foreground app (slowest 1% frame intervals in the window).</summary>
+    public double? Fps1Low { get; set; }
 
     /// <summary>
     /// <see langword="true"/> when the Intel Control Library supplied GPU
@@ -114,11 +118,10 @@ public sealed class SensorSnapshot
     public bool LevelZeroActive { get; set; }
 
     /// <summary>
-    /// <see langword="true"/> when MSI Afterburner's shared memory was read,
-    /// meaning the richer sensors (GPU clock/power, CPU package temperature)
-    /// are populated.
+    /// <see langword="true"/> when native Windows ETW Present monitoring is
+    /// active to measure live foreground FPS without external tools.
     /// </summary>
-    public bool AfterburnerActive { get; set; }
+    public bool EtwFpsActive { get; set; }
 
     public List<GpuReading> Gpus { get; set; } = [];
 }
@@ -171,21 +174,128 @@ public sealed class SystemSensors : IDisposable
     /// </remarks>
     private const double MinEnergyWindowMs = 900;
 
-    private PerformanceCounter _cpuLoad, _cpuPerf, _ramAvail;
+    private PerformanceCounter _cpuPerf;
+    private readonly Dictionary<string, (PerformanceCounter Energy, PerformanceCounter Time)> _raplCounters = new(StringComparer.Ordinal);
     private double _ramTotalMB;
     private double _baseMHz;
+    private long _prevIdleTime, _prevKernelTime, _prevUserTime;
+    private bool _hasCpuTimes;
+
+    private readonly Dictionary<string, (ulong RunningTime, ulong Timestamp)> _lastGpuEngineSamples = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, (ulong RunningTime, ulong Timestamp)> _nextGpuEngineSamples = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, Dictionary<string, double>> _engineLoadByLuid = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, (double Load, double DedicatedVram, double SharedVram)> _gpuPerfResult = new(StringComparer.OrdinalIgnoreCase);
+
+    private ManagementObjectSearcher _gpuEngineSearcher;
+    private ManagementObjectSearcher _gpuMemSearcher;
+    private ManagementObjectSearcher _batterySearcher;
+
+    // Direct Win32 PDH queries for low-overhead GPU Engine utilization and VRAM.
+    private IntPtr _pdhMemQuery;
+    private IntPtr _pdhDedicatedCounter;
+    private IntPtr _pdhSharedCounter;
+    private IntPtr _pdhEngQuery;
+    private IntPtr _pdhEngCounter;
+    private IntPtr _pdhEngStagingQuery;
+    private IntPtr _pdhEngStagingCounter;
+    private long _lastEngRefreshStamp;
+    private IntPtr _pdhBuf;
+    private uint _pdhBufSize;
 
     private List<GpuReading> _adapters = [];
-    private readonly AfterburnerSensors _ab = new();
+    private readonly EtwFpsMonitor _etwFps = new();
     private readonly LevelZeroSensors _ze = new();
     private readonly IgclSensors _igcl = new();
     private bool _disposed;
+
+    private const uint PdhFmtDouble = 0x00000200;
+    private const int PdhMoreData = unchecked((int)0x800007D2);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MEMORYSTATUSEX
+    {
+        public uint dwLength;
+        public uint dwMemoryLoad;
+        public ulong ullTotalPhys;
+        public ulong ullAvailPhys;
+        public ulong ullTotalPageFile;
+        public ulong ullAvailPageFile;
+        public ulong ullTotalVirtual;
+        public ulong ullAvailVirtual;
+        public ulong ullAvailExtendedVirtual;
+    }
+
+    [StructLayout(LayoutKind.Explicit, Size = 16)]
+    private struct PDH_FMT_COUNTERVALUE
+    {
+        [FieldOffset(0)]
+        public uint CStatus;
+
+        [FieldOffset(8)]
+        public double DoubleValue;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PDH_FMT_COUNTERVALUE_ITEM
+    {
+        public IntPtr szName;
+        public PDH_FMT_COUNTERVALUE FmtValue;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GlobalMemoryStatusEx(ref MEMORYSTATUSEX lpBuffer);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetSystemTimes(out long idleTime, out long kernelTime, out long userTime);
+
+    [DllImport("pdh.dll", CharSet = CharSet.Unicode)]
+    private static extern int PdhOpenQueryW(string szDataSource, IntPtr dwUserData, out IntPtr phQuery);
+
+    [DllImport("pdh.dll", CharSet = CharSet.Unicode)]
+    private static extern int PdhAddEnglishCounterW(IntPtr hQuery, string szFullCounterPath, IntPtr dwUserData, out IntPtr phCounter);
+
+    [DllImport("pdh.dll")]
+    private static extern int PdhCollectQueryData(IntPtr hQuery);
+
+    [DllImport("pdh.dll", CharSet = CharSet.Unicode)]
+    private static extern int PdhGetFormattedCounterArrayW(
+        IntPtr hCounter,
+        uint dwFormat,
+        ref uint lpdwBufferSize,
+        out uint lpdwItemCount,
+        IntPtr ItemBuffer);
+
+    [DllImport("pdh.dll")]
+    private static extern int PdhCloseQuery(IntPtr hQuery);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SYSTEM_POWER_STATUS
+    {
+        public byte ACLineStatus;
+        public byte BatteryFlag;
+        public byte BatteryLifePercent;
+        public byte SystemStatusFlag;
+        public int BatteryLifeTime;
+        public int BatteryFullLifeTime;
+    }
+
+    [DllImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetSystemPowerStatus(out SYSTEM_POWER_STATUS lpSystemPowerStatus);
 
     /// <summary>
     /// <see langword="true"/> once at least one prior sample exists, so power
     /// deltas are meaningful. The first <see cref="Read"/> returns no wattage.
     /// </summary>
     public bool HasPowerBaseline { get; private set; }
+
+    /// <summary>
+    /// Display adapters discovered during initialization, without performing
+    /// a live telemetry read.
+    /// </summary>
+    public IReadOnlyList<GpuReading> Adapters => _adapters;
 
     public SystemSensors()
     {
@@ -194,22 +304,20 @@ public sealed class SystemSensors : IDisposable
 
     private void TryInit()
     {
-        // "% Processor Time", not "% Processor Utility": the latter is scaled
-        // by frequency and legitimately exceeds 100% when boosting, which reads
-        // as a bug in a monitoring display (it showed 184% under load).
-        try
+        // Prime Win32 CPU time baseline and physical RAM capacity with zero
+        // WMI or PerformanceCounter overhead.
+        if (GetSystemTimes(out long idle, out long kernel, out long user))
         {
-            _cpuLoad = new PerformanceCounter("Processor Information", "% Processor Time", "_Total");
-            _cpuLoad.NextValue();
+            _prevIdleTime = idle;
+            _prevKernelTime = kernel;
+            _prevUserTime = user;
+            _hasCpuTimes = true;
         }
-        catch
+
+        MEMORYSTATUSEX mem = new() { dwLength = (uint)Marshal.SizeOf<MEMORYSTATUSEX>() };
+        if (GlobalMemoryStatusEx(ref mem))
         {
-            try
-            {
-                _cpuLoad = new PerformanceCounter("Processor", "% Processor Time", "_Total");
-                _cpuLoad.NextValue();
-            }
-            catch { _cpuLoad = null; }
+            _ramTotalMB = mem.ullTotalPhys / 1048576.0;
         }
 
         try
@@ -221,24 +329,6 @@ public sealed class SystemSensors : IDisposable
 
         try
         {
-            _ramAvail = new PerformanceCounter("Memory", "Available MBytes");
-            _ramAvail.NextValue();
-        }
-        catch { _ramAvail = null; }
-
-        try
-        {
-            using ManagementObjectSearcher s = new("SELECT TotalPhysicalMemory FROM Win32_ComputerSystem");
-            foreach (ManagementBaseObject o in s.Get())
-            {
-                _ramTotalMB = Convert.ToDouble(o["TotalPhysicalMemory"], CultureInfo.InvariantCulture) / 1048576.0;
-                break;
-            }
-        }
-        catch { _ramTotalMB = 0; }
-
-        try
-        {
             using RegistryKey k = Registry.LocalMachine.OpenSubKey(
                 @"HARDWARE\DESCRIPTION\System\CentralProcessor\0");
             _baseMHz = Convert.ToDouble(k?.GetValue("~MHz") ?? 0, CultureInfo.InvariantCulture);
@@ -247,10 +337,17 @@ public sealed class SystemSensors : IDisposable
 
         _adapters = EnumerateAdapters();
 
-        // prime the RAPL baseline so the first real read already has a delta
+        // Prime RAPL baselines and initialize fast native PDH GPU counters
+        // (falling back to WMI searchers only if PDH is unavailable; battery WMI
+        // searcher is deferred until actually running on DC).
         SampleEnergy(RaplPkg);
         SampleEnergy(RaplPP0);
         SampleEnergy(RaplPP1);
+        InitPdhGpuCounters();
+        if (_pdhMemQuery == IntPtr.Zero || _pdhEngQuery == IntPtr.Zero)
+        {
+            EnsureWmiGpuFallback();
+        }
     }
 
     /// <summary>
@@ -292,6 +389,12 @@ public sealed class SystemSensors : IDisposable
     }
 
     /// <summary>
+    /// Enables or pauses the real-time ETW FPS session when telemetry consumers
+    /// become visible or go idle.
+    /// </summary>
+    public void SetFpsMonitoringActive(bool active) => _etwFps.SetActive(active);
+
+    /// <summary>
     /// Reads one snapshot of every available sensor.
     /// </summary>
     public SensorSnapshot Read()
@@ -304,7 +407,23 @@ public sealed class SystemSensors : IDisposable
         double? igpuWatts = ReadWatts(RaplPP1);
         HasPowerBaseline = true;
 
-        try { s.CpuLoadPercent = _cpuLoad?.NextValue() ?? 0; } catch { }
+        if (GetSystemTimes(out long idle, out long kernel, out long user))
+        {
+            if (_hasCpuTimes)
+            {
+                long dIdle = idle - _prevIdleTime;
+                long dTotal = (kernel - _prevKernelTime) + (user - _prevUserTime);
+                if (dTotal > 0)
+                {
+                    double pct = (dTotal - dIdle) * 100.0 / dTotal;
+                    s.CpuLoadPercent = pct < 0 ? 0 : (pct > 100 ? 100 : pct);
+                }
+            }
+            _prevIdleTime = idle;
+            _prevKernelTime = kernel;
+            _prevUserTime = user;
+            _hasCpuTimes = true;
+        }
         try
         {
             // "% Processor Performance" is a percentage of the base clock, and
@@ -314,13 +433,15 @@ public sealed class SystemSensors : IDisposable
         }
         catch { }
 
-        try
+        MEMORYSTATUSEX mem = new() { dwLength = (uint)Marshal.SizeOf<MEMORYSTATUSEX>() };
+        if (GlobalMemoryStatusEx(ref mem))
         {
-            double avail = _ramAvail?.NextValue() ?? 0;
-            s.RamTotalMB = _ramTotalMB;
-            s.RamUsedMB = _ramTotalMB > 0 ? _ramTotalMB - avail : 0;
+            double totalMb = mem.ullTotalPhys / 1048576.0;
+            double availMb = mem.ullAvailPhys / 1048576.0;
+            _ramTotalMB = totalMb;
+            s.RamTotalMB = totalMb;
+            s.RamUsedMB = totalMb > availMb ? totalMb - availMb : 0;
         }
-        catch { }
 
         s.BatteryWatts = ReadBatteryWatts();
 
@@ -349,11 +470,12 @@ public sealed class SystemSensors : IDisposable
             s.Gpus.Add(g);
         }
 
-        // Level Zero first: it needs no third-party tool. Afterburner then
-        // fills what Level Zero cannot reach, chiefly GPU wattage.
         EnrichFromLevelZero(s);
         EnrichFromIgcl(s);
-        EnrichFromAfterburner(s);
+        s.EtwFpsActive = _etwFps.Available;
+        var fps = _etwFps.ReadFps();
+        s.Fps = fps?.Avg;
+        s.Fps1Low = fps?.Low1Percent;
         return s;
     }
 
@@ -485,93 +607,37 @@ public sealed class SystemSensors : IDisposable
         return null;
     }
 
-    /// <summary>
-    /// Overlays MSI Afterburner's readings when it is running.
-    /// </summary>
-    /// <remarks>
-    /// Afterburner's RTCore64 driver reaches sensors Windows does not expose at
-    /// all: GPU core clock and power (for both adapters), CPU package
-    /// temperature, and - with RivaTuner Statistics Server - the frame rate.
-    /// Its values take precedence where they overlap, since they come from the
-    /// hardware rather than being derived.
-    /// </remarks>
-    private void EnrichFromAfterburner(SensorSnapshot s)
-    {
-        List<AbSensor> ab = _ab.Read();
-        s.AfterburnerActive = _ab.Available;
-        if (!_ab.Available)
-        {
-            return;
-        }
-
-        s.CpuTempC = AfterburnerSensors.Find(ab, "CPU temperature");
-
-        // RTSS parks Framerate at a huge sentinel when no application is
-        // hooked, which rendered as a 20-digit number. Only accept a plausible
-        // rate.
-        float? fps = AfterburnerSensors.Find(ab, "Framerate");
-        s.Fps = fps is > 0 and < 1000 ? fps : null;
-
-        float? cpuW = AfterburnerSensors.Find(ab, "CPU power");
-        if (cpuW.HasValue)
-        {
-            s.CpuPackageWatts = cpuW.Value;
-        }
-        float? cpuMHz = AfterburnerSensors.Find(ab, "CPU clock");
-        if (cpuMHz.HasValue)
-        {
-            s.CpuMHz = cpuMHz.Value;
-        }
-
-        for (int i = 0; i < s.Gpus.Count; i++)
-        {
-            uint idx = (uint)i;
-            float? coreMHz = AfterburnerSensors.FindGpu(ab, idx, "core clock");
-            if (coreMHz.HasValue)
-            {
-                s.Gpus[i].CoreMHz = coreMHz.Value;
-            }
-
-            float? w = AfterburnerSensors.FindGpu(ab, idx, "power");
-            if (w.HasValue)
-            {
-                // For an on-die GPU, Afterburner reports the whole CPU package
-                // rather than the graphics tile, so the "GPU power" row tracked
-                // CPU package watts exactly (64.1 W against 64.0 W). Showing
-                // that as integrated-GPU power is misleading, so it is dropped
-                // and the UI says the iGPU draws from the package instead.
-                bool echoesPackage = !s.Gpus[i].Discrete &&
-                    s.CpuPackageWatts.HasValue &&
-                    Math.Abs(w.Value - s.CpuPackageWatts.Value) < 1.0;
-
-                s.Gpus[i].Watts = echoesPackage ? null : w.Value;
-                s.Gpus[i].PowerOnCpuPackage = echoesPackage;
-            }
-
-            float? mem = AfterburnerSensors.FindGpu(ab, idx, "memory usage");
-            if (mem.HasValue && mem.Value > 0)
-            {
-                s.Gpus[i].VramUsedMB = mem.Value;
-            }
-
-            float? use = AfterburnerSensors.FindGpu(ab, idx, "usage");
-            if (use.HasValue && s.Gpus[i].LoadPercent <= 0)
-            {
-                s.Gpus[i].LoadPercent = use.Value;
-            }
-        }
-    }
-
     #region RAPL
-    private (double Energy, double Time)? SampleEnergy(string instance)
+    private (PerformanceCounter Energy, PerformanceCounter Time)? GetRaplCounters(string instance)
     {
+        if (_raplCounters.TryGetValue(instance, out var existing))
+        {
+            return existing;
+        }
         try
         {
             PerformanceCounter e = new(EnergyCat, "Energy", instance);
             PerformanceCounter t = new(EnergyCat, "Time", instance);
-            (double, double) sample = (e.RawValue, t.RawValue);
-            e.Dispose();
-            t.Dispose();
+            var pair = (e, t);
+            _raplCounters[instance] = pair;
+            return pair;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private (double Energy, double Time)? SampleEnergy(string instance)
+    {
+        try
+        {
+            var pair = GetRaplCounters(instance);
+            if (!pair.HasValue)
+            {
+                return null;
+            }
+            (double, double) sample = (pair.Value.Energy.RawValue, pair.Value.Time.RawValue);
             _lastEnergy[instance] = sample;
             return sample;
         }
@@ -594,11 +660,14 @@ public sealed class SystemSensors : IDisposable
 
         try
         {
-            PerformanceCounter e = new(EnergyCat, "Energy", instance);
-            PerformanceCounter t = new(EnergyCat, "Time", instance);
-            double energy = e.RawValue, time = t.RawValue;
-            e.Dispose();
-            t.Dispose();
+            var pair = GetRaplCounters(instance);
+            if (!pair.HasValue)
+            {
+                return null;
+            }
+
+            double energy = pair.Value.Energy.RawValue;
+            double time = pair.Value.Time.RawValue;
 
             double dE = energy - prev.Energy;
             double dT = time - prev.Time;
@@ -635,6 +704,12 @@ public sealed class SystemSensors : IDisposable
         }
         catch
         {
+            if (_raplCounters.TryGetValue(instance, out var bad))
+            {
+                bad.Energy?.Dispose();
+                bad.Time?.Dispose();
+                _raplCounters.Remove(instance);
+            }
             return null;
         }
     }
@@ -645,88 +720,383 @@ public sealed class SystemSensors : IDisposable
     /// Per-adapter load (max across engines) and dedicated/shared memory, keyed by LUID.
     /// </summary>
     /// <remarks>
-    /// Uses the formatted WMI perf classes rather than
-    /// <see cref="PerformanceCounter"/>: the GPU Engine category has hundreds
-    /// of per-process instances that churn constantly, so constructing counter
-    /// objects for each of them every tick is far too slow.
+    /// Computes per-engine utilization from <c>Win32_PerfRawData_GPUPerformanceCounters_GPUEngine</c>
+    /// deltas (<c>dRunningTime / dTimestamp_Sys100NS</c>) because one-shot queries on the
+    /// <c>PerfFormattedData</c> class return 0 without a WbemRefresher.
     /// </remarks>
-    private static Dictionary<string, (double Load, double DedicatedVram, double SharedVram)> ReadGpuCounters()
+    private void PrimeGpuEngineSamples()
     {
-        Dictionary<string, (double Load, double DedicatedVram, double SharedVram)> result = [];
-        Dictionary<string, Dictionary<string, double>> engineLoadByLuid = [];
-
+        if (_gpuEngineSearcher is null) return;
         try
         {
-            using ManagementObjectSearcher s = new(
-                "SELECT Name, UtilizationPercentage FROM Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine");
-            foreach (ManagementBaseObject o in s.Get())
+            using ManagementObjectCollection results = _gpuEngineSearcher.Get();
+            foreach (ManagementBaseObject o in results)
             {
-                string name = o["Name"] as string;
-                if (string.IsNullOrEmpty(name))
+                using (o)
                 {
-                    continue;
-                }
-
-                string luid = LuidOf(name);
-                if (luid is null)
-                {
-                    continue;
-                }
-
-                string engine = EngineOf(name);
-                double util = Convert.ToDouble(o["UtilizationPercentage"], CultureInfo.InvariantCulture);
-
-                if (!engineLoadByLuid.TryGetValue(luid, out Dictionary<string, double> engines))
-                {
-                    engines = [];
-                    engineLoadByLuid[luid] = engines;
-                }
-                engines.TryGetValue(engine, out double curEng);
-                engines[engine] = curEng + util;
-            }
-
-            foreach (KeyValuePair<string, Dictionary<string, double>> kv in engineLoadByLuid)
-            {
-                double maxEngine = 0;
-                foreach (double engLoad in kv.Value.Values)
-                {
-                    if (engLoad > maxEngine)
+                    string name = o["Name"] as string;
+                    if (string.IsNullOrEmpty(name))
                     {
-                        maxEngine = engLoad;
+                        continue;
+                    }
+                    ulong runTime = Convert.ToUInt64(o["RunningTime"], CultureInfo.InvariantCulture);
+                    ulong ts = Convert.ToUInt64(o["Timestamp_Sys100NS"], CultureInfo.InvariantCulture);
+                    _lastGpuEngineSamples[name] = (runTime, ts);
+                }
+            }
+        }
+        catch { }
+    }
+
+    private void InitPdhGpuCounters()
+    {
+        if (PdhOpenQueryW(null, IntPtr.Zero, out IntPtr memQ) == 0)
+        {
+            if (PdhAddEnglishCounterW(memQ, @"\GPU Adapter Memory(*)\Dedicated Usage", IntPtr.Zero, out IntPtr dedC) == 0 &&
+                PdhAddEnglishCounterW(memQ, @"\GPU Adapter Memory(*)\Shared Usage", IntPtr.Zero, out IntPtr shrC) == 0 &&
+                PdhCollectQueryData(memQ) == 0)
+            {
+                _pdhMemQuery = memQ;
+                _pdhDedicatedCounter = dedC;
+                _pdhSharedCounter = shrC;
+            }
+            else
+            {
+                _ = PdhCloseQuery(memQ);
+            }
+        }
+
+        if (TryOpenPdhEngineQuery(out IntPtr engQ, out IntPtr engC))
+        {
+            _pdhEngQuery = engQ;
+            _pdhEngCounter = engC;
+            _lastEngRefreshStamp = Stopwatch.GetTimestamp();
+        }
+    }
+
+    private static bool TryOpenPdhEngineQuery(out IntPtr query, out IntPtr counter)
+    {
+        query = IntPtr.Zero;
+        counter = IntPtr.Zero;
+        if (PdhOpenQueryW(null, IntPtr.Zero, out IntPtr q) != 0)
+        {
+            return false;
+        }
+        if (PdhAddEnglishCounterW(q, @"\GPU Engine(*)\Utilization Percentage", IntPtr.Zero, out IntPtr c) != 0 ||
+            PdhCollectQueryData(q) != 0)
+        {
+            _ = PdhCloseQuery(q);
+            return false;
+        }
+        query = q;
+        counter = c;
+        return true;
+    }
+
+    private void EnsureWmiGpuFallback()
+    {
+        EnumerationOptions fastEnum = new()
+        {
+            Rewindable = false,
+            ReturnImmediately = true,
+        };
+        if (_gpuEngineSearcher is null)
+        {
+            _gpuEngineSearcher = new ManagementObjectSearcher(
+                new ManagementScope(@"root\CIMV2"),
+                new ObjectQuery("SELECT Name, RunningTime, Timestamp_Sys100NS FROM Win32_PerfRawData_GPUPerformanceCounters_GPUEngine"),
+                fastEnum);
+            PrimeGpuEngineSamples();
+        }
+        _gpuMemSearcher ??= new ManagementObjectSearcher(
+            new ManagementScope(@"root\CIMV2"),
+            new ObjectQuery("SELECT Name, DedicatedUsage, SharedUsage FROM Win32_PerfFormattedData_GPUPerformanceCounters_GPUAdapterMemory"),
+            fastEnum);
+    }
+
+    private bool TryFetchPdhArray(IntPtr counter, out uint count, out int stride)
+    {
+        stride = Marshal.SizeOf<PDH_FMT_COUNTERVALUE_ITEM>();
+        uint size = _pdhBufSize;
+        int rc = PdhGetFormattedCounterArrayW(counter, PdhFmtDouble, ref size, out count, _pdhBuf);
+        if (rc == PdhMoreData || (_pdhBuf == IntPtr.Zero && size > 0))
+        {
+            uint allocSize = Math.Max(size, 4096u);
+            IntPtr next = _pdhBuf == IntPtr.Zero
+                ? Marshal.AllocHGlobal((int)allocSize)
+                : Marshal.ReAllocHGlobal(_pdhBuf, (IntPtr)allocSize);
+            _pdhBuf = next;
+            _pdhBufSize = allocSize;
+            size = allocSize;
+            rc = PdhGetFormattedCounterArrayW(counter, PdhFmtDouble, ref size, out count, _pdhBuf);
+        }
+        return rc == 0 && _pdhBuf != IntPtr.Zero;
+    }
+
+    private static bool TryReadPdhEntry(IntPtr itemPtr, out IntPtr namePtr, out double value)
+    {
+        namePtr = Marshal.ReadIntPtr(itemPtr, 0);
+        uint cStatus = unchecked((uint)Marshal.ReadInt32(itemPtr, IntPtr.Size));
+        if (namePtr == IntPtr.Zero || cStatus > 1)
+        {
+            value = 0;
+            return false;
+        }
+        value = BitConverter.Int64BitsToDouble(Marshal.ReadInt64(itemPtr, IntPtr.Size + 8));
+        return !double.IsNaN(value) && !double.IsInfinity(value);
+    }
+
+    private bool TryReadPdhGpuEngine()
+    {
+        if (_pdhEngQuery == IntPtr.Zero)
+        {
+            return false;
+        }
+
+        // Swap in a previously primed staging query (picks up new game PIDs
+        // with zero dropped frames across the 1-2s poll delta).
+        if (_pdhEngStagingQuery != IntPtr.Zero)
+        {
+            _ = PdhCloseQuery(_pdhEngQuery);
+            _pdhEngQuery = _pdhEngStagingQuery;
+            _pdhEngCounter = _pdhEngStagingCounter;
+            _pdhEngStagingQuery = IntPtr.Zero;
+            _pdhEngStagingCounter = IntPtr.Zero;
+            _lastEngRefreshStamp = Stopwatch.GetTimestamp();
+        }
+
+        if (PdhCollectQueryData(_pdhEngQuery) != 0 ||
+            !TryFetchPdhArray(_pdhEngCounter, out uint count, out int stride))
+        {
+            return false;
+        }
+
+        for (uint i = 0; i < count; i++)
+        {
+            IntPtr itemPtr = IntPtr.Add(_pdhBuf, (int)(i * (uint)stride));
+            if (!TryReadPdhEntry(itemPtr, out IntPtr namePtr, out double util) || util <= 0)
+            {
+                continue;
+            }
+            string name = Marshal.PtrToStringUni(namePtr);
+            if (string.IsNullOrEmpty(name))
+            {
+                continue;
+            }
+            string luid = LuidOf(name);
+            if (luid is null)
+            {
+                continue;
+            }
+            string engine = EngineOf(name);
+            if (!_engineLoadByLuid.TryGetValue(luid, out Dictionary<string, double> engines))
+            {
+                engines = new(StringComparer.OrdinalIgnoreCase);
+                _engineLoadByLuid[luid] = engines;
+            }
+            engines.TryGetValue(engine, out double curEng);
+            engines[engine] = curEng + util;
+        }
+
+        foreach (KeyValuePair<string, Dictionary<string, double>> kv in _engineLoadByLuid)
+        {
+            if (kv.Value.Count == 0) continue;
+            double maxEngine = 0;
+            foreach (double engLoad in kv.Value.Values)
+            {
+                if (engLoad > maxEngine)
+                {
+                    maxEngine = engLoad;
+                }
+            }
+            _gpuPerfResult[kv.Key] = (Math.Min(maxEngine, 100.0), 0, 0);
+        }
+
+        // Periodically stage a fresh wildcard expansion so newly launched games
+        // appear without resetting the active sample baseline.
+        if (Stopwatch.GetTimestamp() - _lastEngRefreshStamp >= Stopwatch.Frequency * 12)
+        {
+            if (TryOpenPdhEngineQuery(out IntPtr stgQ, out IntPtr stgC))
+            {
+                _pdhEngStagingQuery = stgQ;
+                _pdhEngStagingCounter = stgC;
+            }
+        }
+        return true;
+    }
+
+    private bool TryReadPdhGpuMemory()
+    {
+        if (_pdhMemQuery == IntPtr.Zero || PdhCollectQueryData(_pdhMemQuery) != 0)
+        {
+            return false;
+        }
+
+        if (!TryFetchPdhArray(_pdhDedicatedCounter, out uint dedCount, out int stride))
+        {
+            return false;
+        }
+        for (uint i = 0; i < dedCount; i++)
+        {
+            IntPtr itemPtr = IntPtr.Add(_pdhBuf, (int)(i * (uint)stride));
+            if (!TryReadPdhEntry(itemPtr, out IntPtr namePtr, out double ded))
+            {
+                continue;
+            }
+            string name = Marshal.PtrToStringUni(namePtr);
+            string luid = string.IsNullOrEmpty(name) ? null : LuidOf(name);
+            if (luid is null) continue;
+            _gpuPerfResult.TryGetValue(luid, out (double Load, double DedicatedVram, double SharedVram) cur);
+            _gpuPerfResult[luid] = (cur.Load, cur.DedicatedVram + ded, cur.SharedVram);
+        }
+
+        if (!TryFetchPdhArray(_pdhSharedCounter, out uint shrCount, out stride))
+        {
+            return false;
+        }
+        for (uint i = 0; i < shrCount; i++)
+        {
+            IntPtr itemPtr = IntPtr.Add(_pdhBuf, (int)(i * (uint)stride));
+            if (!TryReadPdhEntry(itemPtr, out IntPtr namePtr, out double shr))
+            {
+                continue;
+            }
+            string name = Marshal.PtrToStringUni(namePtr);
+            string luid = string.IsNullOrEmpty(name) ? null : LuidOf(name);
+            if (luid is null) continue;
+            _gpuPerfResult.TryGetValue(luid, out (double Load, double DedicatedVram, double SharedVram) cur);
+            _gpuPerfResult[luid] = (cur.Load, cur.DedicatedVram, cur.SharedVram + shr);
+        }
+
+        return true;
+    }
+
+    private Dictionary<string, (double Load, double DedicatedVram, double SharedVram)> ReadGpuCounters()
+    {
+        _gpuPerfResult.Clear();
+        _nextGpuEngineSamples.Clear();
+        foreach (Dictionary<string, double> engDict in _engineLoadByLuid.Values)
+        {
+            engDict.Clear();
+        }
+
+        bool engineOk = TryReadPdhGpuEngine();
+        if (!engineOk)
+        {
+            EnsureWmiGpuFallback();
+        }
+
+        if (!engineOk && _gpuEngineSearcher is not null)
+        {
+            try
+            {
+                using ManagementObjectCollection results = _gpuEngineSearcher.Get();
+                foreach (ManagementBaseObject o in results)
+                {
+                    using (o)
+                    {
+                        string name = o["Name"] as string;
+                        if (string.IsNullOrEmpty(name))
+                        {
+                            continue;
+                        }
+
+                        ulong runTime = Convert.ToUInt64(o["RunningTime"], CultureInfo.InvariantCulture);
+                        ulong ts = Convert.ToUInt64(o["Timestamp_Sys100NS"], CultureInfo.InvariantCulture);
+                        _nextGpuEngineSamples[name] = (runTime, ts);
+
+                        if (!_lastGpuEngineSamples.TryGetValue(name, out (ulong RunningTime, ulong Timestamp) prev) ||
+                            ts <= prev.Timestamp || runTime < prev.RunningTime)
+                        {
+                            continue;
+                        }
+
+                        string luid = LuidOf(name);
+                        if (luid is null)
+                        {
+                            continue;
+                        }
+
+                        double dt = ts - prev.Timestamp;
+                        double dr = runTime - prev.RunningTime;
+                        double util = Math.Min(100.0, 100.0 * dr / dt);
+                        if (util <= 0)
+                        {
+                            continue;
+                        }
+
+                        string engine = EngineOf(name);
+                        if (!_engineLoadByLuid.TryGetValue(luid, out Dictionary<string, double> engines))
+                        {
+                            engines = new(StringComparer.OrdinalIgnoreCase);
+                            _engineLoadByLuid[luid] = engines;
+                        }
+                        engines.TryGetValue(engine, out double curEng);
+                        engines[engine] = curEng + util;
                     }
                 }
-                result[kv.Key] = (Math.Min(maxEngine, 100.0), 0, 0);
-            }
-        }
-        catch { }
 
-        try
+                _lastGpuEngineSamples.Clear();
+                foreach (KeyValuePair<string, (ulong RunningTime, ulong Timestamp)> kv in _nextGpuEngineSamples)
+                {
+                    _lastGpuEngineSamples[kv.Key] = kv.Value;
+                }
+
+                foreach (KeyValuePair<string, Dictionary<string, double>> kv in _engineLoadByLuid)
+                {
+                    if (kv.Value.Count == 0) continue;
+                    double maxEngine = 0;
+                    foreach (double engLoad in kv.Value.Values)
+                    {
+                        if (engLoad > maxEngine)
+                        {
+                            maxEngine = engLoad;
+                        }
+                    }
+                    _gpuPerfResult[kv.Key] = (Math.Min(maxEngine, 100.0), 0, 0);
+                }
+            }
+            catch { }
+        }
+
+        bool memOk = TryReadPdhGpuMemory();
+        if (!memOk)
         {
-            using ManagementObjectSearcher s = new(
-                "SELECT Name, DedicatedUsage, SharedUsage FROM Win32_PerfFormattedData_GPUPerformanceCounters_GPUAdapterMemory");
-            foreach (ManagementBaseObject o in s.Get())
-            {
-                string name = o["Name"] as string;
-                if (string.IsNullOrEmpty(name))
-                {
-                    continue;
-                }
-
-                string luid = LuidOf(name);
-                if (luid is null)
-                {
-                    continue;
-                }
-
-                double ded = Convert.ToDouble(o["DedicatedUsage"], CultureInfo.InvariantCulture);
-                double shr = Convert.ToDouble(o["SharedUsage"], CultureInfo.InvariantCulture);
-                result.TryGetValue(luid, out (double Load, double DedicatedVram, double SharedVram) cur);
-                result[luid] = (cur.Load, cur.DedicatedVram + ded, cur.SharedVram + shr);
-            }
+            EnsureWmiGpuFallback();
         }
-        catch { }
 
-        return result;
+        if (!memOk && _gpuMemSearcher is not null)
+        {
+            try
+            {
+                using ManagementObjectCollection results = _gpuMemSearcher.Get();
+                foreach (ManagementBaseObject o in results)
+                {
+                    using (o)
+                    {
+                        string name = o["Name"] as string;
+                        if (string.IsNullOrEmpty(name))
+                        {
+                            continue;
+                        }
+
+                        string luid = LuidOf(name);
+                        if (luid is null)
+                        {
+                            continue;
+                        }
+
+                        double ded = Convert.ToDouble(o["DedicatedUsage"], CultureInfo.InvariantCulture);
+                        double shr = Convert.ToDouble(o["SharedUsage"], CultureInfo.InvariantCulture);
+                        _gpuPerfResult.TryGetValue(luid, out (double Load, double DedicatedVram, double SharedVram) cur);
+                        _gpuPerfResult[luid] = (cur.Load, cur.DedicatedVram + ded, cur.SharedVram + shr);
+                    }
+                }
+            }
+            catch { }
+        }
+
+        return _gpuPerfResult;
     }
 
     private static string EngineOf(string instanceName)
@@ -737,9 +1107,9 @@ public sealed class SystemSensors : IDisposable
 
     /// <summary>
     /// Pulls the <c>luid_0xHHHHHHHH_0xLLLLLLLL</c> prefix out of a GPU
-    /// performance counter instance name.
+    /// performance counter instance name without intermediate array allocations.
     /// </summary>
-    private static string LuidOf(string instanceName)
+    private string LuidOf(string instanceName)
     {
         int i = instanceName.IndexOf("luid_", StringComparison.Ordinal);
         if (i < 0)
@@ -747,31 +1117,57 @@ public sealed class SystemSensors : IDisposable
             return null;
         }
 
-        string[] parts = instanceName.Substring(i).Split('_');
-        return parts.Length >= 3
-            ? string.Concat("luid_", parts[1], "_", parts[2])
-            : null;
+        // Fast path: match directly against known adapter LUIDs with zero allocations.
+        for (int a = 0; a < _adapters.Count; a++)
+        {
+            string known = _adapters[a].Luid;
+            if (!string.IsNullOrEmpty(known) &&
+                instanceName.Length - i >= known.Length &&
+                string.Compare(instanceName, i, known, 0, known.Length, StringComparison.OrdinalIgnoreCase) == 0 &&
+                (instanceName.Length == i + known.Length || instanceName[i + known.Length] == '_'))
+            {
+                return known;
+            }
+        }
+
+        int sep1 = instanceName.IndexOf('_', i + 5);
+        if (sep1 < 0) return null;
+        int sep2 = instanceName.IndexOf('_', sep1 + 1);
+        return sep2 < 0
+            ? instanceName.Substring(i)
+            : instanceName.Substring(i, sep2 - i);
     }
     #endregion
 
     /// <summary>
     /// Whole-system draw while on battery, in watts. Returns
-    /// <see langword="null"/> on AC, where there is nothing to measure.
+    /// <see langword="null"/> on AC, skipping the WMI query completely.
     /// </summary>
-    private static double? ReadBatteryWatts()
+    private double? ReadBatteryWatts()
     {
+        if (GetSystemPowerStatus(out SYSTEM_POWER_STATUS status) && status.ACLineStatus == 1)
+        {
+            return null;
+        }
+        _batterySearcher ??= new ManagementObjectSearcher(
+            new ManagementScope(@"root\WMI"),
+            new ObjectQuery("SELECT DischargeRate, Discharging FROM BatteryStatus"),
+            new EnumerationOptions { Rewindable = false, ReturnImmediately = true });
+
         try
         {
-            using ManagementObjectSearcher s = new(@"root\WMI",
-                "SELECT DischargeRate, Discharging FROM BatteryStatus");
-            foreach (ManagementBaseObject o in s.Get())
+            using ManagementObjectCollection results = _batterySearcher.Get();
+            foreach (ManagementBaseObject o in results)
             {
-                if (o["Discharging"] is bool d && d)
+                using (o)
                 {
-                    double mW = Convert.ToDouble(o["DischargeRate"], CultureInfo.InvariantCulture);
-                    if (mW > 0)
+                    if (o["Discharging"] is bool d && d)
                     {
-                        return mW / 1000.0;
+                        double mW = Convert.ToDouble(o["DischargeRate"], CultureInfo.InvariantCulture);
+                        if (mW > 0)
+                        {
+                            return mW / 1000.0;
+                        }
                     }
                 }
             }
@@ -787,8 +1183,38 @@ public sealed class SystemSensors : IDisposable
             return;
         }
         _disposed = true;
-        _cpuLoad?.Dispose();
         _cpuPerf?.Dispose();
-        _ramAvail?.Dispose();
+        foreach (var pair in _raplCounters.Values)
+        {
+            pair.Energy?.Dispose();
+            pair.Time?.Dispose();
+        }
+        _raplCounters.Clear();
+        _gpuEngineSearcher?.Dispose();
+        _gpuMemSearcher?.Dispose();
+        _batterySearcher?.Dispose();
+        if (_pdhMemQuery != IntPtr.Zero)
+        {
+            _ = PdhCloseQuery(_pdhMemQuery);
+            _pdhMemQuery = IntPtr.Zero;
+        }
+        if (_pdhEngQuery != IntPtr.Zero)
+        {
+            _ = PdhCloseQuery(_pdhEngQuery);
+            _pdhEngQuery = IntPtr.Zero;
+        }
+        if (_pdhEngStagingQuery != IntPtr.Zero)
+        {
+            _ = PdhCloseQuery(_pdhEngStagingQuery);
+            _pdhEngStagingQuery = IntPtr.Zero;
+        }
+        if (_pdhBuf != IntPtr.Zero)
+        {
+            Marshal.FreeHGlobal(_pdhBuf);
+            _pdhBuf = IntPtr.Zero;
+            _pdhBufSize = 0;
+        }
+        _igcl?.Dispose();
+        _etwFps?.Dispose();
     }
 }

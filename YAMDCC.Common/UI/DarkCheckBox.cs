@@ -12,7 +12,38 @@ namespace YAMDCC.Common.UI;
 /// </summary>
 public class DarkCheckBox : CheckBox
 {
+    private static readonly Pen s_disabledBorderPen = new(Color.FromArgb(50, 40, 48), 1.5f);
+    private static readonly SolidBrush s_disabledCheckedFill = new(Color.FromArgb(80, 20, 30));
+    private static readonly SolidBrush s_disabledUncheckedFill = new(Color.FromArgb(20, 20, 26));
+
+    private static readonly SolidBrush s_checkedHoverFill = new(Theme.AccentHover);
+    private static readonly SolidBrush s_checkedFill = new(Theme.Accent);
+    private static readonly Pen s_checkedHoverBorderPen = new(Color.FromArgb(255, 120, 145), 1.5f);
+    private static readonly Pen s_checkedBorderPen = new(Theme.Accent, 1.5f);
+
+    private static readonly SolidBrush s_uncheckedHoverFill = new(Theme.SurfaceHover);
+    private static readonly SolidBrush s_uncheckedFill = new(Theme.SurfaceAlt);
+    private static readonly Pen s_uncheckedHoverBorderPen = new(Theme.AccentHover, 1.5f);
+    private static readonly Pen s_uncheckedBorderPen = new(Theme.Border, 1.5f);
+
+    private static readonly Pen s_checkPen = CreateCheckPen(Color.White);
+    private static readonly Pen s_checkDisabledPen = CreateCheckPen(Color.FromArgb(170, 170, 170));
+
+    private static readonly Color s_disabledTextColor = Color.FromArgb(90, 90, 105);
+
+    private static Pen CreateCheckPen(Color color) => new(color, 2.2f)
+    {
+        StartCap = LineCap.Round,
+        EndCap = LineCap.Round,
+        LineJoin = LineJoin.Round,
+    };
+
     private bool IsHovered;
+    private Color _cachedBackColor = Color.Empty;
+    private SolidBrush _cachedBackBrush;
+    private Rectangle _cachedBoxRect;
+    private GraphicsPath _cachedBoxPath;
+    private readonly PointF[] _checkPoints = new PointF[3];
 
     public DarkCheckBox()
     {
@@ -26,6 +57,28 @@ public class DarkCheckBox : CheckBox
 
         Cursor = Cursors.Hand;
         BackColor = Color.Transparent;
+    }
+
+    public override Size GetPreferredSize(Size proposedSize)
+    {
+        Size textSize = TextRenderer.MeasureText(
+            Text,
+            Font,
+            Size.Empty,
+            TextFormatFlags.Left | TextFormatFlags.SingleLine);
+        return new Size(25 + textSize.Width + 8, Math.Max(20, textSize.Height + 4));
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _cachedBackBrush?.Dispose();
+            _cachedBackBrush = null;
+            _cachedBoxPath?.Dispose();
+            _cachedBoxPath = null;
+        }
+        base.Dispose(disposing);
     }
 
     protected override void OnMouseEnter(EventArgs eventargs)
@@ -54,72 +107,71 @@ public class DarkCheckBox : CheckBox
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
 
-        // Draw transparent or parent background
-        if (Parent != null)
+        // Walk up parent chain to find an opaque background so transparent
+        // container panels do not leave ghost pixels from previous tabs.
+        Color bgColor = Theme.Background;
+        Control p = Parent;
+        while (p != null)
         {
-            using Brush backBrush = new SolidBrush(Parent.BackColor);
-            g.FillRectangle(backBrush, ClientRectangle);
+            if (p.BackColor != Color.Transparent && p.BackColor.A == 255)
+            {
+                bgColor = p.BackColor;
+                break;
+            }
+            p = p.Parent;
         }
-        else
+
+        if (_cachedBackBrush == null || _cachedBackColor != bgColor)
         {
-            g.Clear(Theme.Background);
+            _cachedBackBrush?.Dispose();
+            _cachedBackColor = bgColor;
+            _cachedBackBrush = new SolidBrush(bgColor);
         }
+        g.FillRectangle(_cachedBackBrush, ClientRectangle);
 
         const int boxSize = 16;
         int boxY = (Height - boxSize) / 2;
         Rectangle boxRect = new(1, boxY, boxSize, boxSize);
 
-        Color boxBorder;
-        Color boxFill;
+        if (_cachedBoxPath == null || _cachedBoxRect != boxRect)
+        {
+            _cachedBoxPath?.Dispose();
+            _cachedBoxRect = boxRect;
+            _cachedBoxPath = GetRoundedRect(boxRect, 3);
+        }
+
+        SolidBrush boxFill;
+        Pen boxBorder;
 
         if (!Enabled)
         {
-            boxBorder = Color.FromArgb(50, 40, 48);
-            boxFill = Checked ? Color.FromArgb(80, 20, 30) : Color.FromArgb(20, 20, 26);
+            boxBorder = s_disabledBorderPen;
+            boxFill = Checked ? s_disabledCheckedFill : s_disabledUncheckedFill;
         }
         else if (Checked)
         {
             // Vivid Neon Red fill when enabled
-            boxFill = IsHovered ? Theme.AccentHover : Theme.Accent; // #FF1A3C / #FF3D5C
-            boxBorder = IsHovered ? Color.FromArgb(255, 120, 145) : Theme.Accent;
+            boxFill = IsHovered ? s_checkedHoverFill : s_checkedFill;
+            boxBorder = IsHovered ? s_checkedHoverBorderPen : s_checkedBorderPen;
         }
         else
         {
             // Recessed dark charcoal fill when unchecked
-            boxFill = IsHovered ? Color.FromArgb(28, 34, 46) : Theme.SurfaceAlt;
-            boxBorder = IsHovered ? Theme.AccentCyan : Theme.Border;
+            boxFill = IsHovered ? s_uncheckedHoverFill : s_uncheckedFill;
+            boxBorder = IsHovered ? s_uncheckedHoverBorderPen : s_uncheckedBorderPen;
         }
 
         // Draw box with subtle 3px rounded corners
-        using (GraphicsPath path = GetRoundedRect(boxRect, 3))
-        {
-            using (Brush fillBrush = new SolidBrush(boxFill))
-            {
-                g.FillPath(fillBrush, path);
-            }
-            using (Pen borderPen = new(boxBorder, 1.5f))
-            {
-                g.DrawPath(borderPen, path);
-            }
-        }
+        g.FillPath(boxFill, _cachedBoxPath);
+        g.DrawPath(boxBorder, _cachedBoxPath);
 
         // Draw crisp checkmark when Checked
         if (Checked)
         {
-            Color checkColor = Enabled ? Color.White : Color.FromArgb(170, 170, 170);
-            using Pen checkPen = new(checkColor, 2.2f)
-            {
-                StartCap = LineCap.Round,
-                EndCap = LineCap.Round,
-                LineJoin = LineJoin.Round
-            };
-
-            // Calculate checkmark points relative to boxRect
-            PointF p1 = new(boxRect.Left + 3.5f, boxRect.Top + 8.5f);
-            PointF p2 = new(boxRect.Left + 6.5f, boxRect.Top + 12.0f);
-            PointF p3 = new(boxRect.Left + 12.5f, boxRect.Top + 4.5f);
-
-            g.DrawLines(checkPen, new[] { p1, p2, p3 });
+            _checkPoints[0] = new PointF(boxRect.Left + 3.5f, boxRect.Top + 8.5f);
+            _checkPoints[1] = new PointF(boxRect.Left + 6.5f, boxRect.Top + 12.0f);
+            _checkPoints[2] = new PointF(boxRect.Left + 12.5f, boxRect.Top + 4.5f);
+            g.DrawLines(Enabled ? s_checkPen : s_checkDisabledPen, _checkPoints);
         }
 
         // Draw label text
@@ -129,7 +181,7 @@ public class DarkCheckBox : CheckBox
         Color textColor;
         if (!Enabled)
         {
-            textColor = Color.FromArgb(90, 90, 105);
+            textColor = s_disabledTextColor;
         }
         else if (Checked)
         {
@@ -141,7 +193,7 @@ public class DarkCheckBox : CheckBox
             textColor = IsHovered ? Color.White : Theme.TextMuted; // #A0A0B2
         }
 
-        TextFormatFlags flags = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine;
+        const TextFormatFlags flags = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine;
         TextRenderer.DrawText(g, Text, Font, textRect, textColor, flags);
     }
 

@@ -206,16 +206,15 @@ internal static class Program
             }
         }
 
-        // --overlay / --osd / --minimized startup options
-        bool overlay = false, osd = false, minimized = false;
+        // --overlay / --minimized startup options
+        bool overlay = false, minimized = false;
         foreach (string a in args ?? [])
         {
             string arg = a.TrimStart('-', '/').ToLowerInvariant();
             if (arg == "overlay") { overlay = true; }
-            else if (arg == "osd") { osd = true; }
             else if (arg is "minimized" or "tray" or "min" or "m") { minimized = true; }
         }
-        Application.Run(new MainForm(overlay, osd, minimized));
+        Application.Run(new MainForm(overlay, minimized));
     }
 
     [DllImport("User32")]
