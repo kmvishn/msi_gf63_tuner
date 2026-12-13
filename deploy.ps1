@@ -162,7 +162,7 @@ if (Test-Path $legacyCommonCfg) {
 $commonXml = @"
 <?xml version="1.0" encoding="utf-8"?>
 <CommonConfig xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" Ver="1">
-	<LogLevel>Debug</LogLevel>
+	<LogLevel>Info</LogLevel>
 	<UseWMI2>true</UseWMI2>
 	<DisableFBOnExit>true</DisableFBOnExit>
 	<AutoUpdateAsked>true</AutoUpdateAsked>
