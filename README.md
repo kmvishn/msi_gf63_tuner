@@ -2,7 +2,7 @@
 
 A lightweight, high-performance fan control, hardware tuning, system optimization, and telemetry suite built specifically for the **MSI Thin GF63 12HW** (`MS-16R7`), completely replacing MSI Center, Afterburner, and RTSS.
 
-**~950 MB MSI Center bloat -> ~2.5 MB Standalone Single Binary (~2.9 MB Setup Installer). 100% Driverless. Zero Kernel Drivers. Zero Injection.**
+**~950 MB MSI Center bloat -> 2.91 MB. 100% Driverless. Zero Kernel Drivers. Zero Injection.**
 
 ---
 
@@ -29,7 +29,7 @@ A lightweight, high-performance fan control, hardware tuning, system optimizatio
 
 ## Key Highlights
 
-* **Single Standalone Executable (`msi_gf63_tuner.exe`):** No loose companion DLLs, no extra EXEs, and no separate background Windows service needed. All dependencies and the embedded fan engine are ILRepacked into a ~2.5 MB portable executable (~2.9 MB Inno Setup installer, ~1.4 MB standalone ZIP).
+* **Single Standalone Executable (`msi_gf63_tuner.exe`):** No loose companion DLLs, no extra EXEs, and no separate background Windows service needed. All dependencies and the embedded fan engine are ILRepacked into a 2.46 MB portable executable (2.91 MB Inno Setup installer, 1.40 MB standalone ZIP).
 * **100% Driverless ACPI Control (WMI2):** Talks to the Embedded Controller through MSI's native `MSI_ACPI` WMI interface (`root\WMI`). Zero kernel drivers (`WinRing0.sys` / `RTCore64.sys`), so Windows Defender and anti-cheat stay clean.
 * **Zero-Injection ETW FPS & 1% Low Telemetry:** Tracks live foreground application **Average FPS**, **1% Low FPS**, and **Peak FPS** directly via native Windows ETW Present events (`Microsoft-Windows-DXGI` / `D3D9`) with zero RTSS/DLL hooking.
 * **Low-Overhead Sensor Engine (`8-13 ms` Steady-State):**
