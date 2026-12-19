@@ -385,7 +385,53 @@ $telemetryPackages = @(
     "com.google.android.feedback",
     "com.google.android.printservice.recommendation",
     "com.google.android.apps.wellbeing",
-    "com.google.android.as"     # Android System Intelligence (Live Caption, Smart Reply, etc.)
+    "com.google.android.as",    # Android System Intelligence (Live Caption, Smart Reply, etc.)
+
+    # Fresh ColorOS 17.0.2 Preloads (remove any line you use)
+    "com.facebook.katana",
+    "com.myntra.android",
+    "com.fitbit.FitbitMobile",
+    "com.oneplus.brickmode",                  # Zen Space
+    "com.google.android.apps.subscriptions.red", # Google One
+    "com.google.android.apps.chromecast.app", # Google Home
+    "com.google.android.apps.youtube.music",  # Stock YT Music
+    "andes.oplus.documentsreader",            # OPPO Docs Reader
+    "com.coloros.onekeylockscreen",           # One-key lock shortcut
+    "com.coloros.translate",                  # OPPO Translate
+    "com.oplus.ai.magicstudio",               # AI Studio (separate from Gallery AI Editor)
+
+    # Optional Google & ColorOS Extras (comment out any you use)
+    "com.android.hotwordenrollment.okgoogle",
+    "com.android.hotwordenrollment.xgoogle",
+    "com.google.android.apps.bard",           # Gemini
+    "com.google.android.googlequicksearchbox",# Google app / Circle to Search
+    "com.google.android.youtube",             # Stock YouTube
+    "com.google.android.apps.photos",         # Google Photos
+    "com.google.android.apps.tachyon",        # Google Meet
+    "com.google.android.apps.nbu.files",      # Files by Google
+    "com.google.android.apps.nbu.paisa.user", # Google Pay
+    "com.google.android.apps.walletnfcrel",   # Google Wallet
+    "com.google.android.apps.safetyhub",      # Personal Safety
+    "com.google.android.apps.restore",        # Data Restore Tool
+    "com.google.android.projection.gearhead", # Android Auto
+    "com.google.ar.core",                     # ARCore
+    "com.google.android.partnersetup",
+    "com.coloros.childrenspace",              # Kid Space
+    "com.coloros.floatassistant",             # Assistive Ball
+    "com.oplus.omoji",                        # Omoji avatars
+    "com.heytap.browser",                     # OPPO Browser
+    "com.heytap.cloud",                       # HeyTap Cloud
+    "com.heytap.market",                      # App Market (falls back to mute if refused)
+    "com.oppo.quicksearchbox",                # Global Search
+    "com.oplus.themestore",                   # Theme Store (kept if ColorOS refuses disable)
+
+    # Extra ColorOS 17 AI & Unused Connectivity (com.oplus.cosa kept for gaming; com.oplus.aiunit stays protected)
+    "com.google.android.aicore",              # Gemini Nano on-device runtime
+    "com.google.android.as.oss",              # Private Compute Services (companion to com.google.android.as)
+    "com.oplus.aiwriter",                     # AI Writer floating buttons
+    "com.coloros.accessibilityassistant",     # Smart Sidebar AI scan assistant
+    "com.coloros.colordirectservice",         # Direct Service contextual shortcuts
+    "com.oplus.beaconlink"                    # Offline BT walkie-talkie
 )
 
 # Preinstalled non-Play app stores to silence (Notifications revoked + USER_FIXED + restricted bucket)

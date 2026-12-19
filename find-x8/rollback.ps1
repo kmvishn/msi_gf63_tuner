@@ -132,7 +132,26 @@ $packagesToEnable = if ($hasSnapshot) {
         "com.heytap.colorfulengine", "com.heytap.pictorial", "com.heytap.store",
         "com.nearme.gamecenter", "com.finshell.fin",
         "com.google.android.feedback", "com.google.android.printservice.recommendation",
-        "com.google.android.apps.wellbeing", "com.google.android.as"
+        "com.google.android.apps.wellbeing", "com.google.android.as",
+        "com.facebook.katana", "com.myntra.android", "com.fitbit.FitbitMobile",
+        "com.oneplus.brickmode", "com.google.android.apps.subscriptions.red",
+        "com.google.android.apps.chromecast.app", "com.google.android.apps.youtube.music",
+        "andes.oplus.documentsreader", "com.coloros.onekeylockscreen",
+        "com.coloros.translate", "com.oplus.ai.magicstudio",
+        "com.android.hotwordenrollment.okgoogle", "com.android.hotwordenrollment.xgoogle",
+        "com.google.android.apps.bard", "com.google.android.googlequicksearchbox",
+        "com.google.android.youtube", "com.google.android.apps.photos",
+        "com.google.android.apps.tachyon", "com.google.android.apps.nbu.files",
+        "com.google.android.apps.nbu.paisa.user", "com.google.android.apps.walletnfcrel",
+        "com.google.android.apps.safetyhub", "com.google.android.apps.restore",
+        "com.google.android.projection.gearhead", "com.google.ar.core",
+        "com.google.android.partnersetup", "com.coloros.childrenspace",
+        "com.coloros.floatassistant", "com.oplus.omoji", "com.heytap.browser",
+        "com.heytap.cloud", "com.heytap.market", "com.oppo.quicksearchbox",
+        "com.oplus.themestore",
+        "com.google.android.aicore", "com.google.android.as.oss",
+        "com.oplus.aiwriter", "com.coloros.accessibilityassistant",
+        "com.coloros.colordirectservice", "com.oplus.beaconlink"
     )
 }
 
@@ -343,7 +362,15 @@ if ($DryRun) {
 
         $tracedVal = if ([string]::IsNullOrWhiteSpace($prev.persist_traced_enable)) { "1" } else { $prev.persist_traced_enable }
         $null = Invoke-AdbShell "setprop persist.traced.enable $tracedVal"
-    } else {
+    }
+    if ($hasSnapshot -and $snapshot.dozeWhitelistRemoved) {
+        foreach ($wlPkg in @($snapshot.dozeWhitelistRemoved)) {
+            if ($wlPkg -and ($installedPackages -contains $wlPkg)) {
+                $null = Invoke-AdbShell "dumpsys deviceidle whitelist +$wlPkg"
+            }
+        }
+    }
+    if (-not ($hasSnapshot -and $snapshot.previousSettings)) {
         $null = Invoke-AdbShell "settings delete global device_idle_constants"
         $null = Invoke-AdbShell "settings delete global send_action_app_error"
         $null = Invoke-AdbShell "settings put global private_dns_mode opportunistic"
