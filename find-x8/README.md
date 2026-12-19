@@ -16,8 +16,8 @@ Designed specifically for **daily-driver devices upgraded over-the-air (OTA) acr
 - [4. Silencing Non-Play App Stores (ColorOS 17 Fix)](#4-silencing-non-play-app-stores-coloros-17-fix)
 - [5. Quick-Doze & Standby Battery Tuning](#5-quick-doze--standby-battery-tuning)
 - [6. App Standby Buckets (Restricted Mode)](#6-app-standby-buckets-restricted-mode)
-- [7. Network & Ad-Blocking (Private DNS)](#7-network--ad-blocking-private-dns)
-- [8. Kernel & Profiling Overhead Suppression](#8-kernel--profiling-overhead-suppression)
+- [7. Network, Scanning & Ad-Blocking (Private DNS)](#7-network-scanning--ad-blocking-private-dns)
+- [8. Kernel, Freezer & Profiling Overhead Suppression](#8-kernel-freezer--profiling-overhead-suppression)
 - [9. Hardware & ColorOS Settings Recommendations](#9-hardware--coloros-settings-recommendations)
 - [10. Automated Scripts (`tune.ps1` & `rollback.ps1`)](#10-automated-scripts-tuneps1--rollbackps1)
 - [11. Post-Reboot Verification Checklist](#11-post-reboot-verification-checklist)
@@ -31,7 +31,7 @@ Designed specifically for **daily-driver devices upgraded over-the-air (OTA) acr
 - **Memory & Storage:** 12GB / 16GB LPDDR5X RAM + UFS 4.0 Storage
 - **Battery:** 5630 mAh Silicon-Carbon Glacier Battery
 - **OS Baseline:** Android 17 / ColorOS 17 (Target SDK 37, Linux Kernel 6.6)
-- **Upgrade History:** Maintained continuously from ColorOS 15 to Android 17 without a factory reset.
+- **Upgrade History:** Verified across both ColorOS 15 → 17 OTA upgrades and a clean ColorOS 17.0.2 factory reset (`CPH2651IN`).
 
 ---
 
@@ -43,7 +43,11 @@ Designed specifically for **daily-driver devices upgraded over-the-air (OTA) acr
    - `com.coloros.pictorial` is explicitly protected (disabling/removing it breaks ColorOS lock-screen settings).
    - `com.heytap.mcs` is explicitly protected (required by HeyTap Cloud, Quick Pairing, and App Market).
    - `com.oplus.statistics.rom` is intentionally left enabled because `com.oplus.mediacontroller` declares it as a dependency on ColorOS.
-5. **Exact State-Snapshot Rollback:** `tune.ps1` writes `state-snapshot.json` before modifying settings, standby buckets, or notification permissions—so `rollback.ps1` never re-enables apps that were already off beforehand and restores your exact prior buckets and Private DNS mode.
+   - `com.oplus.aiunit` is explicitly protected (required for ColorOS Gallery AI Editor and lockscreen depth-effect wallpapers).
+   - `com.oplus.metis` is explicitly protected (core context/event engine tied to Calendar, Wallet, and SystemUI widgets).
+   - `com.oplus.obrain` & `com.oplus.powermonitor` are intentionally omitted so ColorOS **Settings → Battery** usage graphs stay accurate.
+   - `com.oplus.cosa` is left enabled for Game Space / gaming frame & touch hooks (e.g., Free Fire MAX).
+5. **Exact State-Snapshot Rollback:** `tune.ps1` writes `state-snapshot.json` (preserving prior keys across re-runs) before modifying settings, standby buckets, AppOps, Doze whitelist entries, or notification permissions—so `rollback.ps1` never re-enables apps that were already off beforehand and restores your exact prior state.
 
 ---
 
@@ -53,12 +57,14 @@ Designed specifically for **daily-driver devices upgraded over-the-air (OTA) acr
 | :--- | :--- | :--- |
 | **Performance** | Force AOT Compilation (`speed-profile`) | Eradicates JIT CPU overhead and micro-stutters post-OTA upgrade |
 | **Storage** | Safe Cache Trim (`pm trim-caches 999G`) | Purges stale OS upgrade temporary caches and extraction blobs |
-| **Standby Battery** | Quick-Doze Acceleration | Enters light sleep in 1 min, deep sleep in 5 min (vs stock 30 min) |
-| **Background Churn** | Standby Bucket 45 (Restricted) | Forbids background activity on shopping, travel, and idle secondary apps |
-| **Telemetry & Ads** | Freezes push-ad daemons, feeds & loggers | Halts background logging, Lock Screen Magazine (`com.heytap.pictorial`), and promo spam |
-| **App Store Nags** | Revokes + locks `POST_NOTIFICATIONS` | Silences App Market / Game Center / Indus Appstore even where ColorOS blocks `appops` |
-| **Network & Privacy**| System-Wide Private DNS (AdGuard) | Blocks in-app ads and tracking beacons without VPN battery overhead |
-| **Kernel Latency** | Disables Perfetto Traced Probes | Frees up continuous kernel tracepoint monitoring and memory buffers |
+| **Standby Battery** | Quick-Doze Acceleration + Whitelist Trim | Enters light sleep in 1 min, deep sleep in 1–5 min, drops unused Doze whitelist entries |
+| **Background Churn** | Standby Bucket 45 + `RUN_ANY_IN_BACKGROUND` | Restricts background activity on shopping, travel, and idle secondary apps |
+| **Radios & Scanning** | Disables always-on Wi-Fi/BLE scan & smart switch | Stops background scanning, `auto_wifi`, `oplus_customize_wifi_smart_connect`, and keeps cell data sleeping on Wi-Fi |
+| **App Freezer** | `cached_apps_freezer=enabled` + Adaptive Battery | Suspends cached apps with zero CPU instead of churning or cold-relaunching |
+| **Telemetry & Ads** | Freezes push-ad daemons, AI extras, feeds & loggers | Halts background logging, Privacy Sandbox ad services, Lock Screen Magazine, and partner stubs |
+| **App Store Nags** | Revokes + locks `POST_NOTIFICATIONS` | Silences App Market / Game Center / Indus Appstore where shell permissions permit |
+| **Network & Privacy**| Private DNS (AdGuard) + Ad-Tracking flags | Blocks in-app ads/trackers without VPN overhead; sets `limit_ad_tracking=1` & zeroes `advertising_id` |
+| **Kernel Latency** | Disables Perfetto Traced & Activity-Start Logs | Frees continuous kernel tracepoint monitoring and diagnostic logging buffers |
 
 ---
 
@@ -92,31 +98,71 @@ Tells Android's `PackageManagerService` to safely sweep temporary installation a
 Frozen using `pm disable-user --user 0 <package>`:
 
 ```bash
-# ColorOS Diagnostic & ROM Telemetry
+# ColorOS / OPlus Diagnostics, AI Engines & Telemetry
 adb shell pm disable-user --user 0 com.oplus.logkit
 adb shell pm disable-user --user 0 com.debug.loggerui
 adb shell pm disable-user --user 0 com.oplus.postmanservice
 adb shell pm disable-user --user 0 com.oplus.trafficmonitor
 adb shell pm disable-user --user 0 com.oplus.onetrace
+adb shell pm disable-user --user 0 com.oplus.crashbox
+adb shell pm disable-user --user 0 com.oplus.dmp
+adb shell pm disable-user --user 0 com.oplus.aimemory
+adb shell pm disable-user --user 0 com.oplus.deepthinker
+adb shell pm disable-user --user 0 com.opos.ads
+adb shell pm disable-user --user 0 com.heytap.habit.analysis
+adb shell pm disable-user --user 0 com.oppo.criticallog
+adb shell pm disable-user --user 0 com.oppo.ScoreAppMonitor
+
+# Preinstalled Meta & Windows Stubs (keep microsoft.appmanager if using Link to Windows)
+adb shell pm disable-user --user 0 com.facebook.appmanager
+adb shell pm disable-user --user 0 com.facebook.services
+adb shell pm disable-user --user 0 com.facebook.system
+adb shell pm disable-user --user 0 com.microsoft.appmanager
 
 # Promotional Engines, Feeds & Partner Preloads
 adb shell pm disable-user --user 0 com.oplus.member
 adb shell pm disable-user --user 0 com.oplus.tips
 adb shell pm disable-user --user 0 com.oplus.contentportal
 adb shell pm disable-user --user 0 com.oplus.upgradeguide
+adb shell pm disable-user --user 0 com.coloros.operationManual
+adb shell pm disable-user --user 0 com.redteamobile.roaming
 adb shell pm disable-user --user 0 com.heytap.colorfulengine
 adb shell pm disable-user --user 0 com.heytap.pictorial
 adb shell pm disable-user --user 0 com.heytap.store
 adb shell pm disable-user --user 0 com.nearme.gamecenter
 adb shell pm disable-user --user 0 com.finshell.fin
 
-# Google Telemetry & Background Scanners
+# Google Telemetry, Ad Services & System Loggers
 adb shell pm disable-user --user 0 com.google.android.feedback
 adb shell pm disable-user --user 0 com.google.android.printservice.recommendation
 adb shell pm disable-user --user 0 com.google.android.apps.wellbeing
+adb shell pm disable-user --user 0 com.google.android.as
+adb shell pm disable-user --user 0 com.google.android.as.oss
+adb shell pm disable-user --user 0 com.google.android.aicore
+adb shell pm disable-user --user 0 com.google.android.adservices.api
+adb shell pm disable-user --user 0 com.android.traceur
+adb shell pm disable-user --user 0 com.android.devicediagnostics
+adb shell pm disable-user --user 0 com.mediatek.gnssdebugreport
+
+# ColorOS 17.0.2 Fresh-Reset Preloads & AI/Utility Extras (comment out any you use in tune.ps1)
+# com.facebook.katana, com.myntra.android, com.fitbit.FitbitMobile, com.oneplus.brickmode,
+# com.google.android.apps.subscriptions.red, com.google.android.apps.chromecast.app,
+# com.google.android.apps.youtube.music, andes.oplus.documentsreader, com.coloros.onekeylockscreen,
+# com.coloros.translate, com.oplus.ai.magicstudio, com.oplus.aiwriter,
+# com.coloros.accessibilityassistant, com.coloros.colordirectservice, com.oplus.beaconlink
+
+# Optional Google & ColorOS Extras (comment out any you use in tune.ps1)
+# com.android.hotwordenrollment.okgoogle, com.android.hotwordenrollment.xgoogle,
+# com.google.android.apps.bard, com.google.android.googlequicksearchbox (clear default Assistant role first),
+# com.google.android.youtube, com.google.android.apps.photos, com.google.android.apps.tachyon,
+# com.google.android.apps.nbu.files, com.google.android.apps.nbu.paisa.user, com.google.android.apps.walletnfcrel,
+# com.google.android.apps.safetyhub, com.google.android.apps.restore, com.google.android.projection.gearhead,
+# com.google.ar.core, com.google.android.partnersetup, com.coloros.childrenspace, com.coloros.floatassistant,
+# com.oplus.omoji, com.heytap.browser, com.heytap.cloud, com.heytap.market, com.oppo.quicksearchbox,
+# com.oplus.themestore
 ```
 
-*(Note: ColorOS 17 blocks disabling certain protected system apps like `com.heytap.market`, `com.heytap.htms`, `com.coloros.assistantscreen`, `com.nearme.instant.platform`, `com.oplus.olc`, and `com.oplus.stdid` with `new state: default` or a root error. `tune.ps1` handles refusals cleanly and silences `com.heytap.market` in Step 4 instead.)*
+*(Note: ColorOS 17.0.2 skips uninstalled regional packages automatically, protects `com.google.android.googlequicksearchbox` while it holds the default Digital Assistant role, and may refuse disabling `com.oplus.themestore` / `com.heytap.market` with `new state: default`. On a fresh reset, if `com.heytap.colorfulengine` causes Flux/depth lockscreen quirks, re-enable just that package.)*
 
 ---
 
@@ -130,6 +176,8 @@ adb shell pm set-permission-flags com.heytap.market android.permission.POST_NOTI
 adb shell am set-standby-bucket com.heytap.market restricted
 ```
 Applied to installed non-Play stores (`com.heytap.market`, `com.oppo.market`, `com.nearme.gamecenter` if disable was refused, and `com.indus.appstore`). Never touches Google Play Store (`com.android.vending`).
+
+*(On ColorOS 17.0.2, shell `uid 2000` also hits `SecurityException: REVOKE_RUNTIME_PERMISSIONS` / `MANAGE_APP_OPS_MODES` unless **Developer options → Disable permission monitoring** is temporarily switched ON. Without that toggle, silence App Market / Theme Store notifications directly in **Settings → Apps**.)*
 
 ---
 
@@ -148,17 +196,28 @@ adb shell "settings put global device_idle_constants light_after_inactive_to=600
 - `inactive_to=300000`: Deep Doze begins after **5 minutes** of stillness (down from 30 mins).
 - `sensing_to=0, locating_to=0`: Eliminates battery-wasting GPS/sensor checks before sleeping.
 - **Robustness Guarantee:** High-priority FCM push notifications (WhatsApp, Telegram, Phone calls, SMS, Banking alerts) bypass Doze automatically. Morning alarms and timers remain 100% reliable.
+- **Note on ColorOS 17.0.2:** `dumpsys deviceidle` on this build natively enforces an even faster `1 min` `inactive_to` / `idle_after_inactive_to`.
+
+### Doze Whitelist Cleanup
+Removes unnecessary entries from the user Doze whitelist (restored automatically by `rollback.ps1`):
+```bash
+adb shell dumpsys deviceidle whitelist -app.revanced.manager.flutter
+adb shell dumpsys deviceidle whitelist -com.oplus.vip
+adb shell dumpsys deviceidle whitelist -com.coloros.activation
+adb shell dumpsys deviceidle whitelist -com.android.providers.partnerbookmarks
+```
 
 ---
 
 ## 6. App Standby Buckets (Restricted Mode)
 
-Instead of uninstalling or disabling secondary apps, we assign them to Android's **Restricted Standby Bucket (Level 45)**:
+Instead of uninstalling or disabling secondary apps, we assign them to Android's **Restricted Standby Bucket (Level 45)** and set `RUN_ANY_IN_BACKGROUND ignore` (plus `BOOT_COMPLETED ignore` if supported by the ROM; ColorOS 17.0.2 does not expose `BOOT_COMPLETED` as an AppOp, so `tune.ps1` probes it automatically):
 
 ```bash
 adb shell am set-standby-bucket <package_name> restricted
+adb shell cmd appops set <package_name> RUN_ANY_IN_BACKGROUND ignore
 ```
-*(Apps currently in bucket `5` / `exempted` or `50` / `never` are skipped automatically.)*
+*(Apps currently in bucket `5` / `exempted` or `50` / `never` are skipped for standby bucket changes—freshly installed unopened apps stay in `never` until opened. Setting `cmd appops` over ADB on ColorOS 17.0.2 requires temporarily enabling **Developer options → Disable permission monitoring**.)*
 
 ### What this does:
 - The app is blocked from running background jobs, acquiring background wakelocks, or polling the network when not on screen.
@@ -175,25 +234,43 @@ adb shell am set-standby-bucket <package_name> restricted
 
 ---
 
-## 7. Network & Ad-Blocking (Private DNS)
+## 7. Network, Scanning & Ad-Blocking (Private DNS)
 
 ```bash
+# AdGuard Private DNS
 adb shell settings put global private_dns_mode hostname
 adb shell settings put global private_dns_specifier dns.adguard-dns.com
+
+# Disable background Wi-Fi / BLE scanning & aggressive radio switching
+adb shell settings put global wifi_scan_always_enabled 0
+adb shell settings put global ble_scan_always_enabled 0
+adb shell settings put global mobile_data_always_on 0
+adb shell settings put global oplus_customize_wifi_smart_connect 0
+adb shell settings put global auto_wifi 0
+
+# Best-effort ad-tracking flags (GMS also has its own toggle in Privacy > Ads)
+adb shell settings put secure limit_ad_tracking 1
+adb shell settings put secure advertising_id 00000000-0000-0000-0000-000000000000
 ```
-- Operates natively at the OS network stack with zero VPN daemon overhead.
+- Private DNS operates natively at the OS network stack with zero VPN daemon overhead.
 - *Can be toggled anytime in:* **Settings > Connection & sharing > Private DNS**.
+- `mobile_data_always_on=0` lets cellular data sleep while on Wi-Fi (adds ~0.5–1 s reconnect delay when leaving Wi-Fi).
 
 ---
 
-## 8. Kernel & Profiling Overhead Suppression
+## 8. Kernel, Freezer & Profiling Overhead Suppression
 
 ```bash
 adb shell setprop persist.traced.enable 0
 adb shell settings put global send_action_app_error 0
+adb shell settings put global activity_starts_logging_enabled 0
+adb shell settings put global cached_apps_freezer enabled
+adb shell settings put global adaptive_battery_management_enabled 1
 ```
 - Disables continuous Perfetto kernel tracepoint monitoring (`traced`, `traced_probes`) after reboot.
-- Stops background packaging and dispatch of diagnostic crash telemetry.
+- Stops background crash telemetry and activity-start diagnostic logging.
+- Ensures Android's cgroup `cached_apps_freezer` suspends cached apps at near-zero CPU alongside Adaptive Battery.
+- *(The Dimensity 9400 runs MediaTek's `sugov_ext` governor + OPPO's Tidal Engine in SELinux-enforced vendor/kernel space — no root/ADB tuning is needed or recommended.)*
 
 ---
 
@@ -201,19 +278,23 @@ adb shell settings put global send_action_app_error 0
 
 1. **Virtual RAM / RAM Expansion -> OFF (`persist.sys.oplus.nandswap = false`):**
    With 12GB/16GB LPDDR5X RAM, NAND swap adds flash wear and micro-stutters.
-2. **Smart 5G -> ENABLED:**
-   *Settings > Mobile network > More settings > Smart 5G*.
-3. **Screen Colour Mode -> NATURAL:**
+2. **Smart 5G -> ENABLED (or 4G/LTE preferred in weak-signal indoors):**
+   *Settings > Mobile network > More settings > Smart 5G*. Also enable **Wi-Fi Calling** indoors.
+3. **Refresh Rate, Dark Mode & Wallpaper:**
+   *Settings > Display & brightness* -> **Auto-select** (balanced) or **Standard 60 Hz** (max battery backup), **Dark Mode ON**, **Auto-brightness ON**, **30s timeout**, **AOD** set to *Tap-to-show* / *Off*, and prefer a **static wallpaper** over the default animated video wallpaper.
+4. **Sleep Standby Optimization & Charging Limit:**
+   *Settings > Battery > Advanced settings > Sleep Standby Optimization* -> **ON**, plus **Smart Charging** or **80% Charge Limit**.
+5. **Screen Colour Mode -> NATURAL:**
    *Settings > Display & brightness > Screen colour mode > Natural*.
-4. **App Market Post-Install Ad Screen & Hot Apps -> OFF:**
+6. **App Market Post-Install Ad Screen & Hot Apps -> OFF:**
    *App Market > Settings* -> turn off **"Security test for apps not from App Market"** (removes the ad/recommendation screen after every Play Store install) and **"Hot apps & hot games"**, then long-press and remove any sponsored `Apps` / `Games` shortcut tiles on the home screen. *(Or pass `-CleanAppMarketUI` to `tune.ps1` while the phone is unlocked.)*
-5. **Lock Screen Magazine & Recommendations -> OFF:**
+7. **Lock Screen Magazine & Recommendations -> OFF:**
    - *Settings > Wallpapers & style > Lock screen magazine* -> **Off**
    - Long-press home screen > *Home screen settings > App suggestions* -> **Off**
-   - *Settings > Additional settings > Get recommendations* (or *Privacy > Ads & privacy*) -> **Off**
-6. **Snappier UI without Developer Options:**
+   - *Settings > Security & privacy > Privacy > Ads* -> **Delete advertising ID**
+8. **Snappier UI without Developer Options:**
    *Settings > Accessibility > Remove animations* works even after Developer Options is switched off (unlike Developer Options animation scales, which ColorOS resets).
-7. **Developer Options -> TURN OFF AFTER TUNING:**
+9. **Developer Options -> TURN OFF AFTER TUNING:**
    Turning off Developer Options does **NOT** undo any of these ADB changes, and prevents banking/UPI apps from flagging developer mode.
 
 ---
@@ -246,10 +327,11 @@ After restarting once and turning **Developer Options** back off, verify:
 - [ ] Unlock works (PIN, fingerprint, face) & lock screen shows a clean wallpaper
 - [ ] Make and receive a phone call & SMS
 - [ ] Mobile data, Wi-Fi, and Bluetooth work normally
-- [ ] Camera (photo + video) and Gallery open properly
+- [ ] Camera (photo + video), Gallery AI Editor, and lockscreen depth-effect wallpaper work properly
 - [ ] Messaging notifications arrive on time
 - [ ] Play Store opens without App Market post-install ad screens
 - [ ] Banking and UPI apps open normally
+- [ ] **Settings → Battery** usage graph still updates normally (`com.oplus.obrain` & `com.oplus.powermonitor` kept enabled)
 
 ---
 
@@ -265,12 +347,26 @@ adb shell pm enable <package_name>
 adb shell pm clear-permission-flags com.heytap.market android.permission.POST_NOTIFICATIONS user-set user-fixed
 adb shell pm grant com.heytap.market android.permission.POST_NOTIFICATIONS
 
-# Reset Standby Bucket to Automatic
+# Reset Standby Bucket & AppOps to default
 adb shell am set-standby-bucket <package_name> active
+adb shell cmd appops set <package_name> RUN_ANY_IN_BACKGROUND default
 
-# Reset Doze & crash reporting parameters to factory stock
+# Reset Doze, scanning, freezer & logging parameters to factory stock
 adb shell settings delete global device_idle_constants
 adb shell settings delete global send_action_app_error
+adb shell settings put global wifi_scan_always_enabled 1
+adb shell settings put global ble_scan_always_enabled 1
+adb shell settings put global mobile_data_always_on 1
+adb shell settings put global oplus_customize_wifi_smart_connect 1
+adb shell settings put global auto_wifi 1
+adb shell settings delete global cached_apps_freezer
+adb shell settings delete global activity_starts_logging_enabled
+adb shell settings delete global adaptive_battery_management_enabled
+adb shell settings delete secure limit_ad_tracking
+adb shell settings delete secure advertising_id
+
+# Re-add a removed Doze whitelist entry
+adb shell dumpsys deviceidle whitelist +<package_name>
 
 # Reset Private DNS to Automatic
 adb shell settings put global private_dns_mode opportunistic
