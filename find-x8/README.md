@@ -44,6 +44,7 @@ Designed specifically for **daily-driver devices upgraded over-the-air (OTA) acr
    - `com.heytap.mcs` is explicitly protected (required by HeyTap Cloud, Quick Pairing, and App Market).
    - `com.oplus.statistics.rom` is intentionally left enabled because `com.oplus.mediacontroller` declares it as a dependency on ColorOS.
    - `com.oplus.aiunit` is explicitly protected (required for ColorOS Gallery AI Editor and lockscreen depth-effect wallpapers).
+   - `com.heytap.colorfulengine` is explicitly protected (required for ColorOS 17 Wallpapers & style / Flux themes).
    - `com.oplus.metis` is explicitly protected (core context/event engine tied to Calendar, Wallet, and SystemUI widgets).
    - `com.oplus.obrain` & `com.oplus.powermonitor` are intentionally omitted so ColorOS **Settings → Battery** usage graphs stay accurate.
    - `com.oplus.cosa` is left enabled for Game Space / gaming frame & touch hooks (e.g., Free Fire MAX).
@@ -126,7 +127,6 @@ adb shell pm disable-user --user 0 com.oplus.contentportal
 adb shell pm disable-user --user 0 com.oplus.upgradeguide
 adb shell pm disable-user --user 0 com.coloros.operationManual
 adb shell pm disable-user --user 0 com.redteamobile.roaming
-adb shell pm disable-user --user 0 com.heytap.colorfulengine
 adb shell pm disable-user --user 0 com.heytap.pictorial
 adb shell pm disable-user --user 0 com.heytap.store
 adb shell pm disable-user --user 0 com.nearme.gamecenter
@@ -162,7 +162,7 @@ adb shell pm disable-user --user 0 com.mediatek.gnssdebugreport
 # com.oplus.themestore
 ```
 
-*(Note: ColorOS 17.0.2 skips uninstalled regional packages automatically, protects `com.google.android.googlequicksearchbox` while it holds the default Digital Assistant role, and may refuse disabling `com.oplus.themestore` / `com.heytap.market` with `new state: default`. On a fresh reset, if `com.heytap.colorfulengine` causes Flux/depth lockscreen quirks, re-enable just that package.)*
+*(Note: ColorOS 17.0.2 skips uninstalled regional packages automatically, protects `com.google.android.googlequicksearchbox` while it holds the default Digital Assistant role, and may refuse disabling `com.oplus.themestore` / `com.heytap.market` with `new state: default`. `com.heytap.colorfulengine` is kept protected because **Wallpapers & style** requires it on ColorOS 17.0.2.)*
 
 ---
 

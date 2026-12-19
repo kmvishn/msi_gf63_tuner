@@ -178,8 +178,9 @@ function Get-ProtectedPackages {
         "com.coloros.pictorial",    # Unsafe on ColorOS: breaks lock-screen settings if removed/disabled
         "com.heytap.mcs",           # Dependency of HeyTap Cloud, App Market, and Quick Pairing
         "com.oplus.statistics.rom", # Dependency of com.oplus.mediacontroller on ColorOS
-        "com.oplus.aiunit",         # Needed for ColorOS Gallery AI Editor
-        "com.oplus.metis"           # Core context/event engine (Calendar, Wallet, SystemUI widgets)
+        "com.oplus.aiunit",         # Needed for ColorOS Gallery AI Editor & depth-effect wallpapers
+        "com.oplus.metis",          # Core context/event engine (Calendar, Wallet, SystemUI widgets)
+        "com.heytap.colorfulengine" # Needed for ColorOS 17 Wallpapers & style / Flux themes
     ) | ForEach-Object { [void]$protected.Add($_) }
 
     # Dynamic role resolution
@@ -375,7 +376,6 @@ $telemetryPackages = @(
     "com.oplus.upgradeguide",
     "com.coloros.operationManual",
     "com.redteamobile.roaming", # ORoaming virtual SIM data store
-    "com.heytap.colorfulengine",
     "com.heytap.pictorial",     # Lock Screen Magazine feed (com.coloros.pictorial stays protected)
     "com.heytap.store",         # OPPO Store promo hub
     "com.nearme.gamecenter",    # Game Center (falls back to mute if ColorOS refuses disable)
