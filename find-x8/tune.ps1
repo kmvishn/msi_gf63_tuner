@@ -431,7 +431,21 @@ $telemetryPackages = @(
     "com.oplus.aiwriter",                     # AI Writer floating buttons
     "com.coloros.accessibilityassistant",     # Smart Sidebar AI scan assistant
     "com.coloros.colordirectservice",         # Direct Service contextual shortcuts
-    "com.oplus.beaconlink"                    # Offline BT walkie-talkie
+    "com.oplus.beaconlink",                   # Offline BT walkie-talkie
+
+    # Remaining System Loggers & Ad Targeting APIs (leave com.google.mainline.* apex modules alone)
+    "com.android.traceur",                    # System Tracing logger
+    "com.android.devicediagnostics",          # Device Diagnostics reporter
+    "com.mediatek.gnssdebugreport",           # MediaTek GNSS/GPS debug logger
+    "com.google.android.adservices.api"       # Privacy Sandbox Ad Services
+)
+
+# Unnecessary entries to drop from the user Doze whitelist (re-added by rollback.ps1)
+$dozeWhitelistToRemove = @(
+    "app.revanced.manager.flutter",
+    "com.oplus.vip",
+    "com.coloros.activation",
+    "com.android.providers.partnerbookmarks"
 )
 
 # Preinstalled non-Play app stores to silence (Notifications revoked + USER_FIXED + restricted bucket)
@@ -518,11 +532,15 @@ $snapshot = [ordered]@{
     mutedNotifications  = @{}   # pkg -> $true if granted before
     previousBuckets     = @{}   # pkg -> prior bucket name
     previousAppOps      = @{}   # pkg -> @{ opName = priorMode }
+    dozeWhitelistRemoved = if ($existingSnapshot -and $existingSnapshot.dozeWhitelistRemoved) { @($existingSnapshot.dozeWhitelistRemoved) } else { @() }
     previousSettings    = [ordered]@{
         device_idle_constants               = Get-SavedOrLiveSetting "device_idle_constants"               "settings get global device_idle_constants"
         send_action_app_error               = Get-SavedOrLiveSetting "send_action_app_error"               "settings get global send_action_app_error"
         wifi_scan_always_enabled            = Get-SavedOrLiveSetting "wifi_scan_always_enabled"            "settings get global wifi_scan_always_enabled"
         ble_scan_always_enabled             = Get-SavedOrLiveSetting "ble_scan_always_enabled"             "settings get global ble_scan_always_enabled"
+        mobile_data_always_on               = Get-SavedOrLiveSetting "mobile_data_always_on"               "settings get global mobile_data_always_on"
+        oplus_customize_wifi_smart_connect  = Get-SavedOrLiveSetting "oplus_customize_wifi_smart_connect"  "settings get global oplus_customize_wifi_smart_connect"
+        auto_wifi                           = Get-SavedOrLiveSetting "auto_wifi"                           "settings get global auto_wifi"
         cached_apps_freezer                 = Get-SavedOrLiveSetting "cached_apps_freezer"                 "settings get global cached_apps_freezer"
         activity_starts_logging_enabled     = Get-SavedOrLiveSetting "activity_starts_logging_enabled"     "settings get global activity_starts_logging_enabled"
         adaptive_battery_management_enabled = Get-SavedOrLiveSetting "adaptive_battery_management_enabled" "settings get global adaptive_battery_management_enabled"
@@ -666,6 +684,7 @@ $dozeConfig = "light_after_inactive_to=60000,light_pre_idle_to=180000,light_idle
 if ($DryRun) {
     Write-Host "  [DRY RUN] Would set device_idle_constants, send_action_app_error=0, persist.traced.enable=0" -ForegroundColor DarkGray
     Write-Host "  [DRY RUN] Would set wifi_scan_always_enabled=0, ble_scan_always_enabled=0" -ForegroundColor DarkGray
+    Write-Host "  [DRY RUN] Would set mobile_data_always_on=0, oplus_customize_wifi_smart_connect=0, auto_wifi=0" -ForegroundColor DarkGray
     Write-Host "  [DRY RUN] Would set cached_apps_freezer=enabled, activity_starts_logging_enabled=0, adaptive_battery_management_enabled=1" -ForegroundColor DarkGray
     Write-Host "  [DRY RUN] Would set secure limit_ad_tracking=1, advertising_id=00000000-0000-0000-0000-000000000000" -ForegroundColor DarkGray
 } else {
@@ -673,6 +692,9 @@ if ($DryRun) {
     $null = Invoke-AdbShell "settings put global send_action_app_error 0"
     $null = Invoke-AdbShell "settings put global wifi_scan_always_enabled 0"
     $null = Invoke-AdbShell "settings put global ble_scan_always_enabled 0"
+    $null = Invoke-AdbShell "settings put global mobile_data_always_on 0"
+    $null = Invoke-AdbShell "settings put global oplus_customize_wifi_smart_connect 0"
+    $null = Invoke-AdbShell "settings put global auto_wifi 0"
     $null = Invoke-AdbShell "settings put global cached_apps_freezer enabled"
     $null = Invoke-AdbShell "settings put global activity_starts_logging_enabled 0"
     $null = Invoke-AdbShell "settings put global adaptive_battery_management_enabled 1"
@@ -680,6 +702,20 @@ if ($DryRun) {
     $null = Invoke-AdbShell "settings put secure advertising_id 00000000-0000-0000-0000-000000000000"
     $null = Invoke-AdbShell "setprop persist.traced.enable 0"
     Write-Host "  Quick-Doze, scanning, freezer, ad-tracking, and kernel tracing tweaks applied." -ForegroundColor Green
+
+    $wlLines = Invoke-AdbShell "dumpsys deviceidle whitelist" -AsLines
+    $removedWl = New-Object System.Collections.Generic.List[string]
+    foreach ($p in $snapshot.dozeWhitelistRemoved) {
+        if ($p -and -not $removedWl.Contains($p)) { $removedWl.Add($p) }
+    }
+    foreach ($wlPkg in $dozeWhitelistToRemove) {
+        if ($wlLines | Where-Object { $_ -match "^user,$([regex]::Escape($wlPkg))," }) {
+            $null = Invoke-AdbShell "dumpsys deviceidle whitelist -$wlPkg"
+            if (-not $removedWl.Contains($wlPkg)) { $removedWl.Add($wlPkg) }
+            Write-Host "  Doze whitelist removed: $wlPkg" -ForegroundColor Gray
+        }
+    }
+    $snapshot.dozeWhitelistRemoved = @($removedWl)
 }
 
 # =====================================================================

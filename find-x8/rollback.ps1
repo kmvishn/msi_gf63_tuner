@@ -151,7 +151,9 @@ $packagesToEnable = if ($hasSnapshot) {
         "com.oplus.themestore",
         "com.google.android.aicore", "com.google.android.as.oss",
         "com.oplus.aiwriter", "com.coloros.accessibilityassistant",
-        "com.coloros.colordirectservice", "com.oplus.beaconlink"
+        "com.coloros.colordirectservice", "com.oplus.beaconlink",
+        "com.android.traceur", "com.android.devicediagnostics",
+        "com.mediatek.gnssdebugreport", "com.google.android.adservices.api"
     )
 }
 
@@ -320,6 +322,30 @@ if ($DryRun) {
             }
         }
 
+        if ($prev.PSObject.Properties["mobile_data_always_on"]) {
+            if ([string]::IsNullOrWhiteSpace($prev.mobile_data_always_on) -or $prev.mobile_data_always_on -eq "null") {
+                $null = Invoke-AdbShell "settings delete global mobile_data_always_on"
+            } else {
+                $null = Invoke-AdbShell "settings put global mobile_data_always_on $($prev.mobile_data_always_on)"
+            }
+        }
+
+        if ($prev.PSObject.Properties["oplus_customize_wifi_smart_connect"]) {
+            if ([string]::IsNullOrWhiteSpace($prev.oplus_customize_wifi_smart_connect) -or $prev.oplus_customize_wifi_smart_connect -eq "null") {
+                $null = Invoke-AdbShell "settings delete global oplus_customize_wifi_smart_connect"
+            } else {
+                $null = Invoke-AdbShell "settings put global oplus_customize_wifi_smart_connect $($prev.oplus_customize_wifi_smart_connect)"
+            }
+        }
+
+        if ($prev.PSObject.Properties["auto_wifi"]) {
+            if ([string]::IsNullOrWhiteSpace($prev.auto_wifi) -or $prev.auto_wifi -eq "null") {
+                $null = Invoke-AdbShell "settings delete global auto_wifi"
+            } else {
+                $null = Invoke-AdbShell "settings put global auto_wifi $($prev.auto_wifi)"
+            }
+        }
+
         if ($prev.PSObject.Properties["cached_apps_freezer"]) {
             if ([string]::IsNullOrWhiteSpace($prev.cached_apps_freezer) -or $prev.cached_apps_freezer -eq "null") {
                 $null = Invoke-AdbShell "settings delete global cached_apps_freezer"
@@ -377,6 +403,9 @@ if ($DryRun) {
         $null = Invoke-AdbShell "settings delete global private_dns_specifier"
         $null = Invoke-AdbShell "settings put global wifi_scan_always_enabled 1"
         $null = Invoke-AdbShell "settings put global ble_scan_always_enabled 1"
+        $null = Invoke-AdbShell "settings put global mobile_data_always_on 1"
+        $null = Invoke-AdbShell "settings put global oplus_customize_wifi_smart_connect 1"
+        $null = Invoke-AdbShell "settings put global auto_wifi 1"
         $null = Invoke-AdbShell "settings delete global cached_apps_freezer"
         $null = Invoke-AdbShell "settings delete global activity_starts_logging_enabled"
         $null = Invoke-AdbShell "settings delete global adaptive_battery_management_enabled"
