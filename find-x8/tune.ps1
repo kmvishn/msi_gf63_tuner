@@ -177,7 +177,8 @@ function Get-ProtectedPackages {
         "com.android.webview", "com.google.android.setupwizard", "com.android.provision",
         "com.coloros.pictorial",    # Unsafe on ColorOS: breaks lock-screen settings if removed/disabled
         "com.heytap.mcs",           # Dependency of HeyTap Cloud, App Market, and Quick Pairing
-        "com.oplus.statistics.rom"  # Dependency of com.oplus.mediacontroller on ColorOS
+        "com.oplus.statistics.rom", # Dependency of com.oplus.mediacontroller on ColorOS
+        "com.oplus.aiunit"          # Needed for ColorOS Gallery AI Editor
     ) | ForEach-Object { [void]$protected.Add($_) }
 
     # Dynamic role resolution
@@ -343,18 +344,37 @@ $pssBeforeMap  = Get-MeminfoPssMapKB
 
 # Define target lists
 $telemetryPackages = @(
-    # ColorOS / OPlus Diagnostics & Telemetry (com.oplus.statistics.rom intentionally omitted: needed by mediacontroller)
+    # ColorOS / OPlus Diagnostics, Ad Engines & Telemetry (com.oplus.statistics.rom & com.oplus.aiunit stay protected)
     "com.oplus.logkit",
     "com.debug.loggerui",
     "com.oplus.postmanservice",
     "com.oplus.trafficmonitor",
     "com.oplus.onetrace",
+    "com.oplus.crashbox",
+    "com.oplus.obrain",
+    "com.oplus.dmp",
+    "com.oplus.aimemory",
+    "com.oplus.deepthinker",
+    "com.oplus.metis",
+    "com.oplus.powermonitor",
+    "com.opos.ads",
+    "com.heytap.habit.analysis",
+    "com.oppo.criticallog",
+    "com.oppo.ScoreAppMonitor",
+
+    # Preinstalled Meta & Windows Stubs (disable Link to Windows only if unused)
+    "com.facebook.appmanager",
+    "com.facebook.services",
+    "com.facebook.system",
+    "com.microsoft.appmanager",
 
     # Promotional Engines, Feeds & Partner Preloads
     "com.oplus.member",
     "com.oplus.tips",
     "com.oplus.contentportal",
     "com.oplus.upgradeguide",
+    "com.coloros.operationManual",
+    "com.redteamobile.roaming", # ORoaming virtual SIM data store
     "com.heytap.colorfulengine",
     "com.heytap.pictorial",     # Lock Screen Magazine feed (com.coloros.pictorial stays protected)
     "com.heytap.store",         # OPPO Store promo hub
@@ -364,7 +384,8 @@ $telemetryPackages = @(
     # Google Telemetry & Background Scanners
     "com.google.android.feedback",
     "com.google.android.printservice.recommendation",
-    "com.google.android.apps.wellbeing"
+    "com.google.android.apps.wellbeing",
+    "com.google.android.as"     # Android System Intelligence (Live Caption, Smart Reply, etc.)
 )
 
 # Preinstalled non-Play app stores to silence (Notifications revoked + USER_FIXED + restricted bucket)
@@ -429,6 +450,18 @@ if (Test-Path $SnapshotPath) {
     }
 }
 
+$prevSettingsObj = if ($existingSnapshot -and $existingSnapshot.previousSettings) { $existingSnapshot.previousSettings } else { $null }
+function Get-SavedOrLiveSetting {
+    param(
+        [string]$Key,
+        [string]$ReadCommand
+    )
+    if ($prevSettingsObj -and $prevSettingsObj.PSObject.Properties[$Key]) {
+        return $prevSettingsObj.$Key
+    }
+    return (Invoke-AdbShell $ReadCommand)
+}
+
 $snapshot = [ordered]@{
     capturedAt          = if ($existingSnapshot -and $existingSnapshot.capturedAt) { $existingSnapshot.capturedAt } else { (Get-Date).ToString("o") }
     lastUpdatedAt       = (Get-Date).ToString("o")
@@ -438,22 +471,20 @@ $snapshot = [ordered]@{
     newlyDisabled       = if ($existingSnapshot -and $existingSnapshot.newlyDisabled) { @($existingSnapshot.newlyDisabled) } else { @() }
     mutedNotifications  = @{}   # pkg -> $true if granted before
     previousBuckets     = @{}   # pkg -> prior bucket name
-    previousSettings    = if ($existingSnapshot -and $existingSnapshot.previousSettings) {
-        [ordered]@{
-            device_idle_constants = $existingSnapshot.previousSettings.device_idle_constants
-            send_action_app_error = $existingSnapshot.previousSettings.send_action_app_error
-            private_dns_mode      = $existingSnapshot.previousSettings.private_dns_mode
-            private_dns_specifier = $existingSnapshot.previousSettings.private_dns_specifier
-            persist_traced_enable = $existingSnapshot.previousSettings.persist_traced_enable
-        }
-    } else {
-        [ordered]@{
-            device_idle_constants = (Invoke-AdbShell "settings get global device_idle_constants")
-            send_action_app_error = (Invoke-AdbShell "settings get global send_action_app_error")
-            private_dns_mode      = (Invoke-AdbShell "settings get global private_dns_mode")
-            private_dns_specifier = (Invoke-AdbShell "settings get global private_dns_specifier")
-            persist_traced_enable = (Invoke-AdbShell "getprop persist.traced.enable")
-        }
+    previousAppOps      = @{}   # pkg -> @{ opName = priorMode }
+    previousSettings    = [ordered]@{
+        device_idle_constants               = Get-SavedOrLiveSetting "device_idle_constants"               "settings get global device_idle_constants"
+        send_action_app_error               = Get-SavedOrLiveSetting "send_action_app_error"               "settings get global send_action_app_error"
+        wifi_scan_always_enabled            = Get-SavedOrLiveSetting "wifi_scan_always_enabled"            "settings get global wifi_scan_always_enabled"
+        ble_scan_always_enabled             = Get-SavedOrLiveSetting "ble_scan_always_enabled"             "settings get global ble_scan_always_enabled"
+        cached_apps_freezer                 = Get-SavedOrLiveSetting "cached_apps_freezer"                 "settings get global cached_apps_freezer"
+        activity_starts_logging_enabled     = Get-SavedOrLiveSetting "activity_starts_logging_enabled"     "settings get global activity_starts_logging_enabled"
+        adaptive_battery_management_enabled = Get-SavedOrLiveSetting "adaptive_battery_management_enabled" "settings get global adaptive_battery_management_enabled"
+        limit_ad_tracking                   = Get-SavedOrLiveSetting "limit_ad_tracking"                   "settings get secure limit_ad_tracking"
+        advertising_id                      = Get-SavedOrLiveSetting "advertising_id"                      "settings get secure advertising_id"
+        private_dns_mode                    = Get-SavedOrLiveSetting "private_dns_mode"                    "settings get global private_dns_mode"
+        private_dns_specifier               = Get-SavedOrLiveSetting "private_dns_specifier"               "settings get global private_dns_specifier"
+        persist_traced_enable               = Get-SavedOrLiveSetting "persist_traced_enable"               "getprop persist.traced.enable"
     }
 }
 if ($existingSnapshot -and $existingSnapshot.mutedNotifications) {
@@ -464,6 +495,17 @@ if ($existingSnapshot -and $existingSnapshot.mutedNotifications) {
 if ($existingSnapshot -and $existingSnapshot.previousBuckets) {
     foreach ($p in $existingSnapshot.previousBuckets.PSObject.Properties) {
         $snapshot.previousBuckets[$p.Name] = $p.Value
+    }
+}
+if ($existingSnapshot -and $existingSnapshot.previousAppOps) {
+    foreach ($p in $existingSnapshot.previousAppOps.PSObject.Properties) {
+        $opMap = @{}
+        if ($p.Value) {
+            foreach ($op in $p.Value.PSObject.Properties) {
+                $opMap[$op.Name] = $op.Value
+            }
+        }
+        $snapshot.previousAppOps[$p.Name] = $opMap
     }
 }
 
@@ -546,7 +588,9 @@ foreach ($store in $storesToMute) {
         continue
     }
 
-    $snapshot.mutedNotifications[$store] = $wasGranted
+    if (-not $snapshot.mutedNotifications.ContainsKey($store)) {
+        $snapshot.mutedNotifications[$store] = $wasGranted
+    }
     $revRes = Invoke-AdbShell "pm revoke $store android.permission.POST_NOTIFICATIONS"
     $flgRes = Invoke-AdbShell "pm set-permission-flags $store android.permission.POST_NOTIFICATIONS user-set user-fixed"
     $verify = Invoke-AdbShell "dumpsys package $store"
@@ -559,7 +603,9 @@ foreach ($store in $storesToMute) {
     if ($sdk -ge 30) {
         $curBucket = Get-BucketName (Invoke-AdbShell "am get-standby-bucket $store")
         if ($curBucket -and $curBucket -notin @("exempted", "never", "restricted")) {
-            $snapshot.previousBuckets[$store] = $curBucket
+            if (-not $snapshot.previousBuckets.ContainsKey($store)) {
+                $snapshot.previousBuckets[$store] = $curBucket
+            }
             $null = Invoke-AdbShell "am set-standby-bucket $store restricted"
             Write-Host "  $store -> Standby: Restricted (45) [was: $curBucket]" -ForegroundColor Gray
         }
@@ -567,17 +613,27 @@ foreach ($store in $storesToMute) {
 }
 
 # =====================================================================
-# [4/7] QUICK-DOZE & KERNEL PROFILING OVERHEAD
+# [4/7] QUICK-DOZE, SCANNING, AD PRIVACY & KERNEL PROFILING OVERHEAD
 # =====================================================================
-Write-Host "`n[4/7] Applying Quick-Doze deep sleep & tracing tweaks..." -ForegroundColor Yellow
+Write-Host "`n[4/7] Applying Quick-Doze, background scanning, ad-tracking & tracing tweaks..." -ForegroundColor Yellow
 $dozeConfig = "light_after_inactive_to=60000,light_pre_idle_to=180000,light_idle_to=300000,light_max_idle_to=900000,inactive_to=300000,sensing_to=0,locating_to=0,motion_inactive_to=120000,idle_after_inactive_to=120000"
 if ($DryRun) {
     Write-Host "  [DRY RUN] Would set device_idle_constants, send_action_app_error=0, persist.traced.enable=0" -ForegroundColor DarkGray
+    Write-Host "  [DRY RUN] Would set wifi_scan_always_enabled=0, ble_scan_always_enabled=0" -ForegroundColor DarkGray
+    Write-Host "  [DRY RUN] Would set cached_apps_freezer=enabled, activity_starts_logging_enabled=0, adaptive_battery_management_enabled=1" -ForegroundColor DarkGray
+    Write-Host "  [DRY RUN] Would set secure limit_ad_tracking=1, advertising_id=00000000-0000-0000-0000-000000000000" -ForegroundColor DarkGray
 } else {
     $null = Invoke-AdbShell "settings put global device_idle_constants $dozeConfig"
     $null = Invoke-AdbShell "settings put global send_action_app_error 0"
+    $null = Invoke-AdbShell "settings put global wifi_scan_always_enabled 0"
+    $null = Invoke-AdbShell "settings put global ble_scan_always_enabled 0"
+    $null = Invoke-AdbShell "settings put global cached_apps_freezer enabled"
+    $null = Invoke-AdbShell "settings put global activity_starts_logging_enabled 0"
+    $null = Invoke-AdbShell "settings put global adaptive_battery_management_enabled 1"
+    $null = Invoke-AdbShell "settings put secure limit_ad_tracking 1"
+    $null = Invoke-AdbShell "settings put secure advertising_id 00000000-0000-0000-0000-000000000000"
     $null = Invoke-AdbShell "setprop persist.traced.enable 0"
-    Write-Host "  Quick-Doze and kernel tracing tweaks applied." -ForegroundColor Green
+    Write-Host "  Quick-Doze, scanning, freezer, ad-tracking, and kernel tracing tweaks applied." -ForegroundColor Green
 }
 
 # =====================================================================
@@ -593,10 +649,31 @@ if ($DryRun) {
 }
 
 # =====================================================================
-# [6/7] RESTRICT BACKGROUND CHURN ON SECONDARY APPS (BUCKET 45)
+# [6/7] RESTRICT BACKGROUND CHURN ON SECONDARY APPS (BUCKET 45 + APPOPS)
 # =====================================================================
-Write-Host "`n[6/7] Restricting background execution on secondary apps..." -ForegroundColor Yellow
+Write-Host "`n[6/7] Restricting background execution & AppOps on secondary apps..." -ForegroundColor Yellow
 $restrictedCount = 0
+$appOpsUpdatedCount = 0
+$targetAppOps = @("RUN_ANY_IN_BACKGROUND")
+$bootOpOut = Invoke-AdbShell "cmd appops get android BOOT_COMPLETED"
+if ($bootOpOut -notmatch "Unknown operation|Error|Exception") {
+    $targetAppOps += "BOOT_COMPLETED"
+} else {
+    Write-Host "  BOOT_COMPLETED AppOp not supported on this ROM; using RUN_ANY_IN_BACKGROUND." -ForegroundColor DarkGray
+}
+
+function Get-AppOpMode {
+    param(
+        [string]$Package,
+        [string]$Op
+    )
+    $out = Invoke-AdbShell "cmd appops get $Package $Op"
+    if ($out -match "(?m)(?:^|:\s*)$([regex]::Escape($Op)):\s*(allow|ignore|deny|default|foreground)") {
+        return $Matches[1]
+    }
+    return "default"
+}
+
 if ($sdk -lt 30) {
     Write-Host "  SDK $sdk < 30; restricted standby bucket requires Android 11+. Skipping." -ForegroundColor DarkYellow
 } else {
@@ -613,24 +690,43 @@ if ($sdk -lt 30) {
             Write-Host "  $app -> [SKIPPED] bucket is '$curBucket'" -ForegroundColor DarkGray
             continue
         }
+
         if ($curBucket -eq "restricted") {
             Write-Host "  $app -> already restricted (45)" -ForegroundColor DarkGray
+        } elseif ($DryRun) {
+            Write-Host "  $app -> [DRY RUN] would restrict (currently: $curBucket) + AppOps ($($targetAppOps -join ', '))" -ForegroundColor Gray
             continue
-        }
-        if ($DryRun) {
-            Write-Host "  $app -> [DRY RUN] would restrict (currently: $curBucket)" -ForegroundColor Gray
-            continue
+        } else {
+            if ($curBucket -and -not $snapshot.previousBuckets.ContainsKey($app)) {
+                $snapshot.previousBuckets[$app] = $curBucket
+            }
+            $setRes = Invoke-AdbShell "am set-standby-bucket $app restricted"
+            if ($setRes -match "Exception|Error") {
+                Write-Host "  $app -> [WARN] $setRes" -ForegroundColor DarkYellow
+            } else {
+                $restrictedCount++
+                Write-Host "  $app -> Restricted (45) [was: $curBucket]" -ForegroundColor Gray
+            }
         }
 
-        if ($curBucket -and -not $snapshot.previousBuckets.ContainsKey($app)) {
-            $snapshot.previousBuckets[$app] = $curBucket
-        }
-        $setRes = Invoke-AdbShell "am set-standby-bucket $app restricted"
-        if ($setRes -match "Exception|Error") {
-            Write-Host "  $app -> [WARN] $setRes" -ForegroundColor DarkYellow
-        } else {
-            $restrictedCount++
-            Write-Host "  $app -> Restricted (45) [was: $curBucket]" -ForegroundColor Gray
+        if (-not $DryRun) {
+            if (-not $snapshot.previousAppOps.ContainsKey($app)) {
+                $snapshot.previousAppOps[$app] = @{}
+            }
+            foreach ($op in $targetAppOps) {
+                $priorMode = Get-AppOpMode -Package $app -Op $op
+                if (-not $snapshot.previousAppOps[$app].ContainsKey($op)) {
+                    $snapshot.previousAppOps[$app][$op] = $priorMode
+                }
+                if ($priorMode -ne "ignore") {
+                    $opRes = Invoke-AdbShell "cmd appops set $app $op ignore"
+                    if ($opRes -match "Unknown operation|Exception|Error") {
+                        Write-Host "  $app -> [WARN] AppOp $op ($opRes)" -ForegroundColor DarkYellow
+                    } else {
+                        $appOpsUpdatedCount++
+                    }
+                }
+            }
         }
     }
 }
@@ -692,6 +788,7 @@ if (-not $DryRun) {
     }
     Write-Host ("  Muted app stores        : {0}" -f $snapshot.mutedNotifications.Count)
     Write-Host ("  Restricted standby apps : {0}" -f $restrictedCount)
+    Write-Host ("  AppOps set to ignore    : {0} ({1})" -f $appOpsUpdatedCount, ($targetAppOps -join ", "))
     Write-Host ("  PSS RAM of disabled apps: {0} MB" -f ([math]::Round($pssFreedKB / 1024, 1)).ToString("N1", $Invariant))
     if ($storageBefore -and $storageAfter) {
         $availDeltaMB = [math]::Round(($storageAfter.AvailKB - $storageBefore.AvailKB) / 1024, 1)

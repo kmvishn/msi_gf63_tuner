@@ -122,12 +122,17 @@ $packagesToEnable = if ($hasSnapshot) {
     @(
         "com.oplus.logkit", "com.debug.loggerui",
         "com.oplus.postmanservice", "com.oplus.trafficmonitor", "com.oplus.onetrace",
+        "com.oplus.crashbox", "com.oplus.obrain", "com.oplus.dmp", "com.oplus.aimemory",
+        "com.oplus.deepthinker", "com.oplus.metis", "com.oplus.powermonitor",
+        "com.opos.ads", "com.heytap.habit.analysis", "com.oppo.criticallog", "com.oppo.ScoreAppMonitor",
+        "com.facebook.appmanager", "com.facebook.services", "com.facebook.system", "com.microsoft.appmanager",
         "com.oplus.member",
         "com.oplus.tips", "com.oplus.contentportal", "com.oplus.upgradeguide",
+        "com.coloros.operationManual", "com.redteamobile.roaming",
         "com.heytap.colorfulengine", "com.heytap.pictorial", "com.heytap.store",
         "com.nearme.gamecenter", "com.finshell.fin",
         "com.google.android.feedback", "com.google.android.printservice.recommendation",
-        "com.google.android.apps.wellbeing"
+        "com.google.android.apps.wellbeing", "com.google.android.as"
     )
 }
 
@@ -177,9 +182,9 @@ if ($hasSnapshot -and $snapshot.mutedNotifications) {
 }
 
 # =====================================================================
-# [3/4] RESTORE STANDBY BUCKETS
+# [3/4] RESTORE STANDBY BUCKETS & APPOPS
 # =====================================================================
-Write-Host "`n[3/4] Restoring App Standby Buckets..." -ForegroundColor Yellow
+Write-Host "`n[3/4] Restoring App Standby Buckets & AppOps..." -ForegroundColor Yellow
 if ($hasSnapshot -and $snapshot.previousBuckets) {
     foreach ($prop in $snapshot.previousBuckets.PSObject.Properties) {
         $app = $prop.Name
@@ -192,7 +197,25 @@ if ($hasSnapshot -and $snapshot.previousBuckets) {
         $null = Invoke-AdbShell "am set-standby-bucket $app $priorBucket"
         Write-Host "  $app -> $priorBucket" -ForegroundColor Gray
     }
-} else {
+}
+if ($hasSnapshot -and $snapshot.previousAppOps) {
+    foreach ($prop in $snapshot.previousAppOps.PSObject.Properties) {
+        $app = $prop.Name
+        if (-not ($installedPackages -contains $app) -or -not $prop.Value) { continue }
+        foreach ($opProp in $prop.Value.PSObject.Properties) {
+            $op = $opProp.Name
+            $priorMode = $opProp.Value
+            if (-not $priorMode) { continue }
+            if ($DryRun) {
+                Write-Host "  $app -> [DRY RUN] would restore AppOp $op='$priorMode'" -ForegroundColor Gray
+                continue
+            }
+            $null = Invoke-AdbShell "cmd appops set $app $op $priorMode"
+            Write-Host "  $app -> AppOp $op=$priorMode" -ForegroundColor Gray
+        }
+    }
+}
+if (-not ($hasSnapshot -and $snapshot.previousBuckets)) {
     $fallbackApps = @(
         "in.amazon.mShop.android.shopping", "com.flipkart.android", "com.zeptoconsumerapp",
         "com.grofers.customerapp", "com.jio.myjio", "com.olx.southasia", "com.localzi.nxtmeal",
@@ -224,8 +247,9 @@ if ($hasSnapshot -and $snapshot.previousBuckets) {
         if (-not ($installedPackages -contains $app)) { continue }
         if ($DryRun) { continue }
         $null = Invoke-AdbShell "am set-standby-bucket $app active"
+        $null = Invoke-AdbShell "cmd appops set $app RUN_ANY_IN_BACKGROUND default"
     }
-    Write-Host "  Standby buckets reset to active." -ForegroundColor Green
+    Write-Host "  Standby buckets & AppOps reset to default." -ForegroundColor Green
 }
 
 # =====================================================================
@@ -261,6 +285,62 @@ if ($DryRun) {
             $null = Invoke-AdbShell "settings put global private_dns_specifier $($prev.private_dns_specifier)"
         }
 
+        if ($prev.PSObject.Properties["wifi_scan_always_enabled"]) {
+            if ([string]::IsNullOrWhiteSpace($prev.wifi_scan_always_enabled) -or $prev.wifi_scan_always_enabled -eq "null") {
+                $null = Invoke-AdbShell "settings delete global wifi_scan_always_enabled"
+            } else {
+                $null = Invoke-AdbShell "settings put global wifi_scan_always_enabled $($prev.wifi_scan_always_enabled)"
+            }
+        }
+
+        if ($prev.PSObject.Properties["ble_scan_always_enabled"]) {
+            if ([string]::IsNullOrWhiteSpace($prev.ble_scan_always_enabled) -or $prev.ble_scan_always_enabled -eq "null") {
+                $null = Invoke-AdbShell "settings delete global ble_scan_always_enabled"
+            } else {
+                $null = Invoke-AdbShell "settings put global ble_scan_always_enabled $($prev.ble_scan_always_enabled)"
+            }
+        }
+
+        if ($prev.PSObject.Properties["cached_apps_freezer"]) {
+            if ([string]::IsNullOrWhiteSpace($prev.cached_apps_freezer) -or $prev.cached_apps_freezer -eq "null") {
+                $null = Invoke-AdbShell "settings delete global cached_apps_freezer"
+            } else {
+                $null = Invoke-AdbShell "settings put global cached_apps_freezer $($prev.cached_apps_freezer)"
+            }
+        }
+
+        if ($prev.PSObject.Properties["activity_starts_logging_enabled"]) {
+            if ([string]::IsNullOrWhiteSpace($prev.activity_starts_logging_enabled) -or $prev.activity_starts_logging_enabled -eq "null") {
+                $null = Invoke-AdbShell "settings delete global activity_starts_logging_enabled"
+            } else {
+                $null = Invoke-AdbShell "settings put global activity_starts_logging_enabled $($prev.activity_starts_logging_enabled)"
+            }
+        }
+
+        if ($prev.PSObject.Properties["adaptive_battery_management_enabled"]) {
+            if ([string]::IsNullOrWhiteSpace($prev.adaptive_battery_management_enabled) -or $prev.adaptive_battery_management_enabled -eq "null") {
+                $null = Invoke-AdbShell "settings delete global adaptive_battery_management_enabled"
+            } else {
+                $null = Invoke-AdbShell "settings put global adaptive_battery_management_enabled $($prev.adaptive_battery_management_enabled)"
+            }
+        }
+
+        if ($prev.PSObject.Properties["limit_ad_tracking"]) {
+            if ([string]::IsNullOrWhiteSpace($prev.limit_ad_tracking) -or $prev.limit_ad_tracking -eq "null") {
+                $null = Invoke-AdbShell "settings delete secure limit_ad_tracking"
+            } else {
+                $null = Invoke-AdbShell "settings put secure limit_ad_tracking $($prev.limit_ad_tracking)"
+            }
+        }
+
+        if ($prev.PSObject.Properties["advertising_id"]) {
+            if ([string]::IsNullOrWhiteSpace($prev.advertising_id) -or $prev.advertising_id -eq "null") {
+                $null = Invoke-AdbShell "settings delete secure advertising_id"
+            } else {
+                $null = Invoke-AdbShell "settings put secure advertising_id $($prev.advertising_id)"
+            }
+        }
+
         $tracedVal = if ([string]::IsNullOrWhiteSpace($prev.persist_traced_enable)) { "1" } else { $prev.persist_traced_enable }
         $null = Invoke-AdbShell "setprop persist.traced.enable $tracedVal"
     } else {
@@ -268,6 +348,13 @@ if ($DryRun) {
         $null = Invoke-AdbShell "settings delete global send_action_app_error"
         $null = Invoke-AdbShell "settings put global private_dns_mode opportunistic"
         $null = Invoke-AdbShell "settings delete global private_dns_specifier"
+        $null = Invoke-AdbShell "settings put global wifi_scan_always_enabled 1"
+        $null = Invoke-AdbShell "settings put global ble_scan_always_enabled 1"
+        $null = Invoke-AdbShell "settings delete global cached_apps_freezer"
+        $null = Invoke-AdbShell "settings delete global activity_starts_logging_enabled"
+        $null = Invoke-AdbShell "settings delete global adaptive_battery_management_enabled"
+        $null = Invoke-AdbShell "settings delete secure limit_ad_tracking"
+        $null = Invoke-AdbShell "settings delete secure advertising_id"
         $null = Invoke-AdbShell "setprop persist.traced.enable 1"
     }
     Write-Host "  Settings and kernel tracing restored." -ForegroundColor Green
