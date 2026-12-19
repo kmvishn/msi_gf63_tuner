@@ -178,7 +178,8 @@ function Get-ProtectedPackages {
         "com.coloros.pictorial",    # Unsafe on ColorOS: breaks lock-screen settings if removed/disabled
         "com.heytap.mcs",           # Dependency of HeyTap Cloud, App Market, and Quick Pairing
         "com.oplus.statistics.rom", # Dependency of com.oplus.mediacontroller on ColorOS
-        "com.oplus.aiunit"          # Needed for ColorOS Gallery AI Editor
+        "com.oplus.aiunit",         # Needed for ColorOS Gallery AI Editor
+        "com.oplus.metis"           # Core context/event engine (Calendar, Wallet, SystemUI widgets)
     ) | ForEach-Object { [void]$protected.Add($_) }
 
     # Dynamic role resolution
@@ -344,19 +345,18 @@ $pssBeforeMap  = Get-MeminfoPssMapKB
 
 # Define target lists
 $telemetryPackages = @(
-    # ColorOS / OPlus Diagnostics, Ad Engines & Telemetry (com.oplus.statistics.rom & com.oplus.aiunit stay protected)
+    # ColorOS / OPlus Diagnostics, Ad Engines & Telemetry
+    # Protected/omitted: com.oplus.statistics.rom (mediacontroller), com.oplus.aiunit (Gallery AI Editor),
+    # com.oplus.metis (context/event engine), com.oplus.obrain & com.oplus.powermonitor (Battery usage graphs)
     "com.oplus.logkit",
     "com.debug.loggerui",
     "com.oplus.postmanservice",
     "com.oplus.trafficmonitor",
     "com.oplus.onetrace",
     "com.oplus.crashbox",
-    "com.oplus.obrain",
     "com.oplus.dmp",
     "com.oplus.aimemory",
     "com.oplus.deepthinker",
-    "com.oplus.metis",
-    "com.oplus.powermonitor",
     "com.opos.ads",
     "com.heytap.habit.analysis",
     "com.oppo.criticallog",
