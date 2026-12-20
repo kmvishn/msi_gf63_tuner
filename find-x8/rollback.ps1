@@ -152,6 +152,7 @@ $packagesToEnable = if ($hasSnapshot) {
         "com.google.android.aicore", "com.google.android.as.oss",
         "com.oplus.aiwriter", "com.coloros.accessibilityassistant",
         "com.coloros.colordirectservice", "com.oplus.beaconlink",
+        "com.google.ar.lens", "com.oplus.aiassistant",
         "com.android.traceur", "com.android.devicediagnostics",
         "com.mediatek.gnssdebugreport", "com.google.android.adservices.api"
     )
@@ -262,7 +263,10 @@ if (-not ($hasSnapshot -and $snapshot.previousBuckets)) {
         "com.application.zomato", "in.swiggy.android", "in.swiggy.android.instamart",
         "com.makemytrip", "org.digiyatra.org", "in.startv.hotstar", "com.netflix.mediaclient",
         "com.openai.chatgpt", "com.github.android", "com.jndapp.cartoon.crayon.iconpack",
-        "com.instagram.basel"
+        "com.instagram.basel", "in.org.npci.upiapp", "com.google.android.keep",
+        "com.mixplorer", "com.instagram.android", "org.telegram.messenger",
+        "com.microsoft.office.outlook", "app.revanced.android.youtube",
+        "app.revanced.manager.flutter"
     )
     foreach ($app in $fallbackApps) {
         if (-not ($installedPackages -contains $app)) { continue }
@@ -386,6 +390,22 @@ if ($DryRun) {
             }
         }
 
+        if ($prev.PSObject.Properties["double_tap_to_wake"]) {
+            if ([string]::IsNullOrWhiteSpace($prev.double_tap_to_wake) -or $prev.double_tap_to_wake -eq "null") {
+                $null = Invoke-AdbShell "settings delete secure double_tap_to_wake"
+            } else {
+                $null = Invoke-AdbShell "settings put secure double_tap_to_wake $($prev.double_tap_to_wake)"
+            }
+        }
+
+        if ($prev.PSObject.Properties["double_wake_status"]) {
+            if ([string]::IsNullOrWhiteSpace($prev.double_wake_status) -or $prev.double_wake_status -eq "null") {
+                $null = Invoke-AdbShell "settings delete system double_wake_status"
+            } else {
+                $null = Invoke-AdbShell "settings put system double_wake_status $($prev.double_wake_status)"
+            }
+        }
+
         $tracedVal = if ([string]::IsNullOrWhiteSpace($prev.persist_traced_enable)) { "1" } else { $prev.persist_traced_enable }
         $null = Invoke-AdbShell "setprop persist.traced.enable $tracedVal"
     }
@@ -411,6 +431,8 @@ if ($DryRun) {
         $null = Invoke-AdbShell "settings delete global adaptive_battery_management_enabled"
         $null = Invoke-AdbShell "settings delete secure limit_ad_tracking"
         $null = Invoke-AdbShell "settings delete secure advertising_id"
+        $null = Invoke-AdbShell "settings put secure double_tap_to_wake 1"
+        $null = Invoke-AdbShell "settings put system double_wake_status 1"
         $null = Invoke-AdbShell "setprop persist.traced.enable 1"
     }
     Write-Host "  Settings and kernel tracing restored." -ForegroundColor Green

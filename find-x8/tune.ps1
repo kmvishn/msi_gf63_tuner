@@ -386,6 +386,8 @@ $telemetryPackages = @(
     "com.google.android.printservice.recommendation",
     "com.google.android.apps.wellbeing",
     "com.google.android.as",    # Android System Intelligence (Live Caption, Smart Reply, etc.)
+    "com.google.ar.lens",       # Google Lens
+    "com.oplus.aiassistant",    # OPPO AI Assistant
 
     # Fresh ColorOS 17.0.2 Preloads (remove any line you use)
     "com.facebook.katana",
@@ -443,6 +445,9 @@ $telemetryPackages = @(
 # Unnecessary entries to drop from the user Doze whitelist (re-added by rollback.ps1)
 $dozeWhitelistToRemove = @(
     "app.revanced.manager.flutter",
+    "com.azure.authenticator",
+    "com.google.android.apps.authenticator2",
+    "oracle.idm.mobile.authenticator",
     "com.oplus.vip",
     "com.coloros.activation",
     "com.android.providers.partnerbookmarks"
@@ -496,7 +501,10 @@ $restrictedApps = @(
     # Utilities & Telecom
     "com.rma.bsnl", "com.act.mobile.apps", "com.tvsm.connect",
     "com.samsung.android.oneconnect", "com.msi.mymsi", "com.xsquarestudio.forcelte",
-    "com.zoho.payroll", "com.greytip.ghress", "com.microsoft.office.officehubrow"
+    "com.zoho.payroll", "com.greytip.ghress", "com.microsoft.office.officehubrow",
+    "in.org.npci.upiapp", "com.google.android.keep", "com.mixplorer",
+    "com.instagram.android", "org.telegram.messenger", "com.microsoft.office.outlook",
+    "app.revanced.android.youtube", "app.revanced.manager.flutter"
 )
 
 # Capture pre-change settings & per-app states for exact rollback.
@@ -546,6 +554,8 @@ $snapshot = [ordered]@{
         adaptive_battery_management_enabled = Get-SavedOrLiveSetting "adaptive_battery_management_enabled" "settings get global adaptive_battery_management_enabled"
         limit_ad_tracking                   = Get-SavedOrLiveSetting "limit_ad_tracking"                   "settings get secure limit_ad_tracking"
         advertising_id                      = Get-SavedOrLiveSetting "advertising_id"                      "settings get secure advertising_id"
+        double_tap_to_wake                  = Get-SavedOrLiveSetting "double_tap_to_wake"                  "settings get secure double_tap_to_wake"
+        double_wake_status                  = Get-SavedOrLiveSetting "double_wake_status"                  "settings get system double_wake_status"
         private_dns_mode                    = Get-SavedOrLiveSetting "private_dns_mode"                    "settings get global private_dns_mode"
         private_dns_specifier               = Get-SavedOrLiveSetting "private_dns_specifier"               "settings get global private_dns_specifier"
         persist_traced_enable               = Get-SavedOrLiveSetting "persist_traced_enable"               "getprop persist.traced.enable"
@@ -687,6 +697,7 @@ if ($DryRun) {
     Write-Host "  [DRY RUN] Would set mobile_data_always_on=0, oplus_customize_wifi_smart_connect=0, auto_wifi=0" -ForegroundColor DarkGray
     Write-Host "  [DRY RUN] Would set cached_apps_freezer=enabled, activity_starts_logging_enabled=0, adaptive_battery_management_enabled=1" -ForegroundColor DarkGray
     Write-Host "  [DRY RUN] Would set secure limit_ad_tracking=1, advertising_id=00000000-0000-0000-0000-000000000000" -ForegroundColor DarkGray
+    Write-Host "  [DRY RUN] Would set secure double_tap_to_wake=0, system double_wake_status=0" -ForegroundColor DarkGray
 } else {
     $null = Invoke-AdbShell "settings put global device_idle_constants $dozeConfig"
     $null = Invoke-AdbShell "settings put global send_action_app_error 0"
@@ -700,6 +711,8 @@ if ($DryRun) {
     $null = Invoke-AdbShell "settings put global adaptive_battery_management_enabled 1"
     $null = Invoke-AdbShell "settings put secure limit_ad_tracking 1"
     $null = Invoke-AdbShell "settings put secure advertising_id 00000000-0000-0000-0000-000000000000"
+    $null = Invoke-AdbShell "settings put secure double_tap_to_wake 0"
+    $null = Invoke-AdbShell "settings put system double_wake_status 0"
     $null = Invoke-AdbShell "setprop persist.traced.enable 0"
     Write-Host "  Quick-Doze, scanning, freezer, ad-tracking, and kernel tracing tweaks applied." -ForegroundColor Green
 
