@@ -625,10 +625,17 @@ internal sealed partial class MainForm : Form
                             if (tip.Length < 64) { notifyIcon.Text = tip; }
                             Color modeAccent = _gamingSnap.Active
                                 ? Color.FromArgb(0xFF, 0x2E, 0x5B)
-                                : (_ecoModeActive
-                                    ? Color.FromArgb(0x3E, 0xE6, 0xA0)
-                                    : Color.FromArgb(0xFF, 0xA8, 0x3A));
-                            notifyIcon.Icon = _trayIconRenderer.GetOrRender(cpuTemp, modeAccent);
+                                : cpuTemp >= 80
+                                    ? Color.FromArgb(0xFF, 0x5A, 0x36)
+                                    : cpuTemp >= 65
+                                        ? Color.FromArgb(0xFF, 0xB0, 0x3A)
+                                        : Color.FromArgb(0x2E, 0xE6, 0xA0);
+                            Color dotColor = _gamingSnap.Active
+                                ? Color.FromArgb(0xFF, 0x2E, 0x5B)
+                                : (_dgpuPowerChain?.AllInD3 == true
+                                    ? Color.FromArgb(0xE8, 0xEE, 0xF5)
+                                    : Color.FromArgb(0xFF, 0x8A, 0x2A));
+                            notifyIcon.Icon = _trayIconRenderer.GetOrRender(cpuTemp, modeAccent, dotColor);
                         }
                     }
                     break;
@@ -4838,6 +4845,7 @@ internal sealed partial class MainForm : Form
             "• Lower (0–25) = faster clocks & max performance\n" +
             "• Higher (70–100) = favors E-cores, cooler & longer battery life");
 
+        List<(string Label, Button Btn, string Ov, int Boost)> cpuBtns = [];
         void RefreshCpuUi()
         {
             CpuPowerSnapshot snap = DisplayPowerControls.QueryCpuPower();
@@ -4852,7 +4860,25 @@ internal sealed partial class MainForm : Form
                     }
                     string ovTag = string.IsNullOrEmpty(snap.OverlayLabel) ? "" : $" • {snap.OverlayLabel}";
                     lblCpuState.Text = $"{(snap.IsAc ? "AC" : "DC")}: EPP {snap.PCoreEpp}/{snap.ECoreEpp}{ovTag}";
-                    lblCpuState.ForeColor = snap.BoostMode == 0 ? Color.FromArgb(0x3E, 0xE6, 0xA0) : ModernTheme.TextSecondary;
+                    lblCpuState.ForeColor = snap.BoostMode == 0
+                        ? Color.FromArgb(0x3E, 0xE6, 0xA0)
+                        : (snap.OverlayLabel == "Perf" ? Color.FromArgb(0xFF, 0x6E, 0x8A) : ModernTheme.TextSecondary);
+
+                    foreach (var (lbl, b, ov, bst) in cpuBtns)
+                    {
+                        bool active = string.Equals(snap.OverlayLabel, ov, StringComparison.Ordinal) &&
+                            (lbl == "BAL" || snap.BoostMode == bst);
+                        Color bg = active
+                            ? (lbl == "ECO" ? Color.FromArgb(0x09, 0x1F, 0x17) : (lbl == "GAME" ? Color.FromArgb(0x28, 0x0B, 0x14) : Color.FromArgb(0x0D, 0x1B, 0x26)))
+                            : Color.FromArgb(0x16, 0x11, 0x1A);
+                        Color brd = active
+                            ? (lbl == "ECO" ? Color.FromArgb(0x22, 0xD3, 0x8B) : (lbl == "GAME" ? Color.FromArgb(0xFF, 0x2E, 0x5B) : Color.FromArgb(0x00, 0xC8, 0xF0)))
+                            : Color.FromArgb(0x3E, 0x26, 0x32);
+                        Color fg = active
+                            ? (lbl == "ECO" ? Color.FromArgb(0x52, 0xF2, 0xB0) : (lbl == "GAME" ? Color.FromArgb(0xFF, 0x7A, 0x98) : Color.FromArgb(0x6E, 0xE7, 0xFF)))
+                            : ModernTheme.TextSecondary;
+                        StyleHudToggleBtn(b, bg, brd, fg, Color.FromArgb(0x24, 0x1A, 0x2A));
+                    }
                 }
                 else
                 {
@@ -4865,31 +4891,38 @@ internal sealed partial class MainForm : Form
             }
         }
 
-        (string Label, int PEpp, int EEpp, int Boost, Guid Overlay, string Tip)[] cpuPresets =
+        (string Label, int PEpp, int EEpp, int Boost, Guid Overlay, string OvTag, string Tip)[] cpuPresets =
         [
-            ("ECO",  75, 85, 0, DisplayPowerControls.OverlayBestEfficiency,
+            ("ECO",  75, 85, 0, DisplayPowerControls.OverlayBestEfficiency, "Eff",
                 "ECO Preset — Cool, Silent & Max Battery:\n" +
                 "• Win11 Power Mode: Best Power Efficiency\n" +
                 "• P-core EPP: 75 | E-core EPP: 85 (prefers E-cores)\n" +
                 "• Turbo Boost: Disabled (stops heat & fan spikes while browsing)"),
-            ("BAL",  40, 60, 4, DisplayPowerControls.OverlayBalanced,
+            ("BAL",  40, 60, 4, DisplayPowerControls.OverlayBalanced, "Bal",
                 "BAL Preset — Everyday Responsiveness:\n" +
                 "• Win11 Power Mode: Balanced\n" +
                 "• P-core EPP: 40 | E-core EPP: 60\n" +
                 "• Turbo Boost: Efficient Aggressive (snappy without wasting idle power)"),
-            ("GAME", 10, 25, 2, DisplayPowerControls.OverlayBestPerformance,
+            ("GAME", 10, 25, 2, DisplayPowerControls.OverlayBestPerformance, "Perf",
                 "GAME Preset — Peak Performance:\n" +
                 "• Win11 Power Mode: Best Performance\n" +
                 "• P-core EPP: 10 | E-core EPP: 25 (fast P-core ramp-up)\n" +
                 "• Turbo Boost: Aggressive (max sustained gaming FPS / responsiveness)"),
         ];
-        foreach (var (label, pEpp, eEpp, boost, overlay, tip) in cpuPresets)
+        foreach (var (label, pEpp, eEpp, boost, overlay, ovTag, tip) in cpuPresets)
         {
             int lp = pEpp, le = eEpp, lb = boost;
             Guid lov = overlay;
-            Button btnCpu = ModernTheme.CreateButton(label, label == "BAL", S(48), S(24));
-            btnCpu.Font = new Font("Consolas", 7.3F, FontStyle.Bold);
-            btnCpu.Margin = new Padding(0, S(1), S(4), 0);
+            Button btnCpu = new()
+            {
+                Text = label,
+                Size = new Size(S(50), S(24)),
+                Font = new Font("Consolas", 7.5F, FontStyle.Bold),
+                FlatStyle = FlatStyle.Flat,
+                UseVisualStyleBackColor = false,
+                Cursor = Cursors.Hand,
+                Margin = new Padding(0, S(1), S(4), 0),
+            };
             ttMain.SetToolTip(btnCpu, tip);
             btnCpu.Click += (s, e) =>
             {
@@ -4901,6 +4934,7 @@ internal sealed partial class MainForm : Form
                     lblCpuState.ForeColor = ModernTheme.CyberEmber;
                 }
             };
+            cpuBtns.Add((label, btnCpu, ovTag, boost));
             flwCpu.Controls.Add(btnCpu);
         }
 
@@ -4945,12 +4979,26 @@ internal sealed partial class MainForm : Form
         };
 
         bool initMpoOff = AudioDisplayControls.IsMpoDisabled();
-        Button btnMpo = ModernTheme.CreateButton(
-            initMpoOff ? "ENABLE MPO" : "DISABLE MPO",
-            !initMpoOff,
-            S(112),
-            S(24));
-        btnMpo.Margin = new Padding(0, S(1), S(10), 0);
+        Button btnMpo = new()
+        {
+            Text = initMpoOff ? "ENABLE MPO" : "DISABLE MPO",
+            Size = new Size(S(108), S(24)),
+            Font = new Font("Consolas", 7.5F, FontStyle.Bold),
+            FlatStyle = FlatStyle.Flat,
+            UseVisualStyleBackColor = false,
+            Cursor = Cursors.Hand,
+            Margin = new Padding(0, S(1), S(10), 0),
+        };
+        void StyleMpoBtn(bool isOff)
+        {
+            StyleHudToggleBtn(
+                btnMpo,
+                isOff ? Color.FromArgb(0x09, 0x1F, 0x17) : Color.FromArgb(0x22, 0x0B, 0x12),
+                isOff ? Color.FromArgb(0x22, 0xD3, 0x8B) : Color.FromArgb(0xFF, 0x2E, 0x5B),
+                isOff ? Color.FromArgb(0x52, 0xF2, 0xB0) : Color.FromArgb(0xFF, 0x7A, 0x98),
+                Color.FromArgb(0x10, 0x33, 0x26));
+        }
+        StyleMpoBtn(initMpoOff);
         ttMain.SetToolTip(btnMpo,
             "Toggle Win11 DWM Multi-Plane Overlay (OverlayTestMode=5).\nDisabling fixes Iris Xe 144Hz Alt-Tab and video micro-stutter (reboot required).");
 
@@ -4971,6 +5019,7 @@ internal sealed partial class MainForm : Form
             {
                 bool nowOff = !curOff;
                 btnMpo.Text = nowOff ? "ENABLE MPO" : "DISABLE MPO";
+                StyleMpoBtn(nowOff);
                 lblMpoState.Text = nowOff ? "MPO: OFF (reboot)" : "MPO: ON (reboot)";
                 lblMpoState.ForeColor = nowOff ? Color.FromArgb(0x3E, 0xE6, 0xA0) : ModernTheme.TextMuted;
             }
@@ -4995,9 +5044,22 @@ internal sealed partial class MainForm : Form
             BackColor = Color.Transparent,
         };
 
-        _btnGamingMode = ModernTheme.CreateButton("GAMING MODE", true, S(112), S(24));
-        _btnGamingMode.Font = new Font("Consolas", 7.3F, FontStyle.Bold);
-        _btnGamingMode.Margin = new Padding(0, S(1), S(8), 0);
+        _btnGamingMode = new Button
+        {
+            Text = "GAMING MODE",
+            Size = new Size(S(108), S(24)),
+            Font = new Font("Consolas", 7.4F, FontStyle.Bold),
+            FlatStyle = FlatStyle.Flat,
+            UseVisualStyleBackColor = false,
+            Cursor = Cursors.Hand,
+            Margin = new Padding(0, S(1), S(8), 0),
+        };
+        StyleHudToggleBtn(
+            _btnGamingMode,
+            Color.FromArgb(0x22, 0x0B, 0x12),
+            Color.FromArgb(0xFF, 0x2E, 0x5B),
+            Color.FromArgb(0xFF, 0x7A, 0x98),
+            Color.FromArgb(0x3A, 0x10, 0x1E));
         ttMain.SetToolTip(_btnGamingMode,
             "1-Click Gaming Mode (RedMagic/LLT style):\n" +
             "• Unlocks Arc A370M • Switches to 144 Hz • GAME (Best Perf + EPP 10/25 + Aggressive)\n" +
@@ -5085,7 +5147,7 @@ internal sealed partial class MainForm : Form
 
         ModernTheme.CyberPanel powerCard = ModernTheme.CreateCyberCard(
             "SYSTEM POWER",
-            "EC profile • 60/144 Hz refresh • P/E-core EPP & Boost • Win11 MPO toggle",
+            "EC profile • 60/144 Hz • P/E-core EPP & Boost • MPO • Gaming Mode & Health",
             ModernTheme.CyberEmber,
             powerGrid,
             cardPad);
@@ -6960,7 +7022,16 @@ internal sealed partial class MainForm : Form
             }
 
             GamingSuiteControls.SetKeepAwake(true);
-            if (_btnGamingMode is not null) _btnGamingMode.Text = "EXIT GAMING";
+            if (_btnGamingMode is not null)
+            {
+                _btnGamingMode.Text = "EXIT GAMING";
+                StyleHudToggleBtn(
+                    _btnGamingMode,
+                    Color.FromArgb(0xB8, 0x0D, 0x35),
+                    Color.FromArgb(0xFF, 0x4A, 0x74),
+                    Color.White,
+                    Color.FromArgb(0xD6, 0x12, 0x40));
+            }
             _refreshHwPowerUi?.Invoke();
             RefreshDeviceControlsAsync(force: true);
             ProfileOsdToast.ShowToast(toastOverride ?? "GAMING MODE: ACTIVE (144Hz • dGPU • GAME)");
@@ -7000,7 +7071,16 @@ internal sealed partial class MainForm : Form
                 }
             }
 
-            if (_btnGamingMode is not null) _btnGamingMode.Text = "GAMING MODE";
+            if (_btnGamingMode is not null)
+            {
+                _btnGamingMode.Text = "GAMING MODE";
+                StyleHudToggleBtn(
+                    _btnGamingMode,
+                    Color.FromArgb(0x22, 0x0B, 0x12),
+                    Color.FromArgb(0xFF, 0x2E, 0x5B),
+                    Color.FromArgb(0xFF, 0x7A, 0x98),
+                    Color.FromArgb(0x3A, 0x10, 0x1E));
+            }
             _refreshHwPowerUi?.Invoke();
             RefreshDeviceControlsAsync(force: true);
             ProfileOsdToast.ShowToast(toastOverride ?? "GAMING MODE: EXITED (RESTORED)");

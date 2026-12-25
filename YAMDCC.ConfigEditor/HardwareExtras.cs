@@ -52,8 +52,9 @@ internal sealed class UpdateCheckResult
 }
 
 /// <summary>
-/// Renders a compact live CPU-temperature tray icon with a mode-colored border.
-/// Releases each superseded native HICON cleanly to avoid handle leaks.
+/// Renders a modern circular gauge tray icon: glowing temperature arc,
+/// crisp centered CPU °C digits, and a tiny mode/dGPU status dot.
+/// Properly destroys each superseded HICON to guarantee zero GDI leaks.
 /// </summary>
 internal sealed class DynamicTrayIconRenderer : IDisposable
 {
@@ -61,34 +62,92 @@ internal sealed class DynamicTrayIconRenderer : IDisposable
     private Icon _lastIcon;
     private int _lastTemp = -999;
     private Color _lastAccent = Color.Empty;
+    private Color _lastDot = Color.Empty;
 
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool DestroyIcon(IntPtr hIcon);
 
-    public Icon GetOrRender(int cpuTempC, Color accentColor)
+    public Icon GetOrRender(int cpuTempC, Color accentColor) =>
+        GetOrRender(cpuTempC, accentColor, Color.Empty);
+
+    public Icon GetOrRender(int cpuTempC, Color accentColor, Color statusDotColor)
     {
         int clamped = Math.Max(0, Math.Min(99, cpuTempC));
-        if (_lastIcon is not null && clamped == _lastTemp && accentColor == _lastAccent)
+        if (_lastIcon is not null &&
+            clamped == _lastTemp &&
+            accentColor == _lastAccent &&
+            statusDotColor == _lastDot)
         {
             return _lastIcon;
+        }
+
+        // Supersample at 64x64 then downsample to 32x32 for razor-sharp taskbar edges.
+        using Bitmap hi = new(64, 64);
+        using (Graphics g = Graphics.FromImage(hi))
+        {
+            g.SmoothingMode = SmoothingMode.HighQuality;
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+            g.Clear(Color.Transparent);
+
+            // Dark circular glass badge
+            RectangleF bgRect = new(2f, 2f, 60f, 60f);
+            using (SolidBrush bgFill = new(Color.FromArgb(245, 0x10, 0x0C, 0x16)))
+            {
+                g.FillEllipse(bgFill, bgRect);
+            }
+
+            // Faint inner track ring
+            RectangleF arcRect = new(5.5f, 5.5f, 53f, 53f);
+            using (Pen trackPen = new(Color.FromArgb(95, 0x3A, 0x26, 0x32), 6.5f))
+            {
+                g.DrawEllipse(trackPen, arcRect);
+            }
+
+            // Active thermal load arc (30°C = 10%, 95°C = 100%)
+            float frac = clamped <= 0 ? 0.12f : Math.Max(0.10f, Math.Min(1.0f, (clamped - 30f) / 65f));
+            float sweep = frac * 270f;
+            using (Pen glowPen = new(Color.FromArgb(80, accentColor), 9.5f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+            {
+                g.DrawArc(glowPen, arcRect, 135f, sweep);
+            }
+            using (Pen arcPen = new(accentColor, 5.5f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+            {
+                g.DrawArc(arcPen, arcRect, 135f, sweep);
+            }
+
+            // Crisp dead-center CPU °C digits
+            string text = clamped > 0 ? clamped.ToString(CultureInfo.InvariantCulture) : "--";
+            using Font font = new("Segoe UI", 27f, FontStyle.Bold, GraphicsUnit.Pixel);
+            using StringFormat sf = new(StringFormat.GenericTypographic)
+            {
+                Alignment = StringAlignment.Center,
+                LineAlignment = StringAlignment.Center,
+            };
+            using SolidBrush txtShadow = new(Color.FromArgb(140, 0, 0, 0));
+            using SolidBrush txtBrush = new(Color.FromArgb(0xFA, 0xFB, 0xFE));
+            RectangleF txtRect = new(0f, -1f, 64f, 60f);
+            g.DrawString(text, font, txtShadow, new RectangleF(1f, 0.5f, 64f, 60f), sf);
+            g.DrawString(text, font, txtBrush, txtRect, sf);
+
+            // Bottom mode/dGPU status dot inside open gap of the 270° arc
+            if (statusDotColor != Color.Empty)
+            {
+                using SolidBrush dotGlow = new(Color.FromArgb(100, statusDotColor));
+                using SolidBrush dotFill = new(statusDotColor);
+                g.FillEllipse(dotGlow, 24.5f, 48.5f, 15f, 15f);
+                g.FillEllipse(dotFill, 27.5f, 51.5f, 9f, 9f);
+            }
         }
 
         using Bitmap bmp = new(32, 32);
         using (Graphics g = Graphics.FromImage(bmp))
         {
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-            g.Clear(Color.FromArgb(0x0B, 0x09, 0x0E));
-
-            using Pen border = new(accentColor, 3f);
-            g.DrawRectangle(border, 1.5f, 1.5f, 29f, 29f);
-
-            string text = clamped > 0 ? clamped.ToString(CultureInfo.InvariantCulture) : "--";
-            using Font font = new("Segoe UI", 14.5f, FontStyle.Bold, GraphicsUnit.Pixel);
-            using SolidBrush brush = new(Color.White);
-            SizeF sz = g.MeasureString(text, font);
-            g.DrawString(text, font, brush, (32f - sz.Width) / 2f, (32f - sz.Height) / 2f + 0.5f);
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.SmoothingMode = SmoothingMode.HighQuality;
+            g.DrawImage(hi, 0, 0, 32, 32);
         }
 
         IntPtr newHandle = bmp.GetHicon();
@@ -104,6 +163,7 @@ internal sealed class DynamicTrayIconRenderer : IDisposable
         _lastIcon = newIcon;
         _lastTemp = clamped;
         _lastAccent = accentColor;
+        _lastDot = statusDotColor;
         return newIcon;
     }
 
