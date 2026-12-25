@@ -35,7 +35,8 @@ public sealed partial class VersionDialog : Form
         // Load our own dragon-shield app icon (128x128) instead of legacy embedded bitmap
         try
         {
-            using Stream s = Assembly.GetEntryAssembly()?.GetManifestResourceStream("MsiGf63Tuner.App.fan.ico");
+            using Stream s = typeof(VersionDialog).Assembly.GetManifestResourceStream("MsiGf63Tuner.App.fan.ico")
+                ?? Assembly.GetEntryAssembly()?.GetManifestResourceStream("MsiGf63Tuner.App.fan.ico");
             if (s is not null)
             {
                 using Icon ico = new(s, 128, 128);
