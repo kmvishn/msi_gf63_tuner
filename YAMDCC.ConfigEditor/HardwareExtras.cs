@@ -52,9 +52,11 @@ internal sealed class UpdateCheckResult
 }
 
 /// <summary>
-/// Renders maximum-size, edge-to-edge bold CPU °C digits on a transparent
-/// background with a thin bottom mode/dGPU indicator bar — maximum legibility
-/// inside Windows 11's square 16x16 / 24x24 NotifyIcon slot.
+/// <summary>
+/// Core Temp / HWiNFO-grade razor-sharp tray temperature icon:
+/// solid dark rounded pill backing with crisp integer-aligned Tahoma Bold digits
+/// (4-tier thermal color coding) and a crisp bottom status bar for dGPU/Gaming state.
+/// Legible at 16x16 and 24x24 on BOTH dark and light Windows 11 taskbars.
 /// </summary>
 internal sealed class DynamicTrayIconRenderer : IDisposable
 {
@@ -82,52 +84,55 @@ internal sealed class DynamicTrayIconRenderer : IDisposable
             return _lastIcon;
         }
 
-        // Draw straight at 32x32 with zero wasted side margins so digits span the full width.
+        // 4-tier glanceable thermal color when caller passes default green/amber/red
+        Color digitColor = clamped <= 0
+            ? Color.FromArgb(0xC8, 0xD0, 0xDC)
+            : clamped < 50
+                ? Color.FromArgb(0x38, 0xBD, 0xF8) // Cool cyan
+                : clamped < 70
+                    ? Color.FromArgb(0x3E, 0xE6, 0xA0) // Normal emerald
+                    : clamped < 85
+                        ? Color.FromArgb(0xFB, 0xBF, 0x24) // Warm amber
+                        : Color.FromArgb(0xFF, 0x2E, 0x5B); // Hot crimson
+
+        Color barCol = statusDotColor != Color.Empty ? statusDotColor : digitColor;
+
+        // Render straight at 32x32 (Windows downscales cleanly to 24x24 / 16x16 with crisp pill backing)
         using Bitmap bmp = new(32, 32);
         using (Graphics g = Graphics.FromImage(bmp))
         {
-            g.SmoothingMode = SmoothingMode.HighQuality;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
             g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
             g.Clear(Color.Transparent);
 
+            // Solid dark obsidian rounded pill backing (zero bleed on light OR dark taskbars)
+            using GraphicsPath pill = CreateRoundedRect(new RectangleF(0.5f, 1.5f, 31f, 29f), 6.5f);
+            using (SolidBrush bg = new(Color.FromArgb(245, 0x0A, 0x08, 0x10)))
+            {
+                g.FillPath(bg, pill);
+            }
+            using (Pen rim = new(Color.FromArgb(145, digitColor), 1.4f))
+            {
+                g.DrawPath(rim, pill);
+            }
+
+            // Crisp Tahoma Bold digits — no stretching or heavy outline blur
             string text = clamped > 0 ? clamped.ToString(CultureInfo.InvariantCulture) : "--";
-            using Font font = new("Segoe UI", 24f, FontStyle.Bold, GraphicsUnit.Pixel);
+            using Font font = new("Tahoma", 18.5f, FontStyle.Bold, GraphicsUnit.Pixel);
             using StringFormat sf = new(StringFormat.GenericTypographic)
             {
                 Alignment = StringAlignment.Center,
                 LineAlignment = StringAlignment.Center,
                 FormatFlags = StringFormatFlags.NoWrap,
             };
+            using SolidBrush fg = new(digitColor);
+            g.DrawString(text, font, fg, new RectangleF(1f, 2.5f, 30f, 22f), sf);
 
-            // Measure & horizontally stretch slightly only if narrow, keeping crisp edges.
-            using GraphicsPath path = new();
-            path.AddString(text, font.FontFamily, (int)font.Style, 25f, new PointF(16f, 13.5f), sf);
-            RectangleF bounds = path.GetBounds();
-            if (bounds.Width > 0 && bounds.Height > 0)
-            {
-                float targetW = 30.0f;
-                float targetH = 24.5f;
-                float sx = targetW / bounds.Width;
-                float sy = Math.Min(1.06f, targetH / bounds.Height);
-                using Matrix m = new();
-                m.Translate(16f, 12.5f);
-                m.Scale(Math.Min(1.22f, sx), sy);
-                m.Translate(-(bounds.X + bounds.Width / 2f), -(bounds.Y + bounds.Height / 2f));
-                path.Transform(m);
-            }
-
-            // Crisp dark outline so white/colored numbers pop on BOTH dark & light taskbars.
-            using Pen outline = new(Color.FromArgb(220, 0x05, 0x05, 0x08), 3.0f) { LineJoin = LineJoin.Round };
-            using SolidBrush fill = new(accentColor);
-            g.DrawPath(outline, path);
-            g.FillPath(fill, path);
-
-            // Thin full-width bottom status bar (dGPU/Gaming color indicator)
-            Color barCol = statusDotColor != Color.Empty ? statusDotColor : accentColor;
-            using SolidBrush barBg = new(Color.FromArgb(180, 0x05, 0x05, 0x08));
+            // Crisp bottom status bar (dGPU D0 orange / D3 cool / Gaming crimson)
             using SolidBrush barFill = new(barCol);
-            g.FillRectangle(barBg, 1f, 27f, 30f, 5f);
-            g.FillRectangle(barFill, 2f, 28f, 28f, 3f);
+            using GraphicsPath barPath = CreateRoundedRect(new RectangleF(5f, 25.5f, 22f, 3f), 1.5f);
+            g.FillPath(barFill, barPath);
         }
 
         IntPtr newHandle = bmp.GetHicon();
@@ -145,6 +150,18 @@ internal sealed class DynamicTrayIconRenderer : IDisposable
         _lastAccent = accentColor;
         _lastDot = statusDotColor;
         return newIcon;
+    }
+
+    private static GraphicsPath CreateRoundedRect(RectangleF r, float radius)
+    {
+        float d = radius * 2f;
+        GraphicsPath p = new();
+        p.AddArc(r.X, r.Y, d, d, 180, 90);
+        p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+        p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+        p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+        p.CloseFigure();
+        return p;
     }
 
     public void Dispose()

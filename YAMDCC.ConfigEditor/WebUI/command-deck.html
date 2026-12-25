@@ -1,0 +1,1168 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:;" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>MSI GF63 // Command Deck v5.0</title>
+<style>
+  :root {
+    --bg: #05050a;
+    --bg-rail: #08060c;
+    --surface: rgba(16, 12, 22, 0.92);
+    --surface-2: rgba(24, 17, 32, 0.88);
+    --border: rgba(255, 0, 60, 0.16);
+    --border-soft: rgba(255, 255, 255, 0.08);
+    --red: #ff003c;
+    --red-glow: #ff2e5b;
+    --ember: #ff5b2e;
+    --amber: #fbbf24;
+    --green: #3ee6a0;
+    --cyan: #38bdf8;
+    --text: #f4f6fa;
+    --sub: #b8aab6;
+    --muted: #786676;
+    --mono: "Cascadia Mono", "Consolas", "Courier New", monospace;
+    --sans: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: var(--bg); color: var(--text);
+    font-family: var(--sans);
+    background-image:
+      radial-gradient(circle at 18% 0%, rgba(255, 0, 60, 0.10), transparent 42%),
+      radial-gradient(circle at 88% 100%, rgba(56, 189, 248, 0.06), transparent 44%),
+      linear-gradient(rgba(255, 0, 60, 0.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255, 0, 60, 0.03) 1px, transparent 1px);
+    background-size: 100% 100%, 100% 100%, 28px 28px, 28px 28px;
+  }
+
+  .app {
+    display: grid;
+    grid-template-rows: 46px 1fr 34px;
+    grid-template-columns: 204px 1fr;
+    height: 100vh; width: 100vw;
+    border: 1px solid rgba(255, 0, 60, 0.28);
+  }
+
+  /* ===== CUSTOM FRAMELESS TITLEBAR ===== */
+  .titlebar {
+    grid-column: 1 / 3;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 0 0 16px;
+    background: linear-gradient(90deg, #0b0710 0%, #09060e 60%, #120814 100%);
+    border-bottom: 1px solid var(--border);
+    position: relative;
+  }
+  .titlebar::before {
+    content: ""; position: absolute; top: 0; left: 0; right: 0; height: 2px;
+    background: linear-gradient(90deg, var(--red), var(--ember), rgba(255,0,60,0.1));
+  }
+  .brand {
+    display: flex; align-items: center; gap: 10px; flex: 1; height: 100%;
+    cursor: grab;
+  }
+  .brand:active { cursor: grabbing; }
+  .brand-mark {
+    width: 10px; height: 10px;
+    background: var(--red);
+    clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+    box-shadow: 0 0 10px var(--red);
+  }
+  .brand-title {
+    font-weight: 800; font-size: 12.5px; letter-spacing: 0.14em; color: #fff;
+  }
+  .brand-sub {
+    font-family: var(--mono); font-size: 10px; color: var(--red-glow);
+    padding: 2px 7px; border: 1px solid rgba(255,46,91,0.32);
+    background: rgba(255,0,60,0.08); border-radius: 3px;
+  }
+  .tb-status {
+    display: flex; align-items: center; gap: 8px; margin-right: 14px;
+    font-family: var(--mono); font-size: 10.5px;
+  }
+  .kpi-chip {
+    display: flex; align-items: center; gap: 6px;
+    padding: 4px 10px; background: rgba(18, 13, 25, 0.9);
+    border: 1px solid var(--border-soft);
+    clip-path: polygon(0 0, calc(100% - 6px) 0, 100% 6px, 100% 100%, 6px 100%, 0 calc(100% - 6px));
+  }
+  .kpi-chip .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--green); box-shadow: 0 0 8px var(--green); }
+  .kpi-chip b { color: #fff; }
+  .win-btns { display: flex; height: 100%; }
+  .win-btn {
+    width: 44px; height: 100%; border: 0; background: transparent;
+    color: var(--sub); font-size: 13px; cursor: pointer;
+    transition: background .15s ease, color .15s ease;
+  }
+  .win-btn:hover { background: rgba(255,255,255,0.08); color: #fff; }
+  .win-btn.close:hover { background: var(--red); color: #fff; }
+
+  /* ===== LEFT COMMAND RAIL ===== */
+  .rail {
+    background: linear-gradient(180deg, #0b0711 0%, #06050a 100%);
+    border-right: 1px solid var(--border);
+    padding: 14px 12px 12px;
+    display: flex; flex-direction: column; justify-content: space-between;
+    position: relative;
+  }
+  .rail-label {
+    font-family: var(--mono); font-size: 9.5px; letter-spacing: 0.14em;
+    color: var(--muted); padding: 0 4px 10px;
+  }
+  .nav-list { display: flex; flex-direction: column; gap: 6px; }
+  .nav-item {
+    position: relative; display: flex; align-items: center; gap: 10px;
+    padding: 11px 12px; border: 1px solid transparent;
+    background: transparent; color: var(--sub); cursor: pointer; text-align: left;
+    clip-path: polygon(0 0, calc(100% - 9px) 0, 100% 9px, 100% 100%, 0 100%);
+    transition: all .18s cubic-bezier(.22,1,.36,1);
+  }
+  .nav-item:hover {
+    background: rgba(255,255,255,0.04); color: #fff; border-color: rgba(255,255,255,0.08);
+  }
+  .nav-item.active {
+    background: linear-gradient(90deg, rgba(255,0,60,0.22) 0%, rgba(255,0,60,0.05) 100%);
+    border-color: rgba(255,0,60,0.52); color: #fff;
+    box-shadow: inset 3px 0 0 var(--nav-accent, var(--red));
+  }
+  .nav-code {
+    font-family: var(--mono); font-size: 10px; font-weight: 700;
+    color: var(--muted); min-width: 18px;
+  }
+  .nav-item.active .nav-code { color: var(--nav-accent, var(--red)); }
+  .nav-meta { display: flex; flex-direction: column; gap: 1px; }
+  .nav-title { font-size: 11.5px; font-weight: 700; letter-spacing: 0.08em; }
+  .nav-sub { font-family: var(--mono); font-size: 8.8px; color: var(--muted); }
+  .nav-item.active .nav-sub { color: #d6c2cc; }
+
+  .rail-telem {
+    background: rgba(14, 10, 20, 0.94);
+    border: 1px solid rgba(255, 0, 60, 0.24);
+    padding: 10px 11px;
+    clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.06);
+  }
+  .rt-hdr {
+    display: flex; align-items: center; gap: 6px;
+    font-family: var(--mono); font-size: 9px; letter-spacing: 0.12em;
+    color: var(--green); margin-bottom: 8px;
+  }
+  .rt-dot {
+    width: 6px; height: 6px; border-radius: 50%; background: var(--green);
+    box-shadow: 0 0 8px var(--green); animation: pulse 1.8s infinite;
+  }
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.4; } }
+  .rt-row {
+    display: flex; justify-content: space-between; align-items: center;
+    font-family: var(--mono); font-size: 10px; padding: 3px 0;
+  }
+  .rt-row span { color: var(--muted); }
+  .rt-row b { color: var(--text); }
+  .rt-spark {
+    width: 100%; height: 30px; margin: 5px 0 6px;
+    background: rgba(6, 4, 10, 0.8); border: 1px solid rgba(255,255,255,0.06);
+  }
+
+  /* ===== MAIN STAGE WITH 60FPS SMOOTH TRANSITIONS ===== */
+  .stage {
+    position: relative; overflow: hidden; padding: 14px 16px;
+  }
+  .view {
+    position: absolute; inset: 14px 16px;
+    display: flex; flex-direction: column; gap: 12px;
+    opacity: 0; pointer-events: none; transform: translateY(10px) scale(0.994);
+    transition: opacity .22s cubic-bezier(.22,1,.36,1), transform .24s cubic-bezier(.22,1,.36,1);
+    overflow-y: auto; padding-right: 2px;
+  }
+  .view.active {
+    opacity: 1; pointer-events: auto; transform: translateY(0) scale(1);
+  }
+
+  /* ===== CHAMFERED SCI-FI CARDS ===== */
+  .card {
+    background: linear-gradient(180deg, rgba(20, 14, 28, 0.94) 0%, rgba(10, 8, 15, 0.94) 100%);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    padding: 13px 15px; position: relative;
+    clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.07);
+  }
+  .card::before {
+    content: ""; position: absolute; top: 0; left: 0; width: 42px; height: 2px;
+    background: var(--accent, var(--red));
+    box-shadow: 0 0 10px var(--accent, var(--red));
+  }
+  .card-hdr {
+    display: flex; justify-content: space-between; align-items: center;
+    margin-bottom: 10px;
+  }
+  .card-title {
+    font-family: var(--mono); font-size: 10.5px; font-weight: 700;
+    letter-spacing: 0.12em; color: var(--accent, var(--red));
+  }
+  .card-sub {
+    font-family: var(--mono); font-size: 9.5px; color: var(--muted);
+  }
+
+  /* ===== GRIDS ===== */
+  .hud-top { display: grid; grid-template-columns: 1fr 1.15fr 1fr; gap: 12px; flex: 1; min-height: 290px; }
+  .hud-bot { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; height: 156px; }
+  .fan-grid { display: grid; grid-template-columns: 1.85fr 1fr; gap: 12px; flex: 1; min-height: 0; }
+  .hw-top { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .hw-mid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+
+  /* ===== GAUGES ===== */
+  .gauge-wrap { display: flex; flex-direction: column; align-items: center; justify-content: space-between; height: 100%; }
+  .gauge-svg { width: 170px; height: 150px; }
+  .stat-row {
+    width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 6px;
+    margin-top: 6px;
+  }
+  .stat-box {
+    background: rgba(6, 4, 10, 0.72); border: 1px solid rgba(255,255,255,0.06);
+    padding: 6px 9px; border-radius: 3px;
+  }
+  .stat-box span { display: block; font-family: var(--mono); font-size: 8.8px; color: var(--muted); }
+  .stat-box b { font-family: var(--mono); font-size: 12px; color: #fff; }
+
+  /* ===== BUTTONS & PILL TOGGLES ===== */
+  .btn {
+    border: 1px solid rgba(255,255,255,0.12); background: rgba(24, 18, 32, 0.9);
+    color: var(--text); padding: 7px 13px; font-family: var(--mono);
+    font-size: 10.5px; font-weight: 700; letter-spacing: 0.06em;
+    cursor: pointer; border-radius: 3px;
+    transition: all .16s ease;
+  }
+  .btn:hover { background: rgba(255,255,255,0.08); border-color: rgba(255,255,255,0.28); }
+  .btn.primary {
+    background: rgba(255, 0, 60, 0.18); border-color: rgba(255, 0, 60, 0.7); color: #fff;
+    box-shadow: 0 0 12px rgba(255, 0, 60, 0.18);
+  }
+  .btn.primary:hover, .btn.active-red {
+    background: var(--red); border-color: #ff6b8f; color: #fff;
+    box-shadow: 0 0 16px rgba(255, 0, 60, 0.45);
+  }
+  .btn.active-green {
+    background: rgba(62, 230, 160, 0.16); border-color: var(--green); color: var(--green);
+    box-shadow: 0 0 12px rgba(62, 230, 160, 0.18);
+  }
+  .btn.active-amber {
+    background: rgba(251, 191, 36, 0.16); border-color: var(--amber); color: var(--amber);
+  }
+  .btn-row { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; }
+
+  .pill-toggle {
+    display: inline-flex; align-items: center; gap: 9px; cursor: pointer;
+    font-family: var(--mono); font-size: 10.5px; color: var(--sub);
+  }
+  .pill-toggle input { display: none; }
+  .pill-track {
+    width: 38px; height: 20px; border-radius: 999px;
+    background: #17121e; border: 1px solid rgba(255,255,255,0.16);
+    position: relative; transition: all .18s ease;
+  }
+  .pill-knob {
+    width: 14px; height: 14px; border-radius: 50%; background: #a89ca8;
+    position: absolute; top: 2px; left: 2px;
+    transition: transform .18s cubic-bezier(.22,1,.36,1), background .18s ease;
+  }
+  .pill-toggle input:checked + .pill-track {
+    background: var(--tg-col, var(--red)); border-color: var(--tg-col, var(--red));
+    box-shadow: 0 0 12px color-mix(in srgb, var(--tg-col, var(--red)) 55%, transparent);
+  }
+  .pill-toggle input:checked + .pill-track .pill-knob {
+    transform: translateX(18px); background: #fff;
+  }
+
+  /* ===== SEGMENTED LED BAR ===== */
+  .led-bar { display: flex; gap: 3px; width: 100%; height: 8px; }
+  .led-seg { flex: 1; background: rgba(255,255,255,0.08); border-radius: 1px; transition: background .2s ease; }
+
+  /* ===== TURBINE ANIMATION ===== */
+  .turbine-box {
+    display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+    height: 100%; gap: 10px;
+  }
+  @keyframes spinFan { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+  .rotor { transform-origin: 100px 100px; animation: spinFan 2.4s linear infinite; }
+  .rpm-big { font-family: var(--mono); font-size: 28px; font-weight: 800; letter-spacing: 0.04em; color: #fff; }
+  .override-box {
+    width: 100%; padding: 11px 14px;
+    background: rgba(255, 0, 60, 0.08); border: 1px solid rgba(255, 0, 60, 0.36);
+    display: flex; align-items: center; justify-content: space-between;
+    clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 0 100%);
+  }
+
+  /* ===== SELECT & RANGE ===== */
+  select.deck-sel {
+    background: #120d1a; color: #fff; border: 1px solid rgba(255,255,255,0.16);
+    padding: 6px 10px; border-radius: 3px; font-family: var(--mono); font-size: 11px;
+    outline: none; cursor: pointer;
+  }
+  input[type="range"].deck-rng {
+    -webkit-appearance: none; width: 100%; height: 6px; border-radius: 3px;
+    background: linear-gradient(90deg, var(--red), var(--ember)); outline: none;
+  }
+  input[type="range"].deck-rng::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 16px; height: 16px; border-radius: 50%;
+    background: #fff; border: 2px solid var(--red); cursor: pointer;
+    box-shadow: 0 0 10px var(--red);
+  }
+
+  /* ===== INFO TABLE ===== */
+  .kv-list { display: flex; flex-direction: column; gap: 7px; }
+  .kv {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 6px 10px; background: rgba(6, 4, 10, 0.6); border: 1px solid rgba(255,255,255,0.05);
+    font-family: var(--mono); font-size: 10.5px;
+  }
+  .kv span { color: var(--muted); }
+  .kv b { color: var(--text); }
+
+  /* ===== FOOTER ===== */
+  .footer {
+    grid-column: 1 / 3;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 14px; background: #07050b; border-top: 1px solid var(--border);
+    font-family: var(--mono); font-size: 9.8px; color: var(--muted);
+  }
+  .toast {
+    position: fixed; bottom: 44px; right: 18px;
+    padding: 8px 14px; background: rgba(16, 12, 22, 0.96);
+    border: 1px solid var(--green); color: var(--green);
+    font-family: var(--mono); font-size: 10.5px; border-radius: 3px;
+    opacity: 0; transform: translateY(8px); pointer-events: none;
+    transition: all .2s ease;
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
+
+  /* Small scrollbars */
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: rgba(255,0,60,0.3); border-radius: 3px; }
+  .clickable { cursor: pointer; }
+  .clickable:hover { border-color: rgba(255, 0, 60, 0.45); }
+  .hero-game-btn {
+    padding: 12px 22px; font-size: 12px; letter-spacing: 0.12em;
+    background: linear-gradient(90deg, rgba(255,0,60,0.28), rgba(255,91,46,0.24));
+    border: 1px solid var(--red); color: #fff;
+    clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
+    cursor: pointer; font-family: var(--mono); font-weight: 800;
+    transition: all .18s ease;
+  }
+  .hero-game-btn.on {
+    background: linear-gradient(90deg, #ff003c, #ff4d2a);
+    box-shadow: 0 0 22px rgba(255,0,60,0.55);
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ===== TITLEBAR ===== -->
+  <header class="titlebar">
+    <div class="brand" id="dragZone">
+      <div class="brand-mark"></div>
+      <span class="brand-title">MSI GF63 // COMMAND DECK</span>
+      <span class="brand-sub">MS-16R7 • v5.0</span>
+    </div>
+    <div class="tb-status">
+      <div class="kpi-chip"><div class="dot" id="topDot"></div><span>CPU</span><b id="topCpu">--°C</b></div>
+      <div class="kpi-chip"><span>GPU</span><b id="topGpu">--°C</b></div>
+      <div class="kpi-chip"><span>FAN</span><b id="topRpm">-- RPM</b></div>
+      <div class="kpi-chip"><span>MODE</span><b id="topMode">BAL</b></div>
+    </div>
+    <div class="win-btns">
+      <button class="win-btn" id="btnMin" title="Minimize">─</button>
+      <button class="win-btn" id="btnMax" title="Maximize">□</button>
+      <button class="win-btn close" id="btnClose" title="Hide to tray">✕</button>
+    </div>
+  </header>
+
+  <!-- ===== LEFT RAIL ===== -->
+  <aside class="rail">
+    <div>
+      <div class="rail-label">// CMD CHANNELS</div>
+      <nav class="nav-list">
+        <button class="nav-item active" data-view="hud" style="--nav-accent:#ff003c">
+          <span class="nav-code">01</span>
+          <div class="nav-meta"><span class="nav-title">SENSOR HUD</span><span class="nav-sub">CORE • CHASSIS • NET</span></div>
+        </button>
+        <button class="nav-item" data-view="fan" style="--nav-accent:#ff5b2e">
+          <span class="nav-code">02</span>
+          <div class="nav-meta"><span class="nav-title">FAN MATRIX</span><span class="nav-sub">CURVE • TURBINE</span></div>
+        </button>
+        <button class="nav-item" data-view="hw" style="--nav-accent:#fbbf24">
+          <span class="nav-code">03</span>
+          <div class="nav-meta"><span class="nav-title">HARDWARE</span><span class="nav-sub">PWR • HZ • GAMING</span></div>
+        </button>
+        <button class="nav-item" data-view="tuner" style="--nav-accent:#38bdf8">
+          <span class="nav-code">04</span>
+          <div class="nav-meta"><span class="nav-title">SYS TUNER</span><span class="nav-sub">dGPU • OPTIMIZE</span></div>
+        </button>
+        <button class="nav-item" data-view="info" style="--nav-accent:#3ee6a0">
+          <span class="nav-code">05</span>
+          <div class="nav-meta"><span class="nav-title">TELEMETRY</span><span class="nav-sub">SYSTEM • UPDATES</span></div>
+        </button>
+      </nav>
+    </div>
+
+    <div class="rail-telem">
+      <div class="rt-hdr"><span class="rt-dot"></span>LIVE TELEMETRY</div>
+      <div class="rt-row"><span>CPU CORE</span><b id="rtCpu">--°C</b></div>
+      <svg class="rt-spark" id="rtSpark" viewBox="0 0 160 30" preserveAspectRatio="none">
+        <line x1="0" y1="15" x2="160" y2="15" stroke="rgba(255,255,255,0.06)" stroke-dasharray="3,3" />
+        <polygon id="rtSparkFill" fill="rgba(62,230,160,0.18)" points="" />
+        <polyline id="rtSparkLine" fill="none" stroke="#3ee6a0" stroke-width="1.6" points="" />
+      </svg>
+      <div class="led-bar" id="rtLed"></div>
+      <div style="height:6px"></div>
+      <div class="rt-row"><span>dGPU</span><b id="rtDgpu" style="color:var(--green)">D3 COLD</b></div>
+      <div class="rt-row"><span>PANEL</span><b id="rtHz">144 Hz</b></div>
+      <div class="rt-row"><span>MPO</span><b id="rtMpo">OFF</b></div>
+      <div class="rt-row"><span>MODE</span><b id="rtMode" style="color:var(--red-glow)">BAL</b></div>
+    </div>
+  </aside>
+
+  <!-- ===== STAGE ===== -->
+  <main class="stage">
+    <!-- TAB 01: SENSOR HUD -->
+    <section class="view active" id="view-hud">
+      <div class="hud-top">
+        <!-- CPU CORE GAUGE -->
+        <div class="card" style="--accent:#ff003c">
+          <div class="card-hdr">
+            <span class="card-title">CPU // i5-12500H</span>
+            <span class="card-sub" id="cpuLoadSub">12C / 16T</span>
+          </div>
+          <div class="gauge-wrap">
+            <svg class="gauge-svg" viewBox="0 0 180 155">
+              <circle cx="90" cy="88" r="66" fill="none" stroke="rgba(255,255,255,0.07)" stroke-width="10" stroke-dasharray="312 415" stroke-linecap="round" transform="rotate(135 90 88)" />
+              <circle id="cpuArc" cx="90" cy="88" r="66" fill="none" stroke="#ff003c" stroke-width="10" stroke-dasharray="0 415" stroke-linecap="round" transform="rotate(135 90 88)" style="transition:stroke-dasharray .45s ease, stroke .35s ease" />
+              <text x="90" y="84" text-anchor="middle" fill="#fff" font-family="Consolas,monospace" font-size="34" font-weight="800" id="hudCpuTemp">--°</text>
+              <text x="90" y="106" text-anchor="middle" fill="#b8aab6" font-family="Consolas,monospace" font-size="11" id="hudCpuLoad">--% LOAD</text>
+              <text x="90" y="136" text-anchor="middle" fill="#786676" font-family="Consolas,monospace" font-size="9">THERMAL MATRIX</text>
+            </svg>
+            <div class="stat-row">
+              <div class="stat-box"><span>CLOCK</span><b id="cpuClk">-- MHz</b></div>
+              <div class="stat-box"><span>PKG PWR</span><b id="cpuPwr">-- W</b></div>
+              <div class="stat-box"><span>PEAK</span><b id="cpuPeak">--°C</b></div>
+              <div class="stat-box"><span>PROFILE</span><b id="cpuProf">BAL</b></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- LIVE CHASSIS THERMAL SCHEMATIC (CENTERPIECE!) -->
+        <div class="card" style="--accent:#ff5b2e">
+          <div class="card-hdr">
+            <span class="card-title">THERMAL BLUEPRINT // MS-16R7</span>
+            <span class="card-sub" id="bpStatus">LIVE HEATPIPE FLOW</span>
+          </div>
+          <svg viewBox="0 0 320 225" style="width:100%;height:100%;max-height:245px">
+            <!-- Laptop Chassis Outline -->
+            <rect x="14" y="14" width="292" height="197" rx="12" fill="rgba(8,6,12,0.85)" stroke="rgba(255,255,255,0.12)" stroke-width="1.5" />
+            <rect x="24" y="24" width="272" height="177" rx="8" fill="none" stroke="rgba(255,0,60,0.12)" stroke-dasharray="4,4" />
+            <!-- Exhaust Fins -->
+            <g opacity="0.7">
+              <line x1="255" y1="22" x2="290" y2="22" stroke="#ff2e5b" stroke-width="3" stroke-dasharray="4,3" />
+              <line x1="25" y1="22" x2="72" y2="22" stroke="#ff5b2e" stroke-width="3" stroke-dasharray="4,3" />
+            </g>
+            <!-- Dual Copper Heatpipes (color updates dynamically!) -->
+            <path id="pipe1" d="M 118 96 L 160 96 Q 190 96 205 62 L 240 62" fill="none" stroke="#3ee6a0" stroke-width="7" stroke-linecap="round" opacity="0.85" style="transition:stroke .4s ease" />
+            <path id="pipe2" d="M 192 126 L 235 126 Q 250 126 250 96 L 250 74" fill="none" stroke="#38bdf8" stroke-width="6" stroke-linecap="round" opacity="0.85" style="transition:stroke .4s ease" />
+            <path d="M 118 110 L 90 110 Q 70 110 56 68 L 56 26" fill="none" stroke="#ff5b2e" stroke-width="4" stroke-linecap="round" opacity="0.55" />
+            <!-- CPU Die -->
+            <rect id="dieCpu" x="78" y="76" width="66" height="54" rx="5" fill="rgba(255,0,60,0.18)" stroke="#3ee6a0" stroke-width="2" style="transition:stroke .4s ease, fill .4s ease" />
+            <text x="111" y="99" text-anchor="middle" fill="#fff" font-family="Consolas,monospace" font-size="10" font-weight="700">CPU DIE</text>
+            <text x="111" y="116" text-anchor="middle" fill="#3ee6a0" font-family="Consolas,monospace" font-size="12" font-weight="800" id="bpCpu">--°C</text>
+            <!-- dGPU Die -->
+            <rect id="dieGpu" x="150" y="110" width="64" height="52" rx="5" fill="rgba(56,189,248,0.12)" stroke="#38bdf8" stroke-width="2" style="transition:stroke .4s ease, fill .4s ease" />
+            <text x="182" y="132" text-anchor="middle" fill="#fff" font-family="Consolas,monospace" font-size="9.5" font-weight="700">A370M</text>
+            <text x="182" y="149" text-anchor="middle" fill="#38bdf8" font-family="Consolas,monospace" font-size="11" font-weight="800" id="bpGpu">COLD</text>
+            <!-- Spinning Turbine inside Chassis -->
+            <circle cx="250" cy="64" r="30" fill="rgba(20,12,24,0.9)" stroke="#ff003c" stroke-width="1.5" />
+            <g id="bpRotor" style="transform-origin:250px 64px; animation:spinFan 2.6s linear infinite">
+              <path d="M250 40 L256 60 L250 64 L244 60 Z" fill="#ff2e5b" />
+              <path d="M250 88 L244 68 L250 64 L256 68 Z" fill="#ff2e5b" />
+              <path d="M226 64 L246 58 L250 64 L246 70 Z" fill="#ff5b2e" />
+              <path d="M274 64 L254 70 L250 64 L254 58 Z" fill="#ff5b2e" />
+            </g>
+            <circle cx="250" cy="64" r="6" fill="#0b0710" stroke="#fff" stroke-width="1.2" />
+            <text x="250" y="110" text-anchor="middle" fill="#b8aab6" font-family="Consolas,monospace" font-size="9" id="bpRpm">-- RPM</text>
+            <!-- Battery Cell Footer -->
+            <rect x="38" y="170" width="160" height="22" rx="3" fill="rgba(62,230,160,0.08)" stroke="rgba(62,230,160,0.35)" />
+            <rect id="bpBatBar" x="41" y="173" width="120" height="16" rx="2" fill="rgba(62,230,160,0.35)" style="transition:width .4s ease" />
+            <text x="118" y="185" text-anchor="middle" fill="#fff" font-family="Consolas,monospace" font-size="9.5" id="bpBatTxt">BATT --%</text>
+            <!-- Label -->
+            <text x="242" y="185" text-anchor="middle" fill="#786676" font-family="Consolas,monospace" font-size="8.5">NVMe SN540</text>
+          </svg>
+        </div>
+
+        <!-- GPU MATRIX GAUGE -->
+        <div class="card" style="--accent:#ff5b2e">
+          <div class="card-hdr">
+            <span class="card-title">GPU // ARC A370M</span>
+            <button class="btn" id="hudDgpuBtn" style="padding:3px 9px;font-size:9px">D3 COLD</button>
+          </div>
+          <div class="gauge-wrap">
+            <svg class="gauge-svg" viewBox="0 0 180 155">
+              <circle cx="90" cy="88" r="66" fill="none" stroke="rgba(255,255,255,0.07)" stroke-width="10" stroke-dasharray="312 415" stroke-linecap="round" transform="rotate(135 90 88)" />
+              <circle id="gpuArc" cx="90" cy="88" r="66" fill="none" stroke="#ff5b2e" stroke-width="10" stroke-dasharray="0 415" stroke-linecap="round" transform="rotate(135 90 88)" style="transition:stroke-dasharray .45s ease, stroke .35s ease" />
+              <text x="90" y="84" text-anchor="middle" fill="#fff" font-family="Consolas,monospace" font-size="34" font-weight="800" id="hudGpuTemp">--°</text>
+              <text x="90" y="106" text-anchor="middle" fill="#b8aab6" font-family="Consolas,monospace" font-size="11" id="hudGpuState">STANDBY</text>
+              <text x="90" y="136" text-anchor="middle" fill="#786676" font-family="Consolas,monospace" font-size="9">4 GB GDDR6 • MUX-LESS</text>
+            </svg>
+            <div class="stat-row">
+              <div class="stat-box"><span>VRAM</span><b id="gpuVram">-- MB</b></div>
+              <div class="stat-box"><span>PWR</span><b id="gpuPwr">-- W</b></div>
+              <div class="stat-box"><span>STATE</span><b id="gpuDstate">D3</b></div>
+              <div class="stat-box"><span>LOAD</span><b id="gpuLoad">--%</b></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- BOTTOM 4 COMPACT TILES -->
+      <div class="hud-bot">
+        <div class="card clickable" id="tileFan" style="--accent:#ff003c">
+          <div class="card-hdr"><span class="card-title">COOLING</span><span class="card-sub" id="tileFanMode">AUTO</span></div>
+          <div style="font-family:var(--mono);font-size:24px;font-weight:800;color:#fff" id="tileRpm">-- RPM</div>
+          <div style="font-family:var(--mono);font-size:10px;color:var(--muted);margin:4px 0 8px" id="tileFanPct">0% DUTY • CLICK FOR CURVE</div>
+          <div class="led-bar" id="hudFanLed"></div>
+        </div>
+        <div class="card" style="--accent:#ff2e5b">
+          <div class="card-hdr"><span class="card-title">MEMORY</span><span class="card-sub">DDR4-3200</span></div>
+          <div style="font-family:var(--mono);font-size:24px;font-weight:800;color:#fff" id="tileRamPct">--%</div>
+          <div style="font-family:var(--mono);font-size:10px;color:var(--muted);margin:4px 0 8px" id="tileRamGb">-- / 16.0 GB</div>
+          <div class="led-bar" id="hudRamLed"></div>
+        </div>
+        <div class="card" style="--accent:#3ee6a0">
+          <div class="card-hdr"><span class="card-title">BATTERY</span><span class="card-sub" id="tileBatSrc">AC</span></div>
+          <div style="font-family:var(--mono);font-size:24px;font-weight:800;color:#fff" id="tileBatPct">--%</div>
+          <div style="font-family:var(--mono);font-size:10px;color:var(--muted);margin:4px 0 8px" id="tileBatHealth">Health: --%</div>
+          <div class="led-bar" id="hudBatLed"></div>
+        </div>
+        <div class="card" style="--accent:#38bdf8">
+          <div class="card-hdr"><span class="card-title">NETWORK</span><span class="card-sub" id="tilePing">-- ms</span></div>
+          <div style="font-family:var(--mono);font-size:14px;font-weight:700;color:var(--cyan)" id="tileRx">↓ 0 KB/s</div>
+          <div style="font-family:var(--mono);font-size:14px;font-weight:700;color:var(--ember);margin-top:4px" id="tileTx">↑ 0 KB/s</div>
+          <div style="font-family:var(--mono);font-size:9.5px;color:var(--muted);margin-top:8px" id="tileNetLink">Wi-Fi 6 AX201</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 02: FAN MATRIX -->
+    <section class="view" id="view-fan">
+      <div class="card" style="--accent:#ff5b2e; padding:10px 14px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
+          <div style="display:flex;align-items:center;gap:10px;">
+            <span class="card-title">02 // FAN PROFILE</span>
+            <select class="deck-sel" id="fanProfSel"></select>
+          </div>
+          <div class="btn-row">
+            <span class="card-sub" id="curveHint">DRAG CROSSHAIR NODES • LIVE EC CURVE</span>
+            <button class="btn primary" id="btnApplyCurve">⚡ APPLY CURVE</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="fan-grid">
+        <div class="card" style="--accent:#ff003c; display:flex; flex-direction:column;">
+          <div class="card-hdr">
+            <span class="card-title">OSCILLOSCOPE // 7-STAGE THERMAL CURVE</span>
+            <span class="card-sub" id="nodeReadout">TEMP vs FAN DUTY %</span>
+          </div>
+          <svg id="curveSvg" viewBox="0 0 600 320" style="width:100%;flex:1;min-height:260px;background:rgba(5,4,9,0.85);border:1px solid rgba(255,255,255,0.06);border-radius:4px;cursor:crosshair"></svg>
+        </div>
+
+        <div class="card" style="--accent:#ff5b2e">
+          <div class="card-hdr">
+            <span class="card-title">TURBINE DRIVE // RPM</span>
+            <span class="card-sub" id="turbMode">AUTO</span>
+          </div>
+          <div class="turbine-box">
+            <svg viewBox="0 0 200 200" style="width:185px;height:185px;">
+              <circle cx="100" cy="100" r="88" fill="rgba(10,6,14,0.9)" stroke="rgba(255,255,255,0.09)" stroke-width="2" />
+              <circle cx="100" cy="100" r="80" fill="none" stroke="rgba(255,0,60,0.22)" stroke-width="2" stroke-dasharray="10,6" />
+              <g class="rotor" id="fanRotor"></g>
+              <circle cx="100" cy="100" r="18" fill="#120c18" stroke="#ff2e5b" stroke-width="2" />
+              <circle cx="100" cy="100" r="6" fill="#ff003c" />
+            </svg>
+            <div style="width:100%;text-align:center;">
+              <div class="led-bar" id="fanLedBig" style="height:10px;margin-bottom:10px;"></div>
+              <div class="rpm-big" id="fanRpmBig">-- RPM</div>
+              <div class="card-sub" id="fanMetaBig">0% DUTY • EC AUTO</div>
+            </div>
+            <div class="override-box">
+              <div>
+                <div style="font-family:var(--mono);font-size:10px;font-weight:800;color:#fff;">COOLER BOOST</div>
+                <div style="font-family:var(--mono);font-size:8.5px;color:var(--muted);">OVERRIDE 100% MAX RPM</div>
+              </div>
+              <label class="pill-toggle" style="--tg-col:#ff003c">
+                <input type="checkbox" id="chkBoost" />
+                <span class="pill-track"><span class="pill-knob"></span></span>
+              </label>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 03: HARDWARE -->
+    <section class="view" id="view-hw">
+      <div class="hw-top">
+        <div class="card" style="--accent:#ff5b2e">
+          <div class="card-hdr">
+            <span class="card-title">01 // BATTERY POWER CELL</span>
+            <span class="card-sub" id="hwBatHealth">Health: --%</span>
+          </div>
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
+            <label class="pill-toggle" style="--tg-col:#ff5b2e">
+              <input type="checkbox" id="chkChgLim" />
+              <span class="pill-track"><span class="pill-knob"></span></span>
+              <span>CHARGE CAP LIMIT</span>
+            </label>
+            <b style="font-family:var(--mono);font-size:18px;color:#fff;" id="hwChgVal">80%</b>
+          </div>
+          <div class="led-bar" id="hwBatLed" style="height:10px;margin-bottom:12px;"></div>
+          <div class="btn-row">
+            <button class="btn" data-bat="60">60% LIFESPAN</button>
+            <button class="btn active-red" data-bat="80">80% BALANCED</button>
+            <button class="btn" data-bat="100">100% FULL</button>
+          </div>
+        </div>
+
+        <div class="card" style="--accent:#3ee6a0">
+          <div class="card-hdr">
+            <span class="card-title">02 // DISPLAY &amp; COMPOSITOR</span>
+            <span class="card-sub" id="hwHzActive">ACTIVE: -- Hz</span>
+          </div>
+          <div class="btn-row" style="margin-bottom:12px;">
+            <button class="btn" id="btnHz60">60 Hz ECO</button>
+            <button class="btn active-green" id="btnHz144">144 Hz SMOOTH</button>
+            <label class="pill-toggle" style="--tg-col:#3ee6a0;margin-left:8px;">
+              <input type="checkbox" id="chkAutoHz" />
+              <span class="pill-track"><span class="pill-knob"></span></span>
+              <span>AUTO AC/DC</span>
+            </label>
+          </div>
+          <div style="display:flex;align-items:center;justify-content:space-between;padding-top:8px;border-top:1px solid rgba(255,255,255,0.06);">
+            <span style="font-family:var(--mono);font-size:10px;color:var(--sub);">MPO (MULTI-PLANE OVERLAY)</span>
+            <button class="btn active-green" id="btnMpo">MPO: OFF</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="hw-mid">
+        <div class="card" style="--accent:#fbbf24">
+          <div class="card-hdr">
+            <span class="card-title">03 // HYBRID CPU REACTOR</span>
+            <span class="card-sub" id="hwEppState">EPP --/--</span>
+          </div>
+          <div class="btn-row" style="margin-bottom:12px;">
+            <button class="btn" data-cpu="ECO">ECO</button>
+            <button class="btn" data-cpu="BAL">BALANCED</button>
+            <button class="btn" data-cpu="GAME">GAME</button>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px;">
+            <span style="font-family:var(--mono);font-size:10px;color:var(--muted);">TURBO BOOST</span>
+            <select class="deck-sel" id="cboBoost" style="flex:1;"></select>
+          </div>
+        </div>
+
+        <div class="card" style="--accent:#ff003c">
+          <div class="card-hdr">
+            <span class="card-title">04 // INPUT &amp; LIGHTING</span>
+            <span class="card-sub">EC LEVEL</span>
+          </div>
+          <div style="margin-bottom:14px;">
+            <label class="pill-toggle" style="--tg-col:#ff003c">
+              <input type="checkbox" id="chkFnSwap" />
+              <span class="pill-track"><span class="pill-knob"></span></span>
+              <span>SWAP Fn / WINDOWS KEYS</span>
+            </label>
+          </div>
+          <div>
+            <div style="display:flex;justify-content:space-between;font-family:var(--mono);font-size:9.5px;color:var(--muted);margin-bottom:6px;">
+              <span>KEYBOARD BACKLIGHT</span><b id="kbVal">OFF</b>
+            </div>
+            <input type="range" class="deck-rng" id="rngKb" min="0" max="3" step="1" value="0" />
+          </div>
+        </div>
+      </div>
+
+      <div class="card" style="--accent:#ff003c;flex:1;display:flex;flex-direction:column;justify-content:center;">
+        <div class="card-hdr">
+          <span class="card-title">05 // GAMING COMMAND OVERRIDE • CTRL+ALT+G</span>
+          <span class="card-sub" id="gameStatus">STANDBY</span>
+        </div>
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">
+          <button class="hero-game-btn" id="btnGaming">⚡ ACTIVATE GAMING MODE</button>
+          <div class="btn-row" style="gap:16px;">
+            <label class="pill-toggle" style="--tg-col:#38bdf8">
+              <input type="checkbox" id="chkBgCalm" />
+              <span class="pill-track"><span class="pill-knob"></span></span>
+              <span>BG CALM</span>
+            </label>
+            <label class="pill-toggle" style="--tg-col:#ff2e5b">
+              <input type="checkbox" id="chkAutoGame" />
+              <span class="pill-track"><span class="pill-knob"></span></span>
+              <span>AUTO-GAME</span>
+            </label>
+            <button class="btn" id="btnRules">GAMES...</button>
+            <button class="btn" id="btnHealth">HEALTH</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 04: SYS TUNER -->
+    <section class="view" id="view-tuner">
+      <div class="card" style="--accent:#38bdf8">
+        <div class="card-hdr">
+          <span class="card-title">01 // dGPU ECO-LOCK MATRIX</span>
+          <span class="card-sub" id="tunerDgpuSub">INTEL ARC A370M (MUX-LESS)</span>
+        </div>
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">
+          <div>
+            <div style="font-family:var(--mono);font-size:18px;font-weight:800;color:#fff;" id="tunerDgpuState">CHECKING...</div>
+            <div style="font-family:var(--mono);font-size:10px;color:var(--muted);margin-top:4px;">Routes desktop &amp; browser apps to Iris Xe to park Arc A370M in D3 cold state.</div>
+          </div>
+          <div class="btn-row">
+            <button class="btn primary" id="btnLockDgpu">LOCK dGPU (ECO)</button>
+            <button class="btn" id="btnUnlockDgpu">UNLOCK dGPU</button>
+            <button class="btn" id="btnDiagDgpu">DIAGNOSTICS</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card" style="--accent:#3ee6a0;flex:1;">
+        <div class="card-hdr">
+          <span class="card-title">02 // WINDOWS &amp; NAHIMIC OPTIMIZATION SUITE</span>
+          <span class="card-sub">TUNE.PS1 [1]–[31]</span>
+        </div>
+        <div style="font-family:var(--mono);font-size:11px;color:var(--sub);margin-bottom:14px;line-height:1.6;">
+          Your embedded optimization suite manages 31 system checks including Windows latency, debloated Nahimic APO (4 MB vs 70 MB), MPO disable, and Fortnite Arc A370M GPU routing.
+        </div>
+        <div class="btn-row">
+          <button class="btn active-green" id="btnOpenClassicTune">OPEN FULL [1]–[31] TUNER</button>
+          <button class="btn" id="btnOpenOverlay">TOGGLE HUD OVERLAY</button>
+          <button class="btn" id="btnPerfNext">CYCLE EC PROFILE</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 05: TELEMETRY -->
+    <section class="view" id="view-info">
+      <div class="two-col" style="flex:1;">
+        <div class="card" style="--accent:#3ee6a0">
+          <div class="card-hdr"><span class="card-title">HARDWARE IDENTITY</span><span class="card-sub">MS-16R7</span></div>
+          <div class="kv-list">
+            <div class="kv"><span>MODEL</span><b id="infModel">MSI Thin GF63 12HW-004IN</b></div>
+            <div class="kv"><span>CPU</span><b>Intel Core i5-12500H (12C / 16T)</b></div>
+            <div class="kv"><span>iGPU</span><b>Intel Iris Xe Graphics</b></div>
+            <div class="kv"><span>dGPU</span><b>Intel Arc A370M (4 GB GDDR6)</b></div>
+            <div class="kv"><span>AUDIO</span><b>Realtek ALC256 + Nahimic (Debloated)</b></div>
+            <div class="kv"><span>BATTERY</span><b id="infBat">--</b></div>
+          </div>
+        </div>
+        <div class="card" style="--accent:#38bdf8">
+          <div class="card-hdr"><span class="card-title">COMMAND DECK ENGINE</span><span class="card-sub" id="infVer">v5.0.0</span></div>
+          <div class="kv-list" style="margin-bottom:14px;">
+            <div class="kv"><span>RENDERER</span><b>GPU WebView2 (60+ FPS)</b></div>
+            <div class="kv"><span>EC SERVICE</span><b style="color:var(--green)">ONLINE • IPC LINKED</b></div>
+            <div class="kv"><span>TRAY ICON</span><b>Pill Digits • 4-Tier Thermal</b></div>
+            <div class="kv"><span>UPDATES</span><b id="infUpd">Not checked</b></div>
+          </div>
+          <div class="btn-row">
+            <button class="btn active-green" id="btnCheckUpd">CHECK UPDATES</button>
+            <button class="btn" id="btnClassicUi">SWITCH TO CLASSIC UI</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ===== FOOTER ===== -->
+  <footer class="footer">
+    <span>// MS-16R7 • GPU COMPOSITED COMMAND DECK • ZERO-FLICKER</span>
+    <span id="footHint">CTRL+ALT+G: GAMING MODE</span>
+  </footer>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  const send = (type, payload = {}) => {
+    try { window.chrome?.webview?.postMessage({ type, ...payload }); } catch {}
+  };
+
+  // Toast helper
+  let toastTimer = null;
+  const showToast = (msg) => {
+    const el = document.getElementById('toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), 2200);
+  };
+
+  // Build segmented LED bars
+  const makeLed = (id, n = 14) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.textContent = '';
+    for (let i = 0; i < n; i++) {
+      const d = document.createElement('div');
+      d.className = 'led-seg';
+      el.appendChild(d);
+    }
+  };
+  ['rtLed','hudFanLed','hudRamLed','hudBatLed','fanLedBig','hwBatLed'].forEach((id) => makeLed(id, id === 'fanLedBig' ? 16 : 12));
+
+  const setLed = (id, pct) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const kids = el.children;
+    const lit = Math.round(Math.max(0, Math.min(1, pct)) * kids.length);
+    for (let i = 0; i < kids.length; i++) {
+      if (i < lit) {
+        const r = i / Math.max(1, kids.length - 1);
+        kids[i].style.background = r < 0.5 ? '#3ee6a0' : r < 0.78 ? '#fbbf24' : '#ff2e5b';
+      } else {
+        kids[i].style.background = 'rgba(255,255,255,0.08)';
+      }
+    }
+  };
+
+  // Build animated turbine blades
+  const rotor = document.getElementById('fanRotor');
+  for (let i = 0; i < 9; i++) {
+    const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    p.setAttribute('d', 'M 100 80 Q 118 56 114 28 A 74 74 0 0 0 94 26 Q 94 56 90 80 Z');
+    p.setAttribute('fill', 'rgba(255, 46, 91, 0.24)');
+    p.setAttribute('stroke', '#ff2e5b');
+    p.setAttribute('stroke-width', '1.4');
+    p.setAttribute('transform', `rotate(${i * 40} 100 100)`);
+    rotor.appendChild(p);
+  }
+
+  // Smooth navigation
+  const switchView = (name) => {
+    document.querySelectorAll('.nav-item').forEach(b => b.classList.toggle('active', b.dataset.view === name));
+    document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + name));
+  };
+  document.querySelectorAll('.nav-item').forEach(b => b.addEventListener('click', () => switchView(b.dataset.view)));
+  document.getElementById('tileFan').addEventListener('click', () => switchView('fan'));
+
+  // Titlebar drag & controls
+  document.getElementById('dragZone').addEventListener('mousedown', (e) => {
+    if (e.button === 0) send('winDrag');
+  });
+  document.getElementById('btnMin').addEventListener('click', () => send('winMin'));
+  document.getElementById('btnMax').addEventListener('click', () => send('winMax'));
+  document.getElementById('btnClose').addEventListener('click', () => send('winHide'));
+
+  // Fan Curve SVG interactive editor
+  let curveTemps = [0, 50, 60, 70, 80, 90, 100];
+  let curveSpds = [0, 35, 48, 62, 78, 92, 100];
+  let liveCpuTemp = 50;
+  let draggingIdx = -1;
+  const curveSvg = document.getElementById('curveSvg');
+  const X = (t) => 46 + (t / 100) * 530;
+  const Y = (s) => 282 - (s / 100) * 252;
+  const invY = (y) => Math.max(0, Math.min(100, Math.round(((282 - y) / 252) * 100)));
+
+  const drawCurve = () => {
+    const ns = 'http://www.w3.org/2000/svg';
+    curveSvg.textContent = '';
+    const add = (tag, attrs) => {
+      const e = document.createElementNS(ns, tag);
+      for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+      curveSvg.appendChild(e);
+      return e;
+    };
+    // Grid
+    for (let i = 0; i <= 10; i++) {
+      const gx = X(i * 10);
+      add('line', { x1: gx, y1: 30, x2: gx, y2: 282, stroke: 'rgba(255,255,255,0.05)' });
+      if (i % 2 === 0) {
+        const tx = add('text', { x: gx, y: 302, 'text-anchor': 'middle', fill: '#786676', 'font-family': 'Consolas', 'font-size': 10 });
+        tx.textContent = (i * 10) + '°';
+      }
+    }
+    for (let i = 0; i <= 5; i++) {
+      const gy = Y(i * 20);
+      add('line', { x1: 46, y1: gy, x2: 576, y2: gy, stroke: 'rgba(255,255,255,0.05)' });
+      const ty = add('text', { x: 38, y: gy + 3, 'text-anchor': 'end', fill: '#786676', 'font-family': 'Consolas', 'font-size': 10 });
+      ty.textContent = (i * 20) + '%';
+    }
+    // Area fill + spline
+    const pts = curveTemps.map((t, i) => [X(t), Y(curveSpds[i])]);
+    let d = `M ${pts[0][0]} ${pts[0][1]}`;
+    for (let i = 1; i < pts.length; i++) {
+      const cx = (pts[i - 1][0] + pts[i][0]) / 2;
+      d += ` C ${cx} ${pts[i - 1][1]}, ${cx} ${pts[i][1]}, ${pts[i][0]} ${pts[i][1]}`;
+    }
+    add('path', { d: d + ` L ${pts[pts.length - 1][0]} 282 L ${pts[0][0]} 282 Z`, fill: 'rgba(255,0,60,0.14)' });
+    add('path', { d, fill: 'none', stroke: '#ff003c', 'stroke-width': 2.6 });
+
+    // Live CPU temp cursor
+    const lx = X(Math.max(0, Math.min(100, liveCpuTemp)));
+    add('line', { x1: lx, y1: 30, x2: lx, y2: 282, stroke: '#3ee6a0', 'stroke-dasharray': '4,4', 'stroke-width': 1.4 });
+
+    // Draggable crosshair nodes
+    pts.forEach(([px, py], i) => {
+      const g = document.createElementNS(ns, 'g');
+      g.style.cursor = 'ns-resize';
+      const c = document.createElementNS(ns, 'circle');
+      c.setAttribute('cx', px); c.setAttribute('cy', py); c.setAttribute('r', 10);
+      c.setAttribute('fill', 'rgba(255,0,60,0.22)'); c.setAttribute('stroke', '#ff2e5b'); c.setAttribute('stroke-width', 1.6);
+      const c2 = document.createElementNS(ns, 'circle');
+      c2.setAttribute('cx', px); c2.setAttribute('cy', py); c2.setAttribute('r', 3.5);
+      c2.setAttribute('fill', '#fff');
+      g.appendChild(c); g.appendChild(c2);
+      g.addEventListener('mousedown', (ev) => {
+        draggingIdx = i;
+        document.getElementById('nodeReadout').textContent = `NODE 0${i + 1} // ${curveTemps[i]}°C → ${curveSpds[i]}%`;
+        ev.preventDefault();
+      });
+      curveSvg.appendChild(g);
+    });
+  };
+  window.addEventListener('mousemove', (ev) => {
+    if (draggingIdx < 0) return;
+    const rect = curveSvg.getBoundingClientRect();
+    const ySvg = ((ev.clientY - rect.top) / rect.height) * 320;
+    curveSpds[draggingIdx] = invY(ySvg);
+    document.getElementById('nodeReadout').textContent = `NODE 0${draggingIdx + 1} // ${curveTemps[draggingIdx]}°C → ${curveSpds[draggingIdx]}%`;
+    drawCurve();
+  });
+  window.addEventListener('mouseup', () => { draggingIdx = -1; });
+  drawCurve();
+
+  // Bind controls → C# bridge
+  document.getElementById('btnApplyCurve').addEventListener('click', () => {
+    send('applyCurve', { speeds: curveSpds });
+    showToast('Fan curve applied to EC');
+  });
+  document.getElementById('fanProfSel').addEventListener('change', (e) => send('setFanProfile', { index: Number(e.target.value) }));
+  document.getElementById('chkBoost').addEventListener('change', (e) => send('setCoolerBoost', { enabled: e.target.checked }));
+  document.getElementById('chkChgLim').addEventListener('change', (e) => send('setChargeLimit', { enabled: e.target.checked, value: Number(document.getElementById('hwChgVal').textContent.replace('%','')) }));
+  document.querySelectorAll('[data-bat]').forEach(b => b.addEventListener('click', () => {
+    const v = Number(b.dataset.bat);
+    document.getElementById('chkChgLim').checked = v < 100;
+    document.getElementById('hwChgVal').textContent = v + '%';
+    setLed('hwBatLed', v / 100);
+    document.querySelectorAll('[data-bat]').forEach(x => x.classList.toggle('active-red', x === b));
+    send('setChargeLimit', { enabled: v < 100, value: v });
+    showToast(`Charge cap set to ${v}%`);
+  }));
+  document.getElementById('btnHz60').addEventListener('click', () => send('setRefreshHz', { hz: 60 }));
+  document.getElementById('btnHz144').addEventListener('click', () => send('setRefreshHz', { hz: 144 }));
+  document.getElementById('chkAutoHz').addEventListener('change', (e) => send('setAutoHz', { enabled: e.target.checked }));
+  document.getElementById('btnMpo').addEventListener('click', () => send('toggleMpo'));
+  document.querySelectorAll('[data-cpu]').forEach(b => b.addEventListener('click', () => send('setCpuPreset', { preset: b.dataset.cpu })));
+  document.getElementById('cboBoost').addEventListener('change', (e) => send('setBoostMode', { index: Number(e.target.value) }));
+  document.getElementById('chkFnSwap').addEventListener('change', (e) => send('setFnSwap', { enabled: e.target.checked }));
+  document.getElementById('rngKb').addEventListener('input', (e) => {
+    const labels = ['OFF', 'LOW', 'MID', 'MAX'];
+    document.getElementById('kbVal').textContent = labels[Number(e.target.value)] || e.target.value;
+    send('setKeyLight', { level: Number(e.target.value) });
+  });
+  document.getElementById('btnGaming').addEventListener('click', () => send('toggleGaming'));
+  document.getElementById('chkBgCalm').addEventListener('change', (e) => send('setBgCalm', { enabled: e.target.checked }));
+  document.getElementById('chkAutoGame').addEventListener('change', (e) => send('setAutoGame', { enabled: e.target.checked }));
+  document.getElementById('btnRules').addEventListener('click', () => send('openRules'));
+  document.getElementById('btnHealth').addEventListener('click', () => send('openHealth'));
+  document.getElementById('hudDgpuBtn').addEventListener('click', () => send('toggleDgpuLock'));
+  document.getElementById('btnLockDgpu').addEventListener('click', () => send('lockDgpu'));
+  document.getElementById('btnUnlockDgpu').addEventListener('click', () => send('unlockDgpu'));
+  document.getElementById('btnDiagDgpu').addEventListener('click', () => send('diagDgpu'));
+  document.getElementById('btnOpenClassicTune').addEventListener('click', () => send('openClassicTab', { tab: 'tune' }));
+  document.getElementById('btnOpenOverlay').addEventListener('click', () => send('toggleOverlay'));
+  document.getElementById('btnPerfNext').addEventListener('click', () => send('cyclePerfMode'));
+  document.getElementById('btnCheckUpd').addEventListener('click', () => send('checkUpdates'));
+  document.getElementById('btnClassicUi').addEventListener('click', () => send('switchClassic'));
+
+  const tempColor = (t) => t <= 0 ? '#b8aab6' : t < 50 ? '#38bdf8' : t < 70 ? '#3ee6a0' : t < 85 ? '#fbbf24' : '#ff2e5b';
+  const sparkHist = [];
+  let peakCpu = 0;
+
+  // Receive live telemetry from C#
+  window.chrome?.webview?.addEventListener('message', ({ data: s }) => {
+    if (!s) return;
+    if (s.type === 'toast') { showToast(s.msg); return; }
+    if (s.type === 'update') { document.getElementById('infUpd').textContent = s.msg; return; }
+    if (s.type !== 'state') return;
+
+    liveCpuTemp = s.cpuTemp || 0;
+    if (liveCpuTemp > peakCpu) peakCpu = liveCpuTemp;
+    const cCol = tempColor(liveCpuTemp);
+    const gCol = s.dgpuActive ? tempColor(s.gpuTemp) : '#38bdf8';
+
+    document.getElementById('topCpu').textContent = liveCpuTemp > 0 ? `${liveCpuTemp}°C` : '--°C';
+    document.getElementById('topGpu').textContent = s.dgpuActive ? `${s.gpuTemp}°C` : 'COLD';
+    document.getElementById('topRpm').textContent = `${s.rpm || 0} RPM`;
+    document.getElementById('topMode').textContent = s.mode || 'BAL';
+    document.getElementById('topDot').style.background = cCol;
+
+    // CPU Gauge
+    document.getElementById('hudCpuTemp').textContent = liveCpuTemp > 0 ? `${liveCpuTemp}°` : '--°';
+    document.getElementById('hudCpuTemp').setAttribute('fill', cCol);
+    document.getElementById('hudCpuLoad').textContent = `${s.cpuLoad || 0}% LOAD`;
+    document.getElementById('cpuArc').setAttribute('stroke', cCol);
+    document.getElementById('cpuArc').setAttribute('stroke-dasharray', `${(Math.min(100, s.cpuLoad || 0) / 100) * 312} 415`);
+    document.getElementById('cpuClk').textContent = s.cpuClk || '-- MHz';
+    document.getElementById('cpuPwr').textContent = s.cpuPwr || '-- W';
+    document.getElementById('cpuPeak').textContent = peakCpu > 0 ? `${peakCpu}°C` : '--°C';
+    document.getElementById('cpuProf').textContent = s.mode || 'BAL';
+
+    // GPU Gauge
+    document.getElementById('hudGpuTemp').textContent = s.dgpuActive && s.gpuTemp > 0 ? `${s.gpuTemp}°` : 'OFF';
+    document.getElementById('hudGpuTemp').setAttribute('fill', gCol);
+    document.getElementById('hudGpuState').textContent = s.dgpuActive ? `${s.gpuLoad || 0}% LOAD` : 'D3 COLD';
+    document.getElementById('gpuArc').setAttribute('stroke', gCol);
+    document.getElementById('gpuArc').setAttribute('stroke-dasharray', `${s.dgpuActive ? (Math.min(100, s.gpuLoad || 0) / 100) * 312 : 0} 415`);
+    document.getElementById('gpuVram').textContent = s.gpuVram || '-- MB';
+    document.getElementById('gpuPwr').textContent = s.gpuPwr || '-- W';
+    document.getElementById('gpuDstate').textContent = s.dgpuActive ? 'D0 ON' : 'D3 COLD';
+    document.getElementById('gpuLoad').textContent = s.dgpuActive ? `${s.gpuLoad || 0}%` : '0%';
+    document.getElementById('hudDgpuBtn').textContent = s.dgpuActive ? 'D0 ACTIVE' : 'D3 COLD';
+    document.getElementById('hudDgpuBtn').className = 'btn ' + (s.dgpuActive ? 'active-amber' : 'active-green');
+
+    // Schematic live colors
+    document.getElementById('bpCpu').textContent = liveCpuTemp > 0 ? `${liveCpuTemp}°C` : '--°C';
+    document.getElementById('bpCpu').setAttribute('fill', cCol);
+    document.getElementById('dieCpu').setAttribute('stroke', cCol);
+    document.getElementById('pipe1').setAttribute('stroke', cCol);
+    document.getElementById('bpGpu').textContent = s.dgpuActive && s.gpuTemp > 0 ? `${s.gpuTemp}°C` : 'COLD';
+    document.getElementById('bpGpu').setAttribute('fill', gCol);
+    document.getElementById('dieGpu').setAttribute('stroke', gCol);
+    document.getElementById('pipe2').setAttribute('stroke', gCol);
+    document.getElementById('bpRpm').textContent = `${s.rpm || 0} RPM`;
+    document.getElementById('bpBatTxt').textContent = `BATT ${s.batPct || 0}% ${s.onAc ? 'AC' : 'DC'}`;
+    document.getElementById('bpBatBar').setAttribute('width', String(Math.max(4, ((s.batPct || 0) / 100) * 154)));
+
+    // Spin speed scaled by RPM
+    const dur = s.rpm > 500 ? Math.max(0.22, 2.8 - (s.rpm / 6200) * 2.55) : 5.5;
+    document.getElementById('fanRotor').style.animationDuration = dur.toFixed(2) + 's';
+    document.getElementById('bpRotor').style.animationDuration = dur.toFixed(2) + 's';
+
+    // Bottom HUD tiles
+    document.getElementById('tileRpm').textContent = `${s.rpm || 0} RPM`;
+    document.getElementById('tileFanPct').textContent = `${s.fanPct || 0}% DUTY • CLICK FOR CURVE`;
+    document.getElementById('tileFanMode').textContent = s.boost ? 'BOOST' : 'AUTO';
+    setLed('hudFanLed', (s.fanPct || 0) / 100);
+    setLed('fanLedBig', (s.fanPct || 0) / 100);
+    document.getElementById('fanRpmBig').textContent = `${s.rpm || 0} RPM`;
+    document.getElementById('fanMetaBig').textContent = `${s.fanPct || 0}% DUTY • ${s.boost ? 'MAX OVERRIDE' : 'EC AUTO'}`;
+    document.getElementById('turbMode').textContent = s.boost ? 'BOOST' : 'AUTO';
+    document.getElementById('chkBoost').checked = !!s.boost;
+
+    document.getElementById('tileRamPct').textContent = `${s.ramPct || 0}%`;
+    document.getElementById('tileRamGb').textContent = s.ramText || '-- / 16.0 GB';
+    setLed('hudRamLed', (s.ramPct || 0) / 100);
+
+    document.getElementById('tileBatPct').textContent = `${s.batPct || 0}%`;
+    document.getElementById('tileBatSrc').textContent = s.onAc ? 'AC' : 'DC';
+    document.getElementById('tileBatHealth').textContent = s.batHealth || 'Health: --%';
+    setLed('hudBatLed', (s.batPct || 0) / 100);
+
+    document.getElementById('tileRx').textContent = s.netRx || '↓ 0 KB/s';
+    document.getElementById('tileTx').textContent = s.netTx || '↑ 0 KB/s';
+    document.getElementById('tilePing').textContent = s.netPing || '-- ms';
+    document.getElementById('tileNetLink').textContent = s.netLink || 'Wi-Fi 6 AX201';
+
+    // Rail live micro-deck
+    document.getElementById('rtCpu').textContent = liveCpuTemp > 0 ? `${liveCpuTemp}°C` : '--°C';
+    document.getElementById('rtCpu').style.color = cCol;
+    document.getElementById('rtDgpu').textContent = s.dgpuActive ? 'D0 ON' : 'D3 COLD';
+    document.getElementById('rtDgpu').style.color = s.dgpuActive ? '#fbbf24' : '#3ee6a0';
+    document.getElementById('rtHz').textContent = `${s.hz || 144} Hz`;
+    document.getElementById('rtMpo').textContent = s.mpoOff ? 'OFF' : 'ON';
+    document.getElementById('rtMode').textContent = s.mode || 'BAL';
+    setLed('rtLed', Math.max(0, Math.min(1, (liveCpuTemp - 30) / 65)));
+
+    if (liveCpuTemp > 0) {
+      sparkHist.push(liveCpuTemp);
+      if (sparkHist.length > 28) sparkHist.shift();
+      if (sparkHist.length >= 2) {
+        const pts = sparkHist.map((v, i) => {
+          const x = (i / (sparkHist.length - 1)) * 160;
+          const y = 28 - Math.max(0, Math.min(1, (v - 35) / 60)) * 25;
+          return `${x.toFixed(1)},${y.toFixed(1)}`;
+        });
+        document.getElementById('rtSparkLine').setAttribute('points', pts.join(' '));
+        document.getElementById('rtSparkLine').setAttribute('stroke', cCol);
+        document.getElementById('rtSparkFill').setAttribute('points', `0,30 ${pts.join(' ')} 160,30`);
+      }
+    }
+
+    // Fan curve sync (only when not dragging)
+    if (draggingIdx < 0 && Array.isArray(s.curveTemps) && Array.isArray(s.curveSpds) && s.curveTemps.length === 7) {
+      curveTemps = s.curveTemps.slice();
+      curveSpds = s.curveSpds.slice();
+      drawCurve();
+    } else if (draggingIdx < 0) {
+      drawCurve();
+    }
+    if (Array.isArray(s.fanProfiles)) {
+      const sel = document.getElementById('fanProfSel');
+      if (sel.options.length !== s.fanProfiles.length) {
+        sel.textContent = '';
+        s.fanProfiles.forEach((p, idx) => {
+          const o = document.createElement('option');
+          o.value = String(idx); o.textContent = p;
+          sel.appendChild(o);
+        });
+      }
+      if (typeof s.fanProfIdx === 'number') sel.value = String(s.fanProfIdx);
+    }
+
+    // Hardware tab
+    document.getElementById('hwBatHealth').textContent = s.batHealth || 'Health: --%';
+    document.getElementById('chkChgLim').checked = !!s.chgLimOn;
+    document.getElementById('hwChgVal').textContent = `${s.chgLimVal || 80}%`;
+    setLed('hwBatLed', (s.chgLimVal || 80) / 100);
+    document.getElementById('hwHzActive').textContent = `ACTIVE: ${s.hz || '--'} Hz`;
+    document.getElementById('btnHz60').className = 'btn ' + (s.hz === 60 ? 'active-green' : '');
+    document.getElementById('btnHz144').className = 'btn ' + (s.hz >= 120 ? 'active-green' : '');
+    document.getElementById('chkAutoHz').checked = !!s.autoHz;
+    document.getElementById('btnMpo').textContent = s.mpoOff ? 'MPO: OFF' : 'MPO: ON';
+    document.getElementById('btnMpo').className = 'btn ' + (s.mpoOff ? 'active-green' : 'active-amber');
+    document.getElementById('hwEppState').textContent = s.eppText || 'EPP --/--';
+    if (Array.isArray(s.boostModes)) {
+      const cb = document.getElementById('cboBoost');
+      if (cb.options.length !== s.boostModes.length) {
+        cb.textContent = '';
+        s.boostModes.forEach((m, i) => {
+          const o = document.createElement('option'); o.value = String(i); o.textContent = m; cb.appendChild(o);
+        });
+      }
+      if (typeof s.boostIdx === 'number') cb.value = String(s.boostIdx);
+    }
+    document.getElementById('chkFnSwap').checked = !!s.fnSwap;
+    document.getElementById('rngKb').value = String(s.keyLight || 0);
+    document.getElementById('kbVal').textContent = ['OFF','LOW','MID','MAX'][s.keyLight || 0] || 'OFF';
+    document.getElementById('btnGaming').classList.toggle('on', !!s.gamingOn);
+    document.getElementById('btnGaming').textContent = s.gamingOn ? '⚡ GAMING MODE ACTIVE (EXIT)' : '⚡ ACTIVATE GAMING MODE';
+    document.getElementById('gameStatus').textContent = s.gamingOn ? 'ACTIVE • 144Hz • BOOST' : 'STANDBY';
+    document.getElementById('chkBgCalm').checked = !!s.bgCalm;
+    document.getElementById('chkAutoGame').checked = !!s.autoGame;
+
+    // Tuner & Info
+    document.getElementById('tunerDgpuState').textContent = s.ecoLocked ? 'ECO-LOCKED (D3 COLD)' : (s.dgpuActive ? 'ACTIVE (D0 ON)' : 'UNLOCKED (STANDBY)');
+    document.getElementById('tunerDgpuState').style.color = s.ecoLocked ? '#3ee6a0' : s.dgpuActive ? '#fbbf24' : '#38bdf8';
+    document.getElementById('infBat').textContent = s.batHealth || '--';
+    if (s.version) document.getElementById('infVer').textContent = s.version;
+  });
+
+  // Notify C# ready
+  send('ready');
+})();
+</script>
+</body>
+</html>

@@ -318,6 +318,7 @@ internal sealed partial class MainForm : Form
         UnifyProfileControls();
         AddOverlayMenuItem();
         SetupCyberHud();
+        InitWebCommandDeck();
 
         // Set the window and taskbar icon directly from embedded red dragon icon
         Icon = LoadEmbeddedAppIcon();
@@ -660,6 +661,7 @@ internal sealed partial class MainForm : Form
                             if (modeShort.Length > 7) modeShort = modeShort.Substring(0, 7);
                             _cmdRail.UpdateTelemetry(cpuTemp, shownGpuTemp, dgpuOn, dgpuLbl, _cachedRailHz, _cachedMpoOff, modeShort);
                         }
+                        PushWebDeckState();
                     }
                     break;
                 }
