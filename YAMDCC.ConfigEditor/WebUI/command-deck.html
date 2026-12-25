@@ -356,9 +356,13 @@
     background: var(--text); border: 1px solid #000; border-radius: 1px; cursor: pointer;
   }
 
-  /* Turbine spin */
+  /* Turbine spin — paused automatically when tab/window is inactive to save CPU/GPU */
   @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
-  .rotor { transform-origin: 100px 100px; animation: spin 2.8s linear infinite; }
+  .rotor { transform-origin: 100px 100px; will-change: transform; animation: spin 4s linear infinite; animation-play-state: paused; }
+  .view.active .rotor { animation-play-state: running; }
+  #bpRotor { will-change: transform; animation: spin 4.5s linear infinite; animation-play-state: paused; }
+  .view.active #bpRotor { animation-play-state: running; }
+  body.deck-paused .rotor, body.deck-paused #bpRotor, body.deck-paused .rt-dot { animation-play-state: paused !important; }
   .rpm-readout {
     font-family: var(--mono); font-size: 30px; font-weight: 500;
     color: #fff; font-variant-numeric: tabular-nums; letter-spacing: 0.02em;
@@ -614,7 +618,7 @@
             <text x="816" y="69" text-anchor="end" fill="#e61e4d" font-family="Consolas,monospace" font-size="9" id="tileFanMode">AUTO</text>
             <circle cx="719" cy="152" r="64" fill="#090a0d" stroke="rgba(255,255,255,0.22)" stroke-width="1.2" />
             <circle cx="719" cy="152" r="54" fill="none" stroke="rgba(255,255,255,0.06)" stroke-width="1" stroke-dasharray="3,4" />
-            <g id="bpRotor" style="transform-origin:719px 152px; animation:spin 2.8s linear infinite"></g>
+            <g id="bpRotor" style="transform-origin:719px 152px;"></g>
             <circle cx="719" cy="152" r="12" fill="#0d0f14" stroke="#e61e4d" stroke-width="1.4" />
             <text x="719" y="246" text-anchor="middle" fill="#eef0f4" font-family="Consolas,monospace" font-size="22" font-weight="600" id="tileRpm">-- RPM</text>
             <text x="719" y="264" text-anchor="middle" fill="#5c6370" font-family="Consolas,monospace" font-size="8.5" id="tileFanPct">0% DUTY · CLICK FOR CURVE</text>
@@ -1062,11 +1066,22 @@
     }
   };
 
-  // Navigation
+  // Navigation + pause animations on inactive tabs & hidden window
+  let currentView = 'hud';
   const switchView = (name) => {
+    currentView = name;
     document.querySelectorAll('.nav-item').forEach(b => b.classList.toggle('active', b.dataset.view === name));
     document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + name));
+    const bp = document.getElementById('bpRotor');
+    if (bp) bp.style.animationPlayState = (name === 'hud' && !document.hidden) ? 'running' : 'paused';
+    if (name === 'fan') drawCurve();
   };
+  window.__setDeckVisible = (vis) => {
+    document.body.classList.toggle('deck-paused', !vis);
+    const bp = document.getElementById('bpRotor');
+    if (bp) bp.style.animationPlayState = (vis && currentView === 'hud') ? 'running' : 'paused';
+  };
+  document.addEventListener('visibilitychange', () => window.__setDeckVisible(!document.hidden));
   document.querySelectorAll('.nav-item').forEach(b => b.addEventListener('click', () => switchView(b.dataset.view)));
   document.getElementById('tileFan').addEventListener('click', () => switchView('fan'));
 
@@ -1357,9 +1372,13 @@
     document.getElementById('barFan').setAttribute('fill', s.boost ? '#e61e4d' : '#9ca3af');
     document.getElementById('barRam').setAttribute('width', String(Math.max(0, (Math.min(100, s.ramPct || 0) / 100) * 224)));
 
-    const dur = s.rpm > 500 ? Math.max(0.24, 3.0 - (s.rpm / 6200) * 2.7) : 6.0;
-    document.getElementById('fanRotor').style.animationDuration = dur.toFixed(2) + 's';
-    document.getElementById('bpRotor').style.animationDuration = dur.toFixed(2) + 's';
+    // Keep spinning smooth & lightweight (avoid constant style churn when RPM barely changes)
+    const dur = s.rpm > 500 ? Math.max(0.45, 3.6 - (s.rpm / 6200) * 3.0) : 6.0;
+    const durStr = dur.toFixed(1) + 's';
+    const fr = document.getElementById('fanRotor');
+    const br = document.getElementById('bpRotor');
+    if (fr.style.animationDuration !== durStr) fr.style.animationDuration = durStr;
+    if (br.style.animationDuration !== durStr) br.style.animationDuration = durStr;
 
     // Bottom tiles
     document.getElementById('tileRpm').textContent = `${s.rpm || 0} RPM`;
@@ -1402,11 +1421,12 @@
       }
     }
 
+    // Only redraw the oscilloscope SVG when Tab 02 (fan) is actually visible!
     if (draggingIdx < 0 && Array.isArray(s.curveTemps) && Array.isArray(s.curveSpds) && s.curveTemps.length === 7) {
       curveTemps = s.curveTemps.slice();
       curveSpds = s.curveSpds.slice();
-      drawCurve();
-    } else if (draggingIdx < 0) {
+      if (currentView === 'fan') drawCurve();
+    } else if (draggingIdx < 0 && currentView === 'fan') {
       drawCurve();
     }
     if (Array.isArray(s.fanProfiles)) {

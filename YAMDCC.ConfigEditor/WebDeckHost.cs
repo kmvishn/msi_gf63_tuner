@@ -37,6 +37,7 @@ internal sealed partial class MainForm
     private bool _webDeckActive;
     private bool _webDeckReady;
     private bool _webDeckInitStarted;
+    private bool _webDeckSuspended;
     private readonly JavaScriptSerializer _deckJson = new();
 
     private const int WM_NCLBUTTONDOWN = 0xA1;
@@ -70,7 +71,9 @@ internal sealed partial class MainForm
                 "WebView2");
             Directory.CreateDirectory(userData);
 
-            CoreWebView2Environment env = await CoreWebView2Environment.CreateAsync(null, userData);
+            CoreWebView2EnvironmentOptions opts = new(
+                "--disable-features=Translate,OptimizationHints,MediaRouter,CalculateNativeWinOcclusion --disable-background-networking");
+            CoreWebView2Environment env = await CoreWebView2Environment.CreateAsync(null, userData, opts);
 
             if (IsDisposed) return;
 
@@ -95,6 +98,10 @@ internal sealed partial class MainForm
 
             _webDeck.CoreWebView2.WebMessageReceived += OnWebDeckMessage;
             _webDeck.CoreWebView2.NavigateToString(html);
+
+            // Suspend renderer + lower memory when hidden/minimized to tray
+            VisibleChanged += (s, e) => UpdateWebDeckLifecycle();
+            Resize += (s, e) => UpdateWebDeckLifecycle();
 
             // Switch seamlessly to frameless GPU Command Deck once WebView2 is ready
             FormBorderStyle = FormBorderStyle.None;
@@ -506,9 +513,34 @@ internal sealed partial class MainForm
         _webDeck.CoreWebView2.PostWebMessageAsJson(json);
     }
 
+    private async void UpdateWebDeckLifecycle()
+    {
+        if (!_webDeckActive || _webDeck?.CoreWebView2 == null || IsDisposed) return;
+        bool shouldSleep = !Visible || WindowState == FormWindowState.Minimized;
+        try
+        {
+            if (shouldSleep && !_webDeckSuspended)
+            {
+                _webDeckSuspended = true;
+                _webDeck.CoreWebView2.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Low;
+                await _webDeck.CoreWebView2.ExecuteScriptAsync("window.__setDeckVisible && window.__setDeckVisible(false);");
+                _ = await _webDeck.CoreWebView2.TrySuspendAsync();
+            }
+            else if (!shouldSleep && _webDeckSuspended)
+            {
+                _webDeckSuspended = false;
+                _webDeck.CoreWebView2.Resume();
+                _webDeck.CoreWebView2.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Normal;
+                await _webDeck.CoreWebView2.ExecuteScriptAsync("window.__setDeckVisible && window.__setDeckVisible(true);");
+                PushWebDeckState();
+            }
+        }
+        catch { }
+    }
+
     private void PushWebDeckState()
     {
-        if (!_webDeckActive || !_webDeckReady || _webDeck?.CoreWebView2 == null || IsDisposed)
+        if (!_webDeckActive || !_webDeckReady || _webDeckSuspended || !Visible || WindowState == FormWindowState.Minimized || _webDeck?.CoreWebView2 == null || IsDisposed)
         {
             return;
         }
@@ -673,6 +705,10 @@ internal sealed partial class MainForm
                 ["curveSpds"] = cSpds,
             };
 
+            if (_webDeck.CoreWebView2.MemoryUsageTargetLevel != CoreWebView2MemoryUsageTargetLevel.Normal)
+            {
+                _webDeck.CoreWebView2.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Normal;
+            }
             _webDeck.CoreWebView2.PostWebMessageAsJson(_deckJson.Serialize(payload));
         }
         catch { }
