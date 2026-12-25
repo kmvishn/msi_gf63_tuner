@@ -84,20 +84,20 @@ internal sealed class DynamicTrayIconRenderer : IDisposable
             return _lastIcon;
         }
 
-        // 4-tier glanceable thermal color when caller passes default green/amber/red
+        // Unified Precision Industrial MSI palette (matches Command Deck v5.4 — zero green)
         Color digitColor = clamped <= 0
             ? Color.FromArgb(0xC8, 0xD0, 0xDC)
             : clamped < 50
-                ? Color.FromArgb(0x38, 0xBD, 0xF8) // Cool cyan
+                ? Color.FromArgb(0xE8, 0xEC, 0xF2) // Cool crisp white
                 : clamped < 70
-                    ? Color.FromArgb(0x3E, 0xE6, 0xA0) // Normal emerald
+                    ? Color.FromArgb(0xFF, 0x1E, 0x56) // Nominal neon crimson
                     : clamped < 85
-                        ? Color.FromArgb(0xFB, 0xBF, 0x24) // Warm amber
-                        : Color.FromArgb(0xFF, 0x2E, 0x5B); // Hot crimson
+                        ? Color.FromArgb(0xFF, 0x6B, 0x2A) // Warm ember
+                        : Color.FromArgb(0xFF, 0x00, 0x3C); // Hot signal red
 
         Color barCol = statusDotColor != Color.Empty ? statusDotColor : digitColor;
 
-        // Render straight at 32x32 (Windows downscales cleanly to 24x24 / 16x16 with crisp pill backing)
+        // Render straight at 32x32 (Windows downscales cleanly to 24x24 / 16x16 with matte technical backing)
         using Bitmap bmp = new(32, 32);
         using (Graphics g = Graphics.FromImage(bmp))
         {
@@ -106,13 +106,13 @@ internal sealed class DynamicTrayIconRenderer : IDisposable
             g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
             g.Clear(Color.Transparent);
 
-            // Solid dark obsidian rounded pill backing (zero bleed on light OR dark taskbars)
-            using GraphicsPath pill = CreateRoundedRect(new RectangleF(0.5f, 1.5f, 31f, 29f), 6.5f);
-            using (SolidBrush bg = new(Color.FromArgb(245, 0x0A, 0x08, 0x10)))
+            // Matte obsidian technical badge (sharp 4px radius matches Command Deck cards)
+            using GraphicsPath pill = CreateRoundedRect(new RectangleF(0.5f, 1.5f, 31f, 29f), 4f);
+            using (SolidBrush bg = new(Color.FromArgb(248, 0x09, 0x0A, 0x0D)))
             {
                 g.FillPath(bg, pill);
             }
-            using (Pen rim = new(Color.FromArgb(145, digitColor), 1.4f))
+            using (Pen rim = new(Color.FromArgb(135, digitColor), 1.2f))
             {
                 g.DrawPath(rim, pill);
             }

@@ -435,6 +435,9 @@ internal sealed partial class MainForm
             string gpuVramText = "-- MB";
             string gpuPwrText = "-- W";
             int gpuLoadVal = 0;
+            int igpuLoadVal = 0;
+            string igpuPwrText = "-- W";
+            string igpuVramText = "-- MB";
             if (_lastSnapshot?.Gpus != null)
             {
                 foreach (GpuReading gr in _lastSnapshot.Gpus)
@@ -444,6 +447,12 @@ internal sealed partial class MainForm
                         if (gr.VramUsedMB > 0) gpuVramText = $"{gr.VramUsedMB:F0} MB";
                         if (gr.Watts.HasValue) gpuPwrText = $"{gr.Watts.Value:F1} W";
                         gpuLoadVal = (int)Math.Round(gr.LoadPercent);
+                    }
+                    else
+                    {
+                        igpuLoadVal = (int)Math.Round(gr.LoadPercent);
+                        if (gr.Watts.HasValue) igpuPwrText = $"{gr.Watts.Value:F1} W";
+                        if (gr.VramUsedMB > 0) igpuVramText = $"{gr.VramUsedMB:F0} MB";
                     }
                 }
             }
@@ -457,6 +466,9 @@ internal sealed partial class MainForm
                 ["cpuLoad"] = _cpuLoadPct,
                 ["cpuClk"] = lblCpuClock?.Text ?? "-- MHz",
                 ["cpuPwr"] = lblCpuPkgW?.Text ?? "-- W",
+                ["igpuLoad"] = igpuLoadVal,
+                ["igpuPwr"] = igpuPwrText,
+                ["igpuVram"] = igpuVramText,
                 ["rpm"] = _lastFanRpm,
                 ["fanPct"] = _fanSpeedPct,
                 ["boost"] = chkFullBlast?.Checked ?? false,
