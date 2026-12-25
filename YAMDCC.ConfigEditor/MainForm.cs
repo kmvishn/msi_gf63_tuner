@@ -234,6 +234,14 @@ internal sealed partial class MainForm : Form
     private string _prevCpuTemp = "";
     private readonly Dictionary<string, int> _gpuLoadPct = [];
     private readonly Dictionary<string, (string Load, string Clock, string Vram, string Watts, string Temp)> _prevGpuValues = [];
+
+    // --- v3.0 Display, Hybrid CPU, Battery Health & Tray Quick-Menu state ---
+    private DisplayPowerSettings _dispPowerSettings = new();
+    private BatteryHealthSnapshot _batHealth;
+    private DateTime _lastBatHealthUtc = DateTime.MinValue;
+    private Action _refreshHwPowerUi;
+    private ToolStripMenuItem _tmiTrayDgpu, _tmiTrayHz, _tmiTrayBattery, _tmiTrayOverlay;
+    private Label _lblHwBatHealth;
     #endregion
     #endregion
 
@@ -272,6 +280,9 @@ internal sealed partial class MainForm : Form
 
         // Apply modern tab styling first so per-tab padding below is preserved
         ModernTheme.StyleModernTabs(tcMain);
+        _dispPowerSettings = DisplayPowerControls.LoadSettings();
+        _batHealth = DisplayPowerControls.QueryBatteryHealth();
+        _lastBatHealthUtc = DateTime.UtcNow;
 
         // rebuild all tabs with unified Red & Black Cyberpunk HUD cards
         SetupModernFanTab();
@@ -3908,7 +3919,9 @@ internal sealed partial class MainForm : Form
             ForeColor = cyberMuted,
             TextAlign = ContentAlignment.MiddleRight,
             Margin = new Padding(S(4), 0, S(4), 0),
+            Cursor = Cursors.Hand,
         };
+        _lblDevCtrlMsg.Click += OnDgpuStatusDotClicked;
 
         _btnDgpuToggle = new Button
         {
@@ -4361,9 +4374,9 @@ internal sealed partial class MainForm : Form
             BackColor = ModernTheme.BackgroundDeep,
         };
         mainLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        mainLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 39F));
-        mainLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 36F));
+        mainLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 29F));
         mainLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 25F));
+        mainLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 46F));
 
         Padding cardPad = new(S(14), S(8), S(14), S(8));
         Color cardSurface = Color.FromArgb(0x0D, 0x0B, 0x10);
@@ -4417,6 +4430,16 @@ internal sealed partial class MainForm : Form
         flwBatControls.Controls.Add(chkChgLim);
         flwBatControls.Controls.Add(numChgLim);
         flwBatControls.Controls.Add(lblBatPct);
+
+        _lblHwBatHealth = new Label
+        {
+            Text = FormatBatteryHealthBadge(_batHealth),
+            AutoSize = true,
+            Font = new Font("Consolas", 8.2F, FontStyle.Bold),
+            ForeColor = Color.FromArgb(0x3E, 0xE6, 0xA0),
+            Margin = new Padding(S(14), S(6), 0, 0),
+        };
+        flwBatControls.Controls.Add(_lblHwBatHealth);
         batGrid.Controls.Add(flwBatControls, 0, 0);
 
         FlowLayoutPanel flwBatPresets = new()
@@ -4544,44 +4567,240 @@ internal sealed partial class MainForm : Form
         mainLayout.Controls.Add(inputCard, 0, 1);
 
         // =====================================================================
-        // CARD 3: SYSTEM POWER & DISPLAY COMPOSITOR
+        // CARD 3: SYSTEM POWER, DISPLAY REFRESH, HYBRID CPU & MPO
         // =====================================================================
         TableLayoutPanel powerGrid = new()
         {
             ColumnCount = 2,
-            RowCount = 2,
+            RowCount = 4,
             Padding = new Padding(0),
             Margin = new Padding(0),
             BackColor = Color.Transparent,
         };
         powerGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(195)));
         powerGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        powerGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 50F));
-        powerGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 50F));
-
-        Label lblPwrDesc = new()
+        for (int r = 0; r < 4; r++)
         {
-            Text = "Global Performance Profile:",
+            powerGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 25F));
+        }
+
+        Label MakePowerCaption(string txt) => new()
+        {
+            Text = txt,
             Font = new Font("Segoe UI", 8.5F, FontStyle.Bold),
             ForeColor = ModernTheme.TextPrimary,
             Dock = DockStyle.Fill,
             TextAlign = ContentAlignment.MiddleLeft,
         };
 
+        // Row 0: Global Performance Profile
         cboPerfMode.Width = S(220);
         cboPerfMode.Anchor = AnchorStyles.Left;
         cboPerfMode.Margin = new Padding(0);
         cboPerfMode.Font = new Font("Segoe UI", 9F, FontStyle.Regular);
 
-        Label lblMpoDesc = new()
+        // Row 1: Display Refresh Rate (60 Hz / 144 Hz + opt-in Auto AC/DC)
+        FlowLayoutPanel flwHz = new()
         {
-            Text = "Display Compositor (MPO):",
-            Font = new Font("Segoe UI", 8.5F, FontStyle.Bold),
-            ForeColor = ModernTheme.TextPrimary,
-            Dock = DockStyle.Fill,
-            TextAlign = ContentAlignment.MiddleLeft,
+            AutoSize = true,
+            Anchor = AnchorStyles.Left,
+            FlowDirection = FlowDirection.LeftToRight,
+            WrapContents = false,
+            Margin = new Padding(0),
+            BackColor = Color.Transparent,
         };
 
+        int[] supportedRates = DisplayPowerControls.GetSupportedRefreshRates();
+        if (supportedRates.Length == 0) supportedRates = [60, 144];
+        int curHz = DisplayPowerControls.GetCurrentRefreshRateHz();
+        Label lblHzState = new()
+        {
+            Text = curHz > 0 ? $"Active: {curHz} Hz" : "Active: --",
+            AutoSize = true,
+            Font = new Font("Consolas", 8.0F, FontStyle.Bold),
+            ForeColor = Color.FromArgb(0x3E, 0xE6, 0xA0),
+            Margin = new Padding(S(4), S(6), S(10), 0),
+        };
+
+        List<Button> hzButtons = [];
+        void RefreshHzButtons()
+        {
+            int now = DisplayPowerControls.GetCurrentRefreshRateHz();
+            lblHzState.Text = now > 0 ? $"Active: {now} Hz" : "Active: --";
+            for (int i = 0; i < hzButtons.Count; i++)
+            {
+                int r = (int)hzButtons[i].Tag;
+                bool active = r == now;
+                StyleHudToggleBtn(
+                    hzButtons[i],
+                    active ? Color.FromArgb(0x09, 0x1F, 0x17) : Color.FromArgb(0x16, 0x11, 0x1A),
+                    active ? Color.FromArgb(0x22, 0xD3, 0x8B) : Color.FromArgb(0x3E, 0x26, 0x32),
+                    active ? Color.FromArgb(0x52, 0xF2, 0xB0) : ModernTheme.TextSecondary,
+                    Color.FromArgb(0x10, 0x33, 0x26));
+            }
+        }
+
+        foreach (int rate in supportedRates)
+        {
+            int targetRate = rate;
+            Button btnRate = new()
+            {
+                Text = $"{rate} Hz",
+                Tag = rate,
+                Size = new Size(S(66), S(24)),
+                Font = new Font("Consolas", 7.8F, FontStyle.Bold),
+                FlatStyle = FlatStyle.Flat,
+                UseVisualStyleBackColor = false,
+                Cursor = Cursors.Hand,
+                Margin = new Padding(0, S(1), S(5), 0),
+            };
+            btnRate.Click += (s, e) =>
+            {
+                DeviceToggleResult res = DisplayPowerControls.SetRefreshRateHz(targetRate);
+                RefreshHzButtons();
+                lblHzState.Text = res.Success ? $"Active: {targetRate} Hz" : res.Message;
+                lblHzState.ForeColor = res.Success ? Color.FromArgb(0x3E, 0xE6, 0xA0) : ModernTheme.CyberEmber;
+            };
+            hzButtons.Add(btnRate);
+            flwHz.Controls.Add(btnRate);
+        }
+
+        DarkCheckBox chkAutoHz = new()
+        {
+            Text = "Auto (AC/DC)",
+            AutoSize = true,
+            Checked = _dispPowerSettings.AutoHzOnPower,
+            Font = new Font("Segoe UI", 8F, FontStyle.Bold),
+            ForeColor = ModernTheme.TextSecondary,
+            BackColor = cardSurface,
+            Margin = new Padding(S(2), S(4), 0, 0),
+        };
+        ttMain.SetToolTip(chkAutoHz, "Opt-in: automatically switch to 60 Hz on battery and 144 Hz when plugged in.");
+        chkAutoHz.CheckedChanged += (s, e) =>
+        {
+            _dispPowerSettings.AutoHzOnPower = chkAutoHz.Checked;
+            DisplayPowerControls.SaveSettings(_dispPowerSettings);
+        };
+
+        flwHz.Controls.Add(lblHzState);
+        flwHz.Controls.Add(chkAutoHz);
+        RefreshHzButtons();
+
+        // Row 2: Hybrid CPU Tuning (P-core/E-core EPP + Turbo Boost Mode)
+        FlowLayoutPanel flwCpu = new()
+        {
+            AutoSize = true,
+            Anchor = AnchorStyles.Left,
+            FlowDirection = FlowDirection.LeftToRight,
+            WrapContents = false,
+            Margin = new Padding(0),
+            BackColor = Color.Transparent,
+        };
+
+        bool suppressCpuEvents = false;
+        DarkComboBox cboBoost = new()
+        {
+            Width = S(138),
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            Font = new Font("Segoe UI", 8F, FontStyle.Regular),
+            Margin = new Padding(S(4), S(1), S(8), 0),
+        };
+        foreach (string bm in DisplayPowerControls.BoostModeLabels)
+        {
+            cboBoost.Items.Add(bm);
+        }
+
+        Label lblCpuState = new()
+        {
+            Text = "EPP --/--",
+            AutoSize = true,
+            Font = new Font("Consolas", 7.8F, FontStyle.Bold),
+            ForeColor = ModernTheme.TextMuted,
+            Margin = new Padding(0, S(6), 0, 0),
+        };
+
+        void RefreshCpuUi()
+        {
+            CpuPowerSnapshot snap = DisplayPowerControls.QueryCpuPower();
+            suppressCpuEvents = true;
+            try
+            {
+                if (snap.Available)
+                {
+                    if (snap.BoostMode >= 0 && snap.BoostMode < cboBoost.Items.Count)
+                    {
+                        cboBoost.SelectedIndex = snap.BoostMode;
+                    }
+                    lblCpuState.Text = $"{(snap.IsAc ? "AC" : "DC")}: EPP {snap.PCoreEpp}/{snap.ECoreEpp}";
+                    lblCpuState.ForeColor = snap.BoostMode == 0 ? Color.FromArgb(0x3E, 0xE6, 0xA0) : ModernTheme.TextSecondary;
+                }
+                else
+                {
+                    lblCpuState.Text = "N/A";
+                }
+            }
+            finally
+            {
+                suppressCpuEvents = false;
+            }
+        }
+
+        (string Label, int PEpp, int EEpp, int Boost, string Tip)[] cpuPresets =
+        [
+            ("ECO",  75, 85, 0, "P-EPP 75 / E-EPP 85 / Boost OFF (cool, silent browsing & battery)"),
+            ("BAL",  40, 60, 4, "P-EPP 40 / E-EPP 60 / Efficient Aggressive"),
+            ("GAME", 10, 25, 2, "P-EPP 10 / E-EPP 25 / Aggressive Turbo Boost"),
+        ];
+        foreach (var (label, pEpp, eEpp, boost, tip) in cpuPresets)
+        {
+            int lp = pEpp, le = eEpp, lb = boost;
+            Button btnCpu = ModernTheme.CreateButton(label, label == "BAL", S(48), S(24));
+            btnCpu.Font = new Font("Consolas", 7.3F, FontStyle.Bold);
+            btnCpu.Margin = new Padding(0, S(1), S(4), 0);
+            ttMain.SetToolTip(btnCpu, tip);
+            btnCpu.Click += (s, e) =>
+            {
+                DeviceToggleResult res = DisplayPowerControls.SetCpuPower(lp, le, lb);
+                RefreshCpuUi();
+                if (!res.Success)
+                {
+                    lblCpuState.Text = res.Message;
+                    lblCpuState.ForeColor = ModernTheme.CyberEmber;
+                }
+            };
+            flwCpu.Controls.Add(btnCpu);
+        }
+
+        cboBoost.SelectedIndexChanged += (s, e) =>
+        {
+            if (suppressCpuEvents || cboBoost.SelectedIndex < 0) return;
+            CpuPowerSnapshot cur = DisplayPowerControls.QueryCpuPower();
+            if (!cur.Available) return;
+            DeviceToggleResult res = DisplayPowerControls.SetCpuPower(cur.PCoreEpp, cur.ECoreEpp, cboBoost.SelectedIndex);
+            RefreshCpuUi();
+            if (!res.Success)
+            {
+                lblCpuState.Text = res.Message;
+                lblCpuState.ForeColor = ModernTheme.CyberEmber;
+            }
+        };
+
+        flwCpu.Controls.Add(cboBoost);
+        flwCpu.Controls.Add(lblCpuState);
+        RefreshCpuUi();
+
+        _refreshHwPowerUi = () =>
+        {
+            if (IsDisposed) return;
+            RefreshHzButtons();
+            RefreshCpuUi();
+            if (_lblHwBatHealth is not null && !_lblHwBatHealth.IsDisposed)
+            {
+                _lblHwBatHealth.Text = FormatBatteryHealthBadge(_batHealth);
+            }
+        };
+
+        // Row 3: Display Compositor (MPO)
         FlowLayoutPanel flwMpo = new()
         {
             AutoSize = true,
@@ -4596,9 +4815,9 @@ internal sealed partial class MainForm : Form
         Button btnMpo = ModernTheme.CreateButton(
             initMpoOff ? "ENABLE MPO" : "DISABLE MPO",
             !initMpoOff,
-            S(116),
-            S(26));
-        btnMpo.Margin = new Padding(0, 0, S(10), 0);
+            S(112),
+            S(24));
+        btnMpo.Margin = new Padding(0, S(1), S(10), 0);
         ttMain.SetToolTip(btnMpo,
             "Toggle Win11 DWM Multi-Plane Overlay (OverlayTestMode=5).\nDisabling fixes Iris Xe 144Hz Alt-Tab and video micro-stutter (reboot required).");
 
@@ -4606,7 +4825,7 @@ internal sealed partial class MainForm : Form
         {
             Text = initMpoOff ? "MPO: OFF" : "MPO: ON",
             AutoSize = true,
-            Font = new Font("Consolas", 8.2F, FontStyle.Bold),
+            Font = new Font("Consolas", 8.0F, FontStyle.Bold),
             ForeColor = initMpoOff ? Color.FromArgb(0x3E, 0xE6, 0xA0) : ModernTheme.TextMuted,
             Margin = new Padding(0, S(6), 0, 0),
         };
@@ -4632,14 +4851,18 @@ internal sealed partial class MainForm : Form
         flwMpo.Controls.Add(btnMpo);
         flwMpo.Controls.Add(lblMpoState);
 
-        powerGrid.Controls.Add(lblPwrDesc, 0, 0);
+        powerGrid.Controls.Add(MakePowerCaption("Global Performance Profile:"), 0, 0);
         powerGrid.Controls.Add(cboPerfMode, 1, 0);
-        powerGrid.Controls.Add(lblMpoDesc, 0, 1);
-        powerGrid.Controls.Add(flwMpo, 1, 1);
+        powerGrid.Controls.Add(MakePowerCaption("Display Refresh Rate:"), 0, 1);
+        powerGrid.Controls.Add(flwHz, 1, 1);
+        powerGrid.Controls.Add(MakePowerCaption("Hybrid CPU (EPP / Boost):"), 0, 2);
+        powerGrid.Controls.Add(flwCpu, 1, 2);
+        powerGrid.Controls.Add(MakePowerCaption("Display Compositor (MPO):"), 0, 3);
+        powerGrid.Controls.Add(flwMpo, 1, 3);
 
         ModernTheme.CyberPanel powerCard = ModernTheme.CreateCyberCard(
             "SYSTEM POWER",
-            "Global EC power/performance profile • Win11 DWM MPO anti-stutter toggle",
+            "EC profile • 60/144 Hz refresh • P/E-core EPP & Boost • Win11 MPO toggle",
             ModernTheme.CyberEmber,
             powerGrid,
             cardPad);
@@ -4648,6 +4871,18 @@ internal sealed partial class MainForm : Form
         mainLayout.Controls.Add(powerCard, 0, 2);
 
         page.Controls.Add(mainLayout);
+    }
+
+    private static string FormatBatteryHealthBadge(BatteryHealthSnapshot h)
+    {
+        if (h is not { Valid: true })
+        {
+            return "";
+        }
+        double fullWh = h.FullChargedCapacityMWh / 1000.0;
+        double desWh = h.DesignedCapacityMWh / 1000.0;
+        string cyc = h.CycleCount > 0 ? $" • {h.CycleCount} cyc" : "";
+        return $"Health: {h.HealthPercent:F1}% ({fullWh:F1}/{desWh:F1} Wh{cyc})";
     }
 
     protected override void OnHandleCreated(EventArgs e)
@@ -4794,6 +5029,14 @@ internal sealed partial class MainForm : Form
             return;
         }
         _lastPowerLine = line;
+        if (_dispPowerSettings is { AutoHzOnPower: true })
+        {
+            int targetHz = line == PowerLineStatus.Offline
+                ? _dispPowerSettings.DcRefreshHz
+                : _dispPowerSettings.AcRefreshHz;
+            DisplayPowerControls.SetRefreshRateHz(targetHz);
+        }
+        _refreshHwPowerUi?.Invoke();
         if (_tsiAutoPowerSwitch is not null && _tsiAutoPowerSwitch.Checked)
         {
             ApplyAutoPowerProfile(line);
@@ -5221,11 +5464,27 @@ internal sealed partial class MainForm : Form
             _batLoadPct = batPct;
             _batGaugePanel?.Invalidate();
         }
+        if ((DateTime.UtcNow - _lastBatHealthUtc).TotalSeconds >= 60)
+        {
+            _lastBatHealthUtc = DateTime.UtcNow;
+            _batHealth = DisplayPowerControls.QueryBatteryHealth();
+            if (_lblHwBatHealth is not null && !_lblHwBatHealth.IsDisposed)
+            {
+                _lblHwBatHealth.Text = FormatBatteryHealthBadge(_batHealth);
+            }
+        }
+        string eta = DisplayPowerControls.FormatRuntimeEta(ps, s.BatteryWatts, _batHealth);
         string batState = !hasBat ? "NO BATT"
             : (ps.BatteryChargeStatus & BatteryChargeStatus.Charging) != 0 ? "CHARGING"
             : ps.PowerLineStatus == PowerLineStatus.Online ? "AC ONLINE"
-            : "ON BATT";
+            : !string.IsNullOrEmpty(eta) ? $"ON BATT • {eta}" : "ON BATT";
         UpdateLabelIfChanged(_batStateLabel, ref _prevBatState, batState);
+        if (_batHealth is { Valid: true } && _batStateLabel is not null)
+        {
+            string hTip = FormatBatteryHealthBadge(_batHealth);
+            if (!string.IsNullOrEmpty(eta)) hTip += $"\nEst. runtime: {eta}";
+            ttMain.SetToolTip(_batStateLabel, hTip);
+        }
         UpdateLabelIfChanged(lblSysPower, ref _prevSysPower,
             s.BatteryWatts.HasValue ? $"{s.BatteryWatts.Value:F1} W"
             : (hasBat && ps.PowerLineStatus == PowerLineStatus.Online ? "on AC" : "--"));
@@ -6126,12 +6385,27 @@ internal sealed partial class MainForm : Form
         tmiTrayProfiles = new ToolStripMenuItem("Fan Profile");
         cmsTray.Items.Add(tmiTrayProfiles);
 
+        _tmiTrayDgpu = new ToolStripMenuItem("dGPU: ...", null, (s, e) => OnToggleDgpuClicked(this, EventArgs.Empty));
+        cmsTray.Items.Add(_tmiTrayDgpu);
+
+        _tmiTrayHz = new ToolStripMenuItem("Refresh Rate");
+        cmsTray.Items.Add(_tmiTrayHz);
+
+        _tmiTrayBattery = new ToolStripMenuItem("Battery Limit");
+        cmsTray.Items.Add(_tmiTrayBattery);
+
         tmiTrayFullBlast = new ToolStripMenuItem("Cooler Boost (100% Fan)", null, (s, e) =>
         {
             chkFullBlast.Checked = !chkFullBlast.Checked;
             ProfileOsdToast.ShowToast(chkFullBlast.Checked ? "COOLER BOOST: ACTIVE" : "COOLER BOOST: DISABLED");
         });
         cmsTray.Items.Add(tmiTrayFullBlast);
+
+        _tmiTrayOverlay = new ToolStripMenuItem("HUD Overlay (Ctrl+Alt+O)", null, (s, e) =>
+        {
+            if (tsiOverlay is not null) tsiOverlay.Checked = !tsiOverlay.Checked;
+        });
+        cmsTray.Items.Add(_tmiTrayOverlay);
 
         cmsTray.Items.Add(new ToolStripSeparator());
 
@@ -6185,6 +6459,147 @@ internal sealed partial class MainForm : Form
         }
 
         tmiTrayFullBlast.Checked = chkFullBlast.Checked;
+
+        if (_tmiTrayOverlay is not null)
+        {
+            _tmiTrayOverlay.Checked = tsiOverlay?.Checked ?? false;
+        }
+
+        if (_tmiTrayDgpu is not null)
+        {
+            if (_dgpuState is null || !_dgpuState.Found)
+            {
+                _tmiTrayDgpu.Text = "dGPU: N/A";
+                _tmiTrayDgpu.Enabled = false;
+            }
+            else if (_ecoModeActive)
+            {
+                string st = (_dgpuPowerChain?.AllInD3 ?? false) ? "D3" : "D0";
+                _tmiTrayDgpu.Text = $"UNLOCK dGPU (Locked • {st})";
+                _tmiTrayDgpu.Enabled = !_devToggleInFlight;
+            }
+            else if (!_dgpuState.IsEnabled)
+            {
+                _tmiTrayDgpu.Text = "ENABLE+PARK dGPU (Code 22)";
+                _tmiTrayDgpu.Enabled = !_devToggleInFlight;
+            }
+            else
+            {
+                string st = (_dgpuPowerChain?.AllInD3 ?? false) ? "D3" : "D0";
+                _tmiTrayDgpu.Text = $"PARK dGPU ({st})";
+                _tmiTrayDgpu.Enabled = !_devToggleInFlight;
+            }
+        }
+
+        if (_tmiTrayHz is not null)
+        {
+            _tmiTrayHz.DropDownItems.Clear();
+            int curHz = DisplayPowerControls.GetCurrentRefreshRateHz();
+            int[] rates = DisplayPowerControls.GetSupportedRefreshRates();
+            if (rates.Length == 0) rates = [60, 144];
+            foreach (int r in rates)
+            {
+                int target = r;
+                ToolStripMenuItem item = new($"{r} Hz", null, (s, e) =>
+                {
+                    DeviceToggleResult res = DisplayPowerControls.SetRefreshRateHz(target);
+                    _refreshHwPowerUi?.Invoke();
+                    ProfileOsdToast.ShowToast(res.Success ? $"DISPLAY: {target} Hz" : res.Message);
+                })
+                {
+                    Checked = (r == curHz),
+                };
+                _tmiTrayHz.DropDownItems.Add(item);
+            }
+        }
+
+        if (_tmiTrayBattery is not null)
+        {
+            _tmiTrayBattery.DropDownItems.Clear();
+            int curLim = chkChgLim.Checked ? (int)numChgLim.Value : 100;
+            foreach (int lim in new[] { 60, 80, 100 })
+            {
+                int target = lim;
+                string label = lim == 100 ? "100% (Full)" : (lim == 80 ? "80% (Balanced)" : "60% (Lifespan)");
+                ToolStripMenuItem item = new(label, null, (s, e) =>
+                {
+                    chkChgLim.Checked = target < 100;
+                    numChgLim.Value = target;
+                    ApplyConf(this, EventArgs.Empty);
+                    ProfileOsdToast.ShowToast($"BATTERY LIMIT: {target}%");
+                })
+                {
+                    Checked = (curLim == target),
+                };
+                _tmiTrayBattery.DropDownItems.Add(item);
+            }
+        }
+    }
+
+    private void OnDgpuStatusDotClicked(object sender, EventArgs e)
+    {
+        if (_lblDevCtrlMsg is null || _lblDevCtrlMsg.IsDisposed) return;
+
+        ContextMenuStrip pop = new();
+        Theme.Apply(pop);
+
+        string headerText = _dgpuState is { Found: true }
+            ? $"{_dgpuState.ShortName} — {(_dgpuPowerChain?.AllInD3 == true ? "D3 SLEEP" : "D0 ACTIVE")}"
+            : "dGPU Power Chain";
+        pop.Items.Add(new ToolStripMenuItem(headerText) { Enabled = false, Font = new Font(Font, FontStyle.Bold) });
+        pop.Items.Add(new ToolStripSeparator());
+
+        if (_dgpuPowerChain is { Nodes.Count: > 0 })
+        {
+            foreach (DgpuPowerNode node in _dgpuPowerChain.Nodes)
+            {
+                pop.Items.Add(new ToolStripMenuItem($"PCIe: {node.Label} → {node.StateText}") { Enabled = false });
+            }
+            pop.Items.Add(new ToolStripSeparator());
+        }
+
+        if (_dgpuWakeProcs is { Count: > 0 })
+        {
+            pop.Items.Add(new ToolStripMenuItem("Holding dGPU awake:") { Enabled = false, Font = new Font(Font, FontStyle.Bold) });
+            foreach (DgpuWakeProcess proc in _dgpuWakeProcs)
+            {
+                string line = $"• {proc.Name} (PID {proc.Pid}, {proc.MemoryMB:F1} MB)";
+                pop.Items.Add(new ToolStripMenuItem(line) { Enabled = false });
+            }
+        }
+        else
+        {
+            pop.Items.Add(new ToolStripMenuItem("No user apps holding dGPU.") { Enabled = false });
+        }
+
+        pop.Items.Add(new ToolStripSeparator());
+        pop.Items.Add(new ToolStripMenuItem("Copy diagnostics", null, (s, ev) =>
+        {
+            try
+            {
+                StringBuilder sb = new();
+                sb.AppendLine(headerText);
+                if (_dgpuPowerChain is { Nodes.Count: > 0 })
+                {
+                    sb.AppendLine(_dgpuPowerChain.FormatTooltip());
+                }
+                if (_dgpuWakeProcs is { Count: > 0 })
+                {
+                    sb.AppendLine("Wake culprits:");
+                    foreach (DgpuWakeProcess proc in _dgpuWakeProcs)
+                    {
+                        sb.AppendLine($"  - {proc.Name} (PID {proc.Pid}, {proc.MemoryMB:F1} MB)");
+                    }
+                }
+                Clipboard.SetText(sb.ToString().TrimEnd());
+                ProfileOsdToast.ShowToast("dGPU DIAGNOSTICS COPIED");
+            }
+            catch { }
+        }));
+        pop.Items.Add(new ToolStripMenuItem("Refresh now", null, (s, ev) => RefreshDeviceControlsAsync(force: true)));
+
+        pop.Closed += (s, ev) => BeginInvoke(new Action(() => pop.Dispose()));
+        pop.Show(_lblDevCtrlMsg, new Point(0, _lblDevCtrlMsg.Height + 2));
     }
 
     private void HideToTray()
