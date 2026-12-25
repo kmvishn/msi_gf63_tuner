@@ -304,6 +304,29 @@ internal sealed partial class MainForm
                 case "diagDgpu":
                     SendDeckToast(_dgpuPowerChain?.AllInD3 == true ? "All PCIe nodes in D3 Cold" : "dGPU chain active (D0)");
                     break;
+                case "gpuPin":
+                {
+                    string act = msg.TryGetValue("action", out object aObj) ? aObj?.ToString() : "Global";
+                    GpuPinAction pa = act == "PerDevice" ? GpuPinAction.PerDevice
+                        : act == "Lift" ? GpuPinAction.Lift
+                        : act == "Revert" ? GpuPinAction.Revert
+                        : GpuPinAction.Global;
+                    try
+                    {
+                        SystemTuner.ApplyGpuPin(pa);
+                        RefreshGpuPinUi();
+                        SendDeckToast($"GPU driver pin: {act}");
+                        PushWebDeckState();
+                    }
+                    catch (Exception ex)
+                    {
+                        SendDeckToast($"GPU pin failed: {ex.Message}");
+                    }
+                    break;
+                }
+                case "tuneRun":
+                    RunDeckTuneAsync(msg);
+                    break;
                 case "openClassicTab":
                     SwitchToClassicWinForms(_tabTune);
                     break;
@@ -341,6 +364,47 @@ internal sealed partial class MainForm
         _ecoModeActive = DeviceControls.IsEcoModeActive();
         SendDeckToast(res.Success ? (lockEco ? "dGPU Eco-Lock applied" : "dGPU unlocked for gaming") : res.Message);
         PushWebDeckState();
+    }
+
+    private async void RunDeckTuneAsync(Dictionary<string, object> msg)
+    {
+        if (!_webDeckReady || _webDeck?.CoreWebView2 == null) return;
+        bool apply = ReadBool(msg, "apply");
+        string group = msg.TryGetValue("group", out object gObj) ? gObj?.ToString() : "ALL";
+        string itemId = msg.TryGetValue("itemId", out object iObj) ? iObj?.ToString() : null;
+        if (string.IsNullOrWhiteSpace(itemId)) itemId = null;
+        bool whatIf = ReadBool(msg, "whatIf");
+        bool skipWifi = ReadBool(msg, "skipWifi");
+
+        try
+        {
+            TuneRunReport rep = await SystemTuner.RunTuneAsync(apply, itemId == null ? group : null, itemId, whatIf, skipWifi);
+            if (IsDisposed || !_webDeckReady || _webDeck?.CoreWebView2 == null) return;
+            List<Dictionary<string, object>> rows = [];
+            foreach (TuneItemResult r in rep.Items)
+            {
+                rows.Add(new Dictionary<string, object>
+                {
+                    ["id"] = r.Id,
+                    ["group"] = r.Group,
+                    ["name"] = r.Name,
+                    ["status"] = r.Status,
+                    ["details"] = r.Details,
+                });
+            }
+            string json = _deckJson.Serialize(new Dictionary<string, object>
+            {
+                ["type"] = "tuneResult",
+                ["partial"] = itemId != null,
+                ["summary"] = string.IsNullOrEmpty(rep.Summary) ? $"Completed ({rows.Count} items)" : rep.Summary,
+                ["items"] = rows,
+            });
+            _webDeck.CoreWebView2.PostWebMessageAsJson(json);
+        }
+        catch (Exception ex)
+        {
+            SendDeckToast($"Tuner error: {ex.Message}");
+        }
     }
 
     private void ApplyCurveFromWeb(Dictionary<string, object> msg)
@@ -457,10 +521,22 @@ internal sealed partial class MainForm
                 }
             }
 
+            GpuPinState pin = SystemTuner.GetGpuPinStatus();
+            string pinLabel = (pin.GlobalExclude && pin.PerDeviceDeny) ? "PINNED · STRICT"
+                : pin.GlobalExclude ? "PINNED · GLOBAL"
+                : (pin.ExcludeWuDrivers == 1 || pin.SearchOrderConfig == 0 || pin.PerDeviceDeny) ? "PARTIAL PIN"
+                : "UNPINNED";
+            string pinDetail = $"WUExclude={(pin.ExcludeWuDrivers.HasValue ? pin.ExcludeWuDrivers.Value.ToString(CultureInfo.InvariantCulture) : "—")} · SearchOrder={(pin.SearchOrderConfig.HasValue ? pin.SearchOrderConfig.Value.ToString(CultureInfo.InvariantCulture) : "—")} · Deny={(pin.PerDeviceDeny ? string.Join(",", pin.DeniedIds) : "none")}";
+
             Dictionary<string, object> payload = new()
             {
                 ["type"] = "state",
                 ["version"] = $"v{Utils.GetVerString()}",
+                ["pinLabel"] = pinLabel,
+                ["pinDetail"] = pinDetail,
+                ["pinStrict"] = pin.GlobalExclude && pin.PerDeviceDeny,
+                ["pinGlobal"] = pin.GlobalExclude && !pin.PerDeviceDeny,
+                ["pinCanLift"] = pin.PerDeviceDeny,
                 ["cpuTemp"] = _lastCpuTempC,
                 ["gpuTemp"] = _lastGpuTempC,
                 ["cpuLoad"] = _cpuLoadPct,

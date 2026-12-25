@@ -722,149 +722,209 @@
       </div>
     </section>
 
-    <!-- 03: HARDWARE -->
+    <!-- 03: HARDWARE (ULTRA-SPACIOUS, ZERO CONGESTION) -->
     <section class="view" id="view-hw">
-      <div class="hw-grid">
-        <div class="panel" style="--accent:var(--mint)">
+      <div style="display:grid;grid-template-columns:1.15fr 1fr 0.85fr;gap:14px;">
+        <div class="panel" style="--accent:var(--crimson);padding:16px 18px;">
           <div class="panel-hdr">
-            <span class="panel-title"><i></i>BATTERY CELL LIMIT</span>
+            <span class="panel-title"><i></i>BATTERY CELL</span>
             <span class="panel-meta" id="hwBatHealth">--</span>
           </div>
-          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
-            <label class="toggle" style="--tg-col:var(--mint)">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
+            <label class="toggle" style="--tg-col:var(--crimson)">
               <input type="checkbox" id="chkChgLim" />
               <span class="tg-track"><span class="tg-thumb"></span></span>
-              <span>CHARGE CAP</span>
+              <span>CAP LIMIT</span>
             </label>
-            <span style="font-family:var(--mono);font-size:20px;font-weight:500;color:#fff" id="hwChgVal">80%</span>
+            <span style="font-family:var(--mono);font-size:22px;font-weight:500;color:#fff" id="hwChgVal">80%</span>
           </div>
-          <div class="tick-bar" id="hwBatTicks" style="margin-bottom:14px;"></div>
+          <div class="tick-bar" id="hwBatTicks" style="margin-bottom:16px;"></div>
           <div class="seg-group">
             <button class="seg-btn" data-bat="60">60%</button>
-            <button class="seg-btn active" data-bat="80">80%</button>
+            <button class="seg-btn active-crimson" data-bat="80">80%</button>
             <button class="seg-btn" data-bat="100">100%</button>
           </div>
         </div>
 
-        <div class="panel" style="--accent:var(--ice)">
+        <div class="panel" style="--accent:var(--crimson);padding:16px 18px;">
           <div class="panel-hdr">
-            <span class="panel-title"><i></i>DISPLAY &amp; COMPOSITOR</span>
+            <span class="panel-title"><i></i>DISPLAY PANEL</span>
             <span class="panel-meta" id="hwHzActive">-- Hz</span>
           </div>
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px;">
+          <div style="margin-bottom:18px;">
             <div class="seg-group">
               <button class="seg-btn" id="btnHz60">60 Hz</button>
-              <button class="seg-btn active-mint" id="btnHz144">144 Hz</button>
+              <button class="seg-btn active-crimson" id="btnHz144">144 Hz</button>
             </div>
-            <label class="toggle" style="--tg-col:var(--mint)">
-              <input type="checkbox" id="chkAutoHz" />
-              <span class="tg-track"><span class="tg-thumb"></span></span>
-              <span>AUTO AC/DC</span>
-            </label>
           </div>
-          <div style="display:flex;align-items:center;justify-content:space-between;padding-top:10px;border-top:1px solid var(--line);">
-            <span style="font-family:var(--mono);font-size:9.5px;letter-spacing:0.1em;color:var(--sub)">DWM MULTI-PLANE OVERLAY</span>
-            <button class="btn active-mint" id="btnMpo">MPO: OFF</button>
-          </div>
+          <label class="toggle" style="--tg-col:var(--crimson)">
+            <input type="checkbox" id="chkAutoHz" />
+            <span class="tg-track"><span class="tg-thumb"></span></span>
+            <span>AUTO SWITCH AC / DC</span>
+          </label>
         </div>
 
-        <div class="panel" style="--accent:var(--amber)">
+        <div class="panel" style="--accent:var(--sub);padding:16px 18px;display:flex;flex-direction:column;justify-content:space-between;">
           <div class="panel-hdr">
-            <span class="panel-title"><i></i>HYBRID CPU / EPP</span>
+            <span class="panel-title"><i></i>COMPOSITOR</span>
+            <span class="panel-meta">DWM</span>
+          </div>
+          <div>
+            <div style="font-family:var(--mono);font-size:9px;color:var(--muted);letter-spacing:0.08em;margin-bottom:10px;line-height:1.5;">Multi-Plane Overlay (reboot required to apply)</div>
+            <button class="btn active-crimson" id="btnMpo" style="width:100%;justify-content:center;padding:9px 12px;">MPO: OFF</button>
+          </div>
+        </div>
+      </div>
+
+      <div style="display:grid;grid-template-columns:1fr 1.15fr;gap:14px;">
+        <div class="panel" style="--accent:var(--crimson);padding:18px 20px;">
+          <div class="panel-hdr">
+            <span class="panel-title"><i></i>HYBRID CPU / SPEED SHIFT</span>
             <span class="panel-meta" id="hwEppState">EPP --/--</span>
           </div>
-          <div style="margin-bottom:14px;">
+          <div style="margin-bottom:18px;">
             <div class="seg-group">
               <button class="seg-btn" data-cpu="ECO">ECO</button>
-              <button class="seg-btn" data-cpu="BAL">BAL</button>
+              <button class="seg-btn" data-cpu="BAL">BALANCED</button>
               <button class="seg-btn" data-cpu="GAME">GAME</button>
             </div>
           </div>
           <div style="display:flex;align-items:center;gap:12px;">
-            <span style="font-family:var(--mono);font-size:9.5px;letter-spacing:0.1em;color:var(--muted)">TURBO BOOST</span>
+            <span style="font-family:var(--mono);font-size:9.5px;letter-spacing:0.1em;color:var(--muted);white-space:nowrap;">TURBO BOOST</span>
             <select class="deck-sel" id="cboBoost" style="flex:1;"></select>
           </div>
         </div>
 
-        <div class="panel" style="--accent:var(--sub)">
+        <div class="panel" style="--accent:var(--crimson);padding:18px 20px;display:flex;flex-direction:column;justify-content:space-between;">
           <div class="panel-hdr">
-            <span class="panel-title"><i></i>INPUT &amp; LIGHTING</span>
-            <span class="panel-meta">EC CONTROL</span>
+            <span class="panel-title"><i></i>GAMING OVERRIDE / CTRL+ALT+G</span>
+            <span class="panel-meta" id="gameStatus">STANDBY</span>
           </div>
-          <div style="margin-bottom:16px;">
-            <label class="toggle" style="--tg-col:var(--crimson)">
-              <input type="checkbox" id="chkFnSwap" />
-              <span class="tg-track"><span class="tg-thumb"></span></span>
-              <span>SWAP Fn / WIN KEYS</span>
-            </label>
+          <div style="display:flex;flex-direction:column;gap:14px;">
+            <button class="game-btn" id="btnGaming" style="width:100%;justify-content:center;">
+              <svg width="11" height="11" viewBox="0 0 12 12" fill="none"><path d="M7 1L2 7H6L5 11L10 5H6L7 1Z" stroke="currentColor" stroke-width="1.2"/></svg>
+              <span>ENGAGE GAMING MODE</span>
+            </button>
+            <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">
+              <div class="btn-row" style="gap:14px;">
+                <label class="toggle" style="--tg-col:var(--crimson)">
+                  <input type="checkbox" id="chkBgCalm" />
+                  <span class="tg-track"><span class="tg-thumb"></span></span>
+                  <span>BG CALM</span>
+                </label>
+                <label class="toggle" style="--tg-col:var(--crimson)">
+                  <input type="checkbox" id="chkAutoGame" />
+                  <span class="tg-track"><span class="tg-thumb"></span></span>
+                  <span>AUTO-GAME</span>
+                </label>
+              </div>
+              <div class="btn-row">
+                <button class="btn" id="btnRules">RULES</button>
+                <button class="btn" id="btnHealth">HEALTH</button>
+              </div>
+            </div>
           </div>
-          <div style="display:flex;justify-content:space-between;font-family:var(--mono);font-size:9.5px;color:var(--muted);margin-bottom:8px;">
-            <span>KEY BACKLIGHT</span><b id="kbVal" style="color:var(--text)">OFF</b>
-          </div>
-          <input type="range" class="deck-rng" id="rngKb" min="0" max="3" step="1" value="0" />
         </div>
       </div>
 
-      <div class="panel" style="--accent:var(--crimson)">
-        <div class="panel-hdr">
-          <span class="panel-title"><i></i>GAMING OVERRIDE / CTRL+ALT+G</span>
-          <span class="panel-meta" id="gameStatus">STANDBY</span>
-        </div>
-        <div class="hero-override">
-          <button class="game-btn" id="btnGaming">
-            <svg width="11" height="11" viewBox="0 0 12 12" fill="none"><path d="M7 1L2 7H6L5 11L10 5H6L7 1Z" stroke="currentColor" stroke-width="1.2"/></svg>
-            <span>ENGAGE GAMING MODE</span>
-          </button>
-          <div class="btn-row" style="gap:16px;">
-            <label class="toggle" style="--tg-col:var(--ice)">
-              <input type="checkbox" id="chkBgCalm" />
-              <span class="tg-track"><span class="tg-thumb"></span></span>
-              <span>BG CALM</span>
-            </label>
-            <label class="toggle" style="--tg-col:var(--crimson)">
-              <input type="checkbox" id="chkAutoGame" />
-              <span class="tg-track"><span class="tg-thumb"></span></span>
-              <span>AUTO-GAME</span>
-            </label>
-            <button class="btn" id="btnRules">RULES</button>
-            <button class="btn" id="btnHealth">HEALTH</button>
+      <div class="panel" style="--accent:var(--sub);padding:14px 20px;">
+        <div style="display:grid;grid-template-columns:280px 1fr;gap:28px;align-items:center;">
+          <label class="toggle" style="--tg-col:var(--crimson)">
+            <input type="checkbox" id="chkFnSwap" />
+            <span class="tg-track"><span class="tg-thumb"></span></span>
+            <span>SWAP Fn / WIN KEYS (EC)</span>
+          </label>
+          <div style="display:flex;align-items:center;gap:16px;">
+            <span style="font-family:var(--mono);font-size:9.5px;letter-spacing:0.12em;color:var(--muted);white-space:nowrap;">KEY BACKLIGHT</span>
+            <input type="range" class="deck-rng" id="rngKb" min="0" max="3" step="1" value="0" style="flex:1;" />
+            <b id="kbVal" style="font-family:var(--mono);font-size:10.5px;color:#fff;min-width:34px;text-align:right;">OFF</b>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- 04: TUNER -->
+    <!-- 04: FULL SYSTEM TUNER [1]-[31] + dGPU ECO-LOCK + DRIVER PIN [19] -->
     <section class="view" id="view-tuner">
-      <div class="panel" style="--accent:var(--ice)">
-        <div class="panel-hdr">
-          <span class="panel-title"><i></i>dGPU ECO-LOCK / ARC A370M</span>
-          <span class="panel-meta">MUX-LESS ROUTING</span>
-        </div>
-        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">
-          <div>
-            <div style="font-family:var(--mono);font-size:16px;font-weight:600;color:#fff" id="tunerDgpuState">CHECKING</div>
-            <div style="font-family:var(--mono);font-size:9.5px;color:var(--muted);margin-top:4px">Parks Arc A370M in D3 cold state by routing desktop apps to Iris Xe.</div>
+      <div style="display:grid;grid-template-columns:1fr 1.25fr;gap:12px;">
+        <div class="panel" style="--accent:var(--crimson);padding:11px 14px;">
+          <div class="panel-hdr" style="margin-bottom:8px;padding-bottom:6px;">
+            <span class="panel-title"><i></i>dGPU ECO-LOCK / A370M</span>
+            <span class="panel-meta" id="tunerDgpuState">CHECKING</span>
           </div>
           <div class="btn-row">
-            <button class="btn active-crimson" id="btnLockDgpu">LOCK dGPU</button>
-            <button class="btn" id="btnUnlockDgpu">UNLOCK dGPU</button>
+            <button class="btn active-crimson" id="btnLockDgpu">LOCK ECO</button>
+            <button class="btn" id="btnUnlockDgpu">UNLOCK</button>
             <button class="btn" id="btnDiagDgpu">DIAGNOSE</button>
+            <button class="btn" id="btnOpenOverlay">HUD</button>
+          </div>
+        </div>
+
+        <div class="panel" style="--accent:var(--crimson);padding:11px 14px;">
+          <div class="panel-hdr" style="margin-bottom:6px;padding-bottom:6px;">
+            <span class="panel-title"><i></i>INTEL GPU DRIVER PIN [19]</span>
+            <span class="panel-meta" id="pinLabel">--</span>
+          </div>
+          <div style="font-family:var(--mono);font-size:8.5px;color:var(--muted);margin-bottom:8px;" id="pinDetail">--</div>
+          <div class="btn-row">
+            <button class="btn" id="btnPinGlobal">GLOBAL</button>
+            <button class="btn" id="btnPinStrict">STRICT</button>
+            <button class="btn" id="btnPinLift">LIFT</button>
+            <button class="btn" id="btnPinRevert">REVERT</button>
           </div>
         </div>
       </div>
 
-      <div class="panel" style="--accent:var(--mint);flex:1;">
-        <div class="panel-hdr">
-          <span class="panel-title"><i></i>SYSTEM OPTIMIZATION SUITE</span>
-          <span class="panel-meta">TUNE.PS1 [1]–[31]</span>
+      <div class="panel" style="--accent:var(--crimson);flex:1;display:flex;flex-direction:column;min-height:0;padding:11px 14px;">
+        <div class="panel-hdr" style="margin-bottom:8px;padding-bottom:8px;flex-wrap:wrap;gap:8px;">
+          <span class="panel-title"><i></i>OPTIMIZATION MATRIX / TUNE.PS1 [1]–[31]</span>
+          <div class="btn-row" style="gap:10px;">
+            <select class="deck-sel" id="tuneGroup" style="padding:4px 8px;font-size:10px;">
+              <option value="ALL">ALL</option>
+              <option value="core">core [1–9]</option>
+              <option value="baseline">baseline [4.x]</option>
+              <option value="advanced">advanced [10–18]</option>
+              <option value="debloat">debloat [20–27,30]</option>
+              <option value="gaming">gaming [28–29,31]</option>
+            </select>
+            <label class="toggle" style="--tg-col:var(--crimson)">
+              <input type="checkbox" id="chkWhatIf" />
+              <span class="tg-track"><span class="tg-thumb"></span></span>
+              <span>DRY-RUN</span>
+            </label>
+            <label class="toggle" style="--tg-col:var(--crimson)">
+              <input type="checkbox" id="chkSkipWifi" checked />
+              <span class="tg-track"><span class="tg-thumb"></span></span>
+              <span>SKIP WI-FI</span>
+            </label>
+            <button class="btn" id="btnTuneVerify">VERIFY</button>
+            <button class="btn active-crimson" id="btnTuneApply">APPLY GROUP</button>
+          </div>
         </div>
-        <p style="font-family:var(--mono);font-size:10.5px;color:var(--sub);line-height:1.7;margin-bottom:16px;">
-          Embedded 31-point Windows optimization suite: latency profile, debloated Nahimic APO (4 MB resident), MPO disable, and Fortnite Arc A370M routing.
-        </p>
-        <div class="btn-row">
-          <button class="btn active-mint" id="btnOpenClassicTune">OPEN [1]–[31] TUNER</button>
-          <button class="btn" id="btnOpenOverlay">TOGGLE HUD OVERLAY</button>
-          <button class="btn" id="btnPerfNext">CYCLE EC PROFILE</button>
+
+        <div style="flex:1;min-height:0;overflow-y:auto;border:1px solid var(--line);background:#090a0d;">
+          <table style="width:100%;border-collapse:collapse;font-family:var(--mono);font-size:10px;">
+            <thead>
+              <tr style="position:sticky;top:0;background:#101218;border-bottom:1px solid var(--line-hi);color:var(--muted);text-align:left;">
+                <th style="padding:7px 9px;width:48px;">ID</th>
+                <th style="padding:7px 9px;width:82px;">GROUP</th>
+                <th style="padding:7px 9px;width:230px;">SETTING</th>
+                <th style="padding:7px 9px;width:90px;">STATUS</th>
+                <th style="padding:7px 9px;">DETAILS</th>
+                <th style="padding:7px 9px;width:72px;text-align:right;">ACTION</th>
+              </tr>
+            </thead>
+            <tbody id="tuneBody">
+              <tr><td colspan="6" style="padding:28px;text-align:center;color:var(--muted);">Click VERIFY to audit all 31 tuning items live (no changes made).</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;font-family:var(--mono);font-size:9.5px;color:var(--muted);">
+          <span id="tuneSummary">Ready · embedded tune.ps1 [1]–[31]</span>
+          <div class="btn-row">
+            <button class="btn" id="btnPerfNext" style="padding:3px 9px;font-size:9px;">CYCLE EC PROFILE</button>
+            <button class="btn" id="btnOpenClassicTune" style="padding:3px 9px;font-size:9px;">CLASSIC VIEW</button>
+          </div>
         </div>
       </div>
     </section>
@@ -1114,6 +1174,78 @@
   document.getElementById('btnCheckUpd').addEventListener('click', () => send('checkUpdates'));
   document.getElementById('btnClassicUi').addEventListener('click', () => send('switchClassic'));
 
+  // GPU Driver Pin [19] + Full System Tuner [1]-[31]
+  document.getElementById('btnPinGlobal').addEventListener('click', () => send('gpuPin', { action: 'Global' }));
+  document.getElementById('btnPinStrict').addEventListener('click', () => send('gpuPin', { action: 'PerDevice' }));
+  document.getElementById('btnPinLift').addEventListener('click', () => send('gpuPin', { action: 'Lift' }));
+  document.getElementById('btnPinRevert').addEventListener('click', () => send('gpuPin', { action: 'Revert' }));
+
+  const runTune = (apply, itemId = null) => {
+    const group = document.getElementById('tuneGroup').value;
+    const whatIf = document.getElementById('chkWhatIf').checked;
+    const skipWifi = document.getElementById('chkSkipWifi').checked;
+    document.getElementById('tuneSummary').textContent = apply
+      ? (itemId ? `Applying [${itemId}]...` : `Applying group "${group}"...`)
+      : `Scanning group "${group}"...`;
+    document.getElementById('btnTuneVerify').disabled = true;
+    document.getElementById('btnTuneApply').disabled = true;
+    send('tuneRun', { apply, group, itemId, whatIf, skipWifi });
+  };
+  document.getElementById('btnTuneVerify').addEventListener('click', () => runTune(false));
+  document.getElementById('btnTuneApply').addEventListener('click', () => runTune(true));
+
+  const renderTuneRows = (items, partial) => {
+    const body = document.getElementById('tuneBody');
+    if (!partial) body.textContent = '';
+    const map = new Map();
+    if (partial) {
+      body.querySelectorAll('tr[data-id]').forEach(tr => map.set(tr.dataset.id, tr));
+    }
+    const statusCol = (st) => {
+      const u = (st || '').toUpperCase();
+      if (u.includes('OK') || u.includes('APPLIED') || u.includes('PASS')) return '#ff1e56';
+      if (u.includes('DRIFT') || u.includes('WARN') || u.includes('NEED')) return '#eab308';
+      return '#8a94a6';
+    };
+    items.forEach(r => {
+      const tr = document.createElement('tr');
+      tr.dataset.id = r.id;
+      tr.style.borderBottom = '1px solid rgba(255,255,255,0.05)';
+      const cells = [
+        [r.id, '#9ca3af', '7px 9px'],
+        [r.group, '#5c6370', '7px 9px'],
+        [r.name, '#eef0f4', '7px 9px'],
+        [r.status, statusCol(r.status), '7px 9px'],
+        [r.details, '#8a94a6', '7px 9px'],
+      ];
+      cells.forEach(([txt, col, pad], idx) => {
+        const td = document.createElement('td');
+        td.style.padding = pad;
+        td.style.color = col;
+        if (idx === 3) td.style.fontWeight = '600';
+        td.textContent = txt || '';
+        tr.appendChild(td);
+      });
+      const tdAct = document.createElement('td');
+      tdAct.style.padding = '5px 9px';
+      tdAct.style.textAlign = 'right';
+      const btn = document.createElement('button');
+      btn.className = 'btn';
+      btn.style.padding = '2px 8px';
+      btn.style.fontSize = '8.5px';
+      btn.textContent = 'APPLY';
+      btn.addEventListener('click', () => runTune(true, r.id));
+      tdAct.appendChild(btn);
+      tr.appendChild(tdAct);
+
+      if (partial && map.has(r.id)) {
+        map.get(r.id).replaceWith(tr);
+      } else {
+        body.appendChild(tr);
+      }
+    });
+  };
+
   const tCol = (t) => t <= 0 ? '#9ca3af' : t < 70 ? '#ff003c' : t < 85 ? '#ff4d2a' : '#ff2e5b';
   const sparkHist = [];
   let peakCpu = 0;
@@ -1122,6 +1254,14 @@
     if (!s) return;
     if (s.type === 'toast') { showToast(s.msg); return; }
     if (s.type === 'update') { document.getElementById('infUpd').textContent = s.msg; return; }
+    if (s.type === 'tuneResult') {
+      document.getElementById('btnTuneVerify').disabled = false;
+      document.getElementById('btnTuneApply').disabled = false;
+      document.getElementById('tuneSummary').textContent = s.summary || 'Done';
+      renderTuneRows(Array.isArray(s.items) ? s.items : [], !!s.partial);
+      showToast(s.summary || 'Tuner complete');
+      return;
+    }
     if (s.type !== 'state') return;
 
     liveCpuTemp = s.cpuTemp || 0;
@@ -1244,7 +1384,7 @@
     document.getElementById('chkChgLim').checked = !!s.chgLimOn;
     document.getElementById('hwChgVal').textContent = `${s.chgLimVal || 80}%`;
     setTicks('hwBatTicks', (s.chgLimVal || 80) / 100);
-    document.querySelectorAll('[data-bat]').forEach(x => x.classList.toggle('active', Number(x.dataset.bat) === (s.chgLimVal || 80)));
+    document.querySelectorAll('[data-bat]').forEach(x => x.classList.toggle('active-crimson', Number(x.dataset.bat) === (s.chgLimVal || 80)));
 
     document.getElementById('hwHzActive').textContent = `${s.hz || '--'} Hz`;
     document.getElementById('btnHz60').className = 'seg-btn' + (s.hz === 60 ? ' active-mint' : '');
@@ -1272,6 +1412,13 @@
 
     document.getElementById('tunerDgpuState').textContent = s.ecoLocked ? 'ECO-LOCKED · D3 COLD' : (s.dgpuActive ? 'ACTIVE · D0 ON' : 'UNLOCKED · STANDBY');
     document.getElementById('tunerDgpuState').style.color = s.ecoLocked ? '#ff1e56' : s.dgpuActive ? '#eab308' : '#8a94a6';
+    if (s.pinLabel) {
+      document.getElementById('pinLabel').textContent = s.pinLabel;
+      document.getElementById('pinDetail').textContent = s.pinDetail || '';
+      document.getElementById('btnPinGlobal').className = 'btn' + (s.pinGlobal ? ' active-crimson' : '');
+      document.getElementById('btnPinStrict').className = 'btn' + (s.pinStrict ? ' active-crimson' : '');
+      document.getElementById('btnPinLift').disabled = !s.pinCanLift;
+    }
     document.getElementById('infBat').textContent = s.batHealth || '--';
     if (s.version) document.getElementById('infVer').textContent = s.version;
   });
