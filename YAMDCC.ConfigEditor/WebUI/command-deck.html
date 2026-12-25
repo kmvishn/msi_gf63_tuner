@@ -497,192 +497,164 @@
 
   <!-- ===== STAGE ===== -->
   <main class="stage">
-    <!-- 01: TELEMETRY HUD -->
+    <!-- 01: TELEMETRY HUD — SINGLE FULL-CANVAS LIVE HARDWARE BLUEPRINT -->
     <section class="view active" id="view-hud">
-      <div class="hud-top">
-        <!-- UNIFIED FULL-WIDTH HERO SCHEMATIC WITH INTEGRATED CPU & GPU CALLOUTS -->
-        <div class="panel" style="--accent:var(--crimson);flex:1;display:flex;flex-direction:column;">
-          <div class="panel-hdr">
-            <span class="panel-title"><i></i>MS-16R7 / LIVE THERMAL &amp; COMPUTE TOPOLOGY</span>
-            <div style="display:flex;align-items:center;gap:10px;">
-              <span class="panel-meta">i5-12500H · IRIS Xe · ARC A370M</span>
-              <button class="btn" id="hudDgpuBtn" style="padding:2px 9px;font-size:9px">D3 COLD</button>
-            </div>
-          </div>
-
-          <div style="display:grid;grid-template-columns:230px 1fr 230px;gap:12px;flex:1;align-items:center;min-height:0;">
-            <!-- LEFT INTEGRATED CALLOUT: CPU -->
-            <div style="border-right:1px solid var(--line);padding-right:14px;display:flex;flex-direction:column;gap:10px;">
-              <div style="display:flex;align-items:center;justify-content:space-between;font-family:var(--mono);font-size:9px;letter-spacing:0.14em;color:var(--muted);">
-                <span>NODE 01 · CPU</span>
-                <span id="cpuProf" style="color:var(--text)">BAL</span>
-              </div>
-              <div style="display:flex;align-items:center;gap:12px;">
-                <svg viewBox="0 0 88 88" style="width:76px;height:76px;flex-shrink:0;">
-                  <circle cx="44" cy="44" r="36" fill="none" stroke="rgba(255,255,255,0.07)" stroke-width="2.5" stroke-dasharray="170 226" transform="rotate(135 44 44)" />
-                  <circle id="cpuArc" cx="44" cy="44" r="36" fill="none" stroke="#2dd4a0" stroke-width="2.5" stroke-dasharray="0 226" transform="rotate(135 44 44)" style="transition:stroke-dasharray .4s ease, stroke .35s ease" />
-                  <text x="44" y="48" text-anchor="middle" fill="#eef0f4" font-family="Consolas,monospace" font-size="18" font-weight="600" id="hudCpuTemp">--°</text>
-                  <text x="44" y="64" text-anchor="middle" fill="#5c6370" font-family="Consolas,monospace" font-size="7.5" id="hudCpuLoad">--%</text>
-                </svg>
-                <div style="font-family:var(--mono);">
-                  <div style="font-size:11px;font-weight:600;color:#fff;letter-spacing:0.06em;">i5-12500H</div>
-                  <div style="font-size:8.5px;color:var(--muted);margin-top:2px;">12C / 16T HYBRID</div>
-                  <div style="font-size:8.5px;color:var(--muted);margin-top:2px;">P-CORE + E-CORE</div>
-                </div>
-              </div>
-              <div class="stat-strip">
-                <div class="stat-cell"><span>CLK</span><b id="cpuClk">--</b></div>
-                <div class="stat-cell"><span>PWR</span><b id="cpuPwr">--</b></div>
-                <div class="stat-cell"><span>PEAK</span><b id="cpuPeak">--°C</b></div>
-                <div class="stat-cell"><span>LOAD</span><b id="cpuLoadPct">--%</b></div>
-              </div>
-            </div>
-
-            <!-- CENTER: EXPANDED CAD WIREFRAME CHASSIS BLUEPRINT -->
-            <svg viewBox="0 0 460 280" style="width:100%;height:100%;max-height:330px;">
-              <!-- Outer Chassis Perimeter -->
-              <rect x="20" y="16" width="420" height="248" rx="8" fill="#090a0d" stroke="rgba(255,255,255,0.16)" stroke-width="1.1" />
-              <rect x="30" y="26" width="400" height="228" rx="4" fill="none" stroke="rgba(255,255,255,0.04)" stroke-dasharray="3,4" />
-              <!-- CAD Corner Registration Marks -->
-              <path d="M14 16H26M20 10V22M434 16H446M440 10V22M14 264H26M20 258V270M434 264H446M440 258V270" stroke="rgba(255,255,255,0.28)" stroke-width="0.9" />
-              <!-- Subtle internal centerline guides -->
-              <line x1="230" y1="26" x2="230" y2="254" stroke="rgba(255,255,255,0.025)" stroke-dasharray="2,6" />
-              <line x1="30" y1="140" x2="430" y2="140" stroke="rgba(255,255,255,0.025)" stroke-dasharray="2,6" />
-
-              <!-- Exhaust Fin Arrays (rear & side) -->
-              <g stroke="rgba(255,255,255,0.24)" stroke-width="1">
-                <line x1="330" y1="16" x2="330" y2="24" /><line x1="338" y1="16" x2="338" y2="24" />
-                <line x1="346" y1="16" x2="346" y2="24" /><line x1="354" y1="16" x2="354" y2="24" />
-                <line x1="362" y1="16" x2="362" y2="24" /><line x1="370" y1="16" x2="370" y2="24" />
-                <line x1="378" y1="16" x2="378" y2="24" /><line x1="386" y1="16" x2="386" y2="24" />
-                <line x1="394" y1="16" x2="394" y2="24" /><line x1="402" y1="16" x2="402" y2="24" />
-                <line x1="56" y1="16" x2="56" y2="24" /><line x1="64" y1="16" x2="64" y2="24" />
-                <line x1="72" y1="16" x2="72" y2="24" /><line x1="80" y1="16" x2="80" y2="24" />
-                <line x1="88" y1="16" x2="88" y2="24" /><line x1="96" y1="16" x2="96" y2="24" />
-                <line x1="104" y1="16" x2="104" y2="24" /><line x1="112" y1="16" x2="112" y2="24" />
-              </g>
-
-              <!-- Leader lines connecting CPU/GPU dies to side callouts -->
-              <path d="M 20 112 H 78" fill="none" stroke="rgba(255,255,255,0.18)" stroke-width="0.9" stroke-dasharray="2,3" />
-              <circle cx="78" cy="112" r="2" fill="#2dd4a0" />
-              <path d="M 278 134 H 440" fill="none" stroke="rgba(255,255,255,0.18)" stroke-width="0.9" stroke-dasharray="2,3" />
-              <circle cx="278" cy="134" r="2" fill="#60a5fa" />
-
-              <!-- Dual Copper Heatpipes (dynamic live color) -->
-              <path id="pipe1" d="M 164 104 H 254 L 292 70 H 336" fill="none" stroke="#2dd4a0" stroke-width="2.4" style="transition:stroke .4s ease" />
-              <path d="M 164 112 H 258 L 296 78 H 336" fill="none" stroke="rgba(255,255,255,0.14)" stroke-width="1" />
-              <path id="pipe2" d="M 278 134 H 348 L 368 114 V 88" fill="none" stroke="#60a5fa" stroke-width="2.2" style="transition:stroke .4s ease" />
-              <path d="M 164 122 H 116 L 84 90 V 30" fill="none" stroke="rgba(255,255,255,0.16)" stroke-width="1.4" stroke-dasharray="5,3" />
-
-              <!-- CPU DIE PACKAGE -->
-              <rect id="dieCpu" x="78" y="78" width="86" height="68" rx="2" fill="rgba(45,212,160,0.05)" stroke="#2dd4a0" stroke-width="1.2" style="transition:stroke .4s ease" />
-              <rect x="86" y="86" width="70" height="52" fill="none" stroke="rgba(255,255,255,0.11)" stroke-width="0.8" />
-              <text x="121" y="102" text-anchor="middle" fill="#9ca3af" font-family="Consolas,monospace" font-size="8.5" letter-spacing="1.2">CPU DIE</text>
-              <text x="121" y="121" text-anchor="middle" fill="#eef0f4" font-family="Consolas,monospace" font-size="14" font-weight="600" id="bpCpu">--°C</text>
-              <text x="121" y="133" text-anchor="middle" fill="#5c6370" font-family="Consolas,monospace" font-size="7.2">i5-12500H</text>
-
-              <!-- dGPU DIE PACKAGE -->
-              <rect id="dieGpu" x="196" y="104" width="82" height="64" rx="2" fill="rgba(96,165,250,0.05)" stroke="#60a5fa" stroke-width="1.2" style="transition:stroke .4s ease" />
-              <rect x="204" y="112" width="66" height="48" fill="none" stroke="rgba(255,255,255,0.11)" stroke-width="0.8" />
-              <text x="237" y="127" text-anchor="middle" fill="#9ca3af" font-family="Consolas,monospace" font-size="8.5" letter-spacing="1.2">dGPU</text>
-              <text x="237" y="145" text-anchor="middle" fill="#60a5fa" font-family="Consolas,monospace" font-size="13" font-weight="600" id="bpGpu">COLD</text>
-              <text x="237" y="156" text-anchor="middle" fill="#5c6370" font-family="Consolas,monospace" font-size="7.2">ARC A370M</text>
-
-              <!-- DDR4 SO-DIMM Memory Slots -->
-              <rect x="52" y="162" width="110" height="16" fill="none" stroke="rgba(255,255,255,0.10)" stroke-width="0.9" />
-              <rect x="52" y="182" width="110" height="16" fill="none" stroke="rgba(255,255,255,0.10)" stroke-width="0.9" />
-              <text x="107" y="173" text-anchor="middle" fill="#5c6370" font-family="Consolas,monospace" font-size="7.5">DIMM A · DDR4-3200</text>
-              <text x="107" y="193" text-anchor="middle" fill="#5c6370" font-family="Consolas,monospace" font-size="7.5">DIMM B · 16 GB DUAL</text>
-
-              <!-- COOLING TURBINE (wireframe impeller) -->
-              <circle cx="368" cy="76" r="42" fill="#0b0c10" stroke="rgba(255,255,255,0.22)" stroke-width="1" />
-              <circle cx="368" cy="76" r="35" fill="none" stroke="rgba(255,255,255,0.06)" stroke-width="1" stroke-dasharray="2,4" />
-              <g id="bpRotor" style="transform-origin:368px 76px; animation:spin 2.8s linear infinite"></g>
-              <circle cx="368" cy="76" r="8" fill="#0b0c10" stroke="#e61e4d" stroke-width="1.2" />
-              <text x="368" y="135" text-anchor="middle" fill="#9ca3af" font-family="Consolas,monospace" font-size="9" letter-spacing="0.8" id="bpRpm">-- RPM</text>
-
-              <!-- NVMe SSD Block -->
-              <rect x="304" y="160" width="106" height="28" fill="none" stroke="rgba(255,255,255,0.12)" stroke-width="0.9" stroke-dasharray="3,2" />
-              <text x="357" y="177" text-anchor="middle" fill="#5c6370" font-family="Consolas,monospace" font-size="8">NVMe PC SN540</text>
-
-              <!-- Li-Ion Battery Pack -->
-              <rect x="52" y="216" width="232" height="28" fill="#0b0c10" stroke="rgba(255,255,255,0.14)" stroke-width="1" />
-              <rect id="bpBatBar" x="56" y="220" width="180" height="20" fill="rgba(45,212,160,0.18)" style="transition:width .4s ease" />
-              <text x="168" y="233.5" text-anchor="middle" fill="#eef0f4" font-family="Consolas,monospace" font-size="9" letter-spacing="1.2" id="bpBatTxt">CELL --% AC</text>
-              <text x="357" y="233.5" text-anchor="middle" fill="#5c6370" font-family="Consolas,monospace" font-size="8">51.3 Wh · 3-CELL</text>
-
-              <!-- Tiny board coordinate labels -->
-              <text x="36" y="38" fill="rgba(255,255,255,0.22)" font-family="Consolas,monospace" font-size="7">PCB-16R7 // REV 1.0</text>
-            </svg>
-
-            <!-- RIGHT INTEGRATED CALLOUT: GPU -->
-            <div style="border-left:1px solid var(--line);padding-left:14px;display:flex;flex-direction:column;gap:10px;">
-              <div style="display:flex;align-items:center;justify-content:space-between;font-family:var(--mono);font-size:9px;letter-spacing:0.14em;color:var(--muted);">
-                <span>NODE 02 · dGPU</span>
-                <span id="gpuDstate" style="color:var(--ice)">D3</span>
-              </div>
-              <div style="display:flex;align-items:center;gap:12px;">
-                <svg viewBox="0 0 88 88" style="width:76px;height:76px;flex-shrink:0;">
-                  <circle cx="44" cy="44" r="36" fill="none" stroke="rgba(255,255,255,0.07)" stroke-width="2.5" stroke-dasharray="170 226" transform="rotate(135 44 44)" />
-                  <circle id="gpuArc" cx="44" cy="44" r="36" fill="none" stroke="#60a5fa" stroke-width="2.5" stroke-dasharray="0 226" transform="rotate(135 44 44)" style="transition:stroke-dasharray .4s ease, stroke .35s ease" />
-                  <text x="44" y="48" text-anchor="middle" fill="#eef0f4" font-family="Consolas,monospace" font-size="17" font-weight="600" id="hudGpuTemp">OFF</text>
-                  <text x="44" y="64" text-anchor="middle" fill="#5c6370" font-family="Consolas,monospace" font-size="7.2" id="hudGpuState">D3 COLD</text>
-                </svg>
-                <div style="font-family:var(--mono);">
-                  <div style="font-size:11px;font-weight:600;color:#fff;letter-spacing:0.06em;">ARC A370M</div>
-                  <div style="font-size:8.5px;color:var(--muted);margin-top:2px;">4 GB GDDR6</div>
-                  <div style="font-size:8.5px;color:var(--muted);margin-top:2px;">MUX-LESS</div>
-                </div>
-              </div>
-              <div class="stat-strip">
-                <div class="stat-cell"><span>VRAM</span><b id="gpuVram">--</b></div>
-                <div class="stat-cell"><span>PWR</span><b id="gpuPwr">--</b></div>
-                <div class="stat-cell"><span>LOAD</span><b id="gpuLoad">0%</b></div>
-                <div class="stat-cell"><span>LINK</span><b id="gpuLinkState">ECO</b></div>
-              </div>
-            </div>
+      <div class="panel" style="--accent:var(--crimson);flex:1;display:flex;flex-direction:column;padding:12px 14px;">
+        <div class="panel-hdr" style="margin-bottom:8px;padding-bottom:8px;">
+          <span class="panel-title"><i></i>MS-16R7 / LIVE CHASSIS BLUEPRINT</span>
+          <div style="display:flex;align-items:center;gap:10px;">
+            <span class="panel-meta">ALL TELEMETRY INTEGRATED · CLICK TURBINE FOR CURVE</span>
+            <button class="btn" id="hudDgpuBtn" style="padding:2px 9px;font-size:9px">D3 COLD</button>
           </div>
         </div>
-      </div>
 
-      <!-- BOTTOM 4 PRECISION METRIC TILES -->
-      <div class="hud-bot">
-        <div class="panel clickable" id="tileFan" style="--accent:var(--crimson)">
-          <div class="panel-hdr" style="margin-bottom:6px;padding-bottom:6px;">
-            <span class="panel-title"><i></i>COOLING</span>
-            <span class="panel-meta" id="tileFanMode">AUTO</span>
-          </div>
-          <div class="tile-val" id="tileRpm">-- RPM</div>
-          <div class="tile-sub" id="tileFanPct">0% DUTY</div>
-          <div class="meter"><div id="barFan"></div></div>
-        </div>
-        <div class="panel" style="--accent:var(--sub)">
-          <div class="panel-hdr" style="margin-bottom:6px;padding-bottom:6px;">
-            <span class="panel-title"><i></i>MEMORY</span>
-            <span class="panel-meta">DDR4</span>
-          </div>
-          <div class="tile-val" id="tileRamPct">--%</div>
-          <div class="tile-sub" id="tileRamGb">-- / 16.0 GB</div>
-          <div class="meter"><div id="barRam" style="background:var(--sub)"></div></div>
-        </div>
-        <div class="panel" style="--accent:var(--mint)">
-          <div class="panel-hdr" style="margin-bottom:6px;padding-bottom:6px;">
-            <span class="panel-title"><i></i>BATTERY</span>
-            <span class="panel-meta" id="tileBatSrc">AC</span>
-          </div>
-          <div class="tile-val" id="tileBatPct">--%</div>
-          <div class="tile-sub" id="tileBatHealth">--</div>
-          <div class="meter"><div id="barBat" style="background:var(--mint)"></div></div>
-        </div>
-        <div class="panel" style="--accent:var(--ice)">
-          <div class="panel-hdr" style="margin-bottom:6px;padding-bottom:6px;">
-            <span class="panel-title"><i></i>NETWORK</span>
-            <span class="panel-meta" id="tilePing">-- ms</span>
-          </div>
-          <div style="font-family:var(--mono);font-size:13px;color:var(--text);font-variant-numeric:tabular-nums" id="tileRx">RX 0 KB/s</div>
-          <div style="font-family:var(--mono);font-size:13px;color:var(--sub);font-variant-numeric:tabular-nums;margin-top:3px" id="tileTx">TX 0 KB/s</div>
-          <div class="tile-sub" id="tileNetLink" style="margin-top:6px">Wi-Fi 6 AX201</div>
-        </div>
+        <svg viewBox="0 0 880 490" style="width:100%;height:100%;flex:1;">
+          <!-- Outer Chassis Outline -->
+          <rect x="16" y="14" width="848" height="462" rx="12" fill="#090a0d" stroke="rgba(255,255,255,0.16)" stroke-width="1.2" />
+          <rect x="28" y="26" width="824" height="438" rx="6" fill="none" stroke="rgba(255,255,255,0.045)" stroke-dasharray="3,5" />
+          <!-- Registration Crosshairs -->
+          <path d="M8 14H24M16 6V22M856 14H872M864 6V22M8 476H24M16 468V484M856 476H872M864 468V484" stroke="rgba(255,255,255,0.28)" stroke-width="1" />
+          <!-- Subtle Grid Lines inside Chassis -->
+          <line x1="440" y1="26" x2="440" y2="464" stroke="rgba(255,255,255,0.02)" stroke-dasharray="2,8" />
+          <line x1="28" y1="245" x2="852" y2="245" stroke="rgba(255,255,255,0.02)" stroke-dasharray="2,8" />
+          <text x="42" y="45" fill="rgba(255,255,255,0.22)" font-family="Consolas,monospace" font-size="9" letter-spacing="1.4">PCB-MS-16R7 // THIN GF63 12HW-004IN // REV 1.0</text>
+          <text x="838" y="45" text-anchor="end" fill="rgba(255,255,255,0.20)" font-family="Consolas,monospace" font-size="8.5" letter-spacing="1">EXHAUST ARRAY →</text>
+
+          <!-- Exhaust Vent Fin Arrays -->
+          <g stroke="rgba(255,255,255,0.24)" stroke-width="1.2">
+            <line x1="610" y1="14" x2="610" y2="25" /><line x1="622" y1="14" x2="622" y2="25" />
+            <line x1="634" y1="14" x2="634" y2="25" /><line x1="646" y1="14" x2="646" y2="25" />
+            <line x1="658" y1="14" x2="658" y2="25" /><line x1="670" y1="14" x2="670" y2="25" />
+            <line x1="682" y1="14" x2="682" y2="25" /><line x1="694" y1="14" x2="694" y2="25" />
+            <line x1="706" y1="14" x2="706" y2="25" /><line x1="718" y1="14" x2="718" y2="25" />
+            <line x1="730" y1="14" x2="730" y2="25" /><line x1="742" y1="14" x2="742" y2="25" />
+            <line x1="754" y1="14" x2="754" y2="25" /><line x1="766" y1="14" x2="766" y2="25" />
+            <line x1="100" y1="14" x2="100" y2="25" /><line x1="112" y1="14" x2="112" y2="25" />
+            <line x1="124" y1="14" x2="124" y2="25" /><line x1="136" y1="14" x2="136" y2="25" />
+            <line x1="148" y1="14" x2="148" y2="25" /><line x1="160" y1="14" x2="160" y2="25" />
+            <line x1="172" y1="14" x2="172" y2="25" /><line x1="184" y1="14" x2="184" y2="25" />
+          </g>
+
+          <!-- Copper Heatpipe Traces (live thermal color) -->
+          <path id="pipe1" d="M 304 150 H 532 L 598 118 H 640" fill="none" stroke="#2dd4a0" stroke-width="3" style="transition:stroke .4s ease" />
+          <path d="M 304 162 H 538 L 604 130 H 642" fill="none" stroke="rgba(255,255,255,0.14)" stroke-width="1.2" />
+          <path id="pipe2" d="M 564 214 H 660 L 704 186 V 176" fill="none" stroke="#60a5fa" stroke-width="2.6" style="transition:stroke .4s ease" />
+          <path d="M 176 70 V 28" fill="none" stroke="rgba(255,255,255,0.14)" stroke-width="1.5" stroke-dasharray="4,4" />
+          <path d="M 136 150 H 84 L 84 48" fill="none" stroke="rgba(255,255,255,0.12)" stroke-width="1.2" stroke-dasharray="4,4" />
+
+          <!-- ===== 1. CPU DIE BLOCK (ALL CPU DETAILS INSIDE) ===== -->
+          <g>
+            <rect id="dieCpu" x="48" y="68" width="256" height="190" rx="4" fill="#0d0f14" stroke="#2dd4a0" stroke-width="1.4" style="transition:stroke .4s ease" />
+            <rect x="56" y="76" width="240" height="174" rx="2" fill="none" stroke="rgba(255,255,255,0.06)" stroke-dasharray="2,3" />
+            <text x="68" y="96" fill="#9ca3af" font-family="Consolas,monospace" font-size="9.5" letter-spacing="1.4">01 · CPU DIE</text>
+            <text x="284" y="96" text-anchor="end" fill="#5c6370" font-family="Consolas,monospace" font-size="9" id="cpuProf">BAL</text>
+            <line x1="66" y1="104" x2="286" y2="104" stroke="rgba(255,255,255,0.07)" />
+
+            <!-- Mini radial load gauge + Big Live Temp -->
+            <circle cx="106" cy="150" r="30" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="2.5" stroke-dasharray="141 188" transform="rotate(135 106 150)" />
+            <circle id="cpuArc" cx="106" cy="150" r="30" fill="none" stroke="#2dd4a0" stroke-width="2.5" stroke-dasharray="0 188" transform="rotate(135 106 150)" style="transition:stroke-dasharray .4s ease, stroke .35s ease" />
+            <text x="106" y="154" text-anchor="middle" fill="#eef0f4" font-family="Consolas,monospace" font-size="14" font-weight="600" id="hudCpuLoad">--%</text>
+            <text x="106" y="170" text-anchor="middle" fill="#5c6370" font-family="Consolas,monospace" font-size="7.5">LOAD</text>
+
+            <text x="150" y="152" fill="#eef0f4" font-family="Consolas,monospace" font-size="36" font-weight="600" id="hudCpuTemp">--°</text>
+            <text x="152" y="169" fill="#9ca3af" font-family="Consolas,monospace" font-size="9" letter-spacing="0.8">i5-12500H · 12C/16T</text>
+            <text x="152" y="182" fill="#5c6370" font-family="Consolas,monospace" font-size="8" id="bpCpu">DIE --°C</text>
+
+            <!-- Integrated CPU Telemetry Grid -->
+            <line x1="66" y1="198" x2="286" y2="198" stroke="rgba(255,255,255,0.07)" />
+            <text x="68" y="216" fill="#5c6370" font-family="Consolas,monospace" font-size="8.5">CLK</text>
+            <text x="102" y="216" fill="#eef0f4" font-family="Consolas,monospace" font-size="10.5" font-weight="600" id="cpuClk">--</text>
+            <text x="180" y="216" fill="#5c6370" font-family="Consolas,monospace" font-size="8.5">PWR</text>
+            <text x="214" y="216" fill="#eef0f4" font-family="Consolas,monospace" font-size="10.5" font-weight="600" id="cpuPwr">--</text>
+            <text x="68" y="236" fill="#5c6370" font-family="Consolas,monospace" font-size="8.5">PEAK</text>
+            <text x="102" y="236" fill="#eef0f4" font-family="Consolas,monospace" font-size="10.5" font-weight="600" id="cpuPeak">--°C</text>
+            <text x="180" y="236" fill="#5c6370" font-family="Consolas,monospace" font-size="8.5">LOAD</text>
+            <text x="214" y="236" fill="#eef0f4" font-family="Consolas,monospace" font-size="10.5" font-weight="600" id="cpuLoadPct">--%</text>
+          </g>
+
+          <!-- ===== 2. dGPU DIE BLOCK (ALL GPU DETAILS INSIDE) ===== -->
+          <g>
+            <rect id="dieGpu" x="326" y="108" width="240" height="190" rx="4" fill="#0d0f14" stroke="#60a5fa" stroke-width="1.4" style="transition:stroke .4s ease" />
+            <rect x="334" y="116" width="224" height="174" rx="2" fill="none" stroke="rgba(255,255,255,0.06)" stroke-dasharray="2,3" />
+            <text x="346" y="136" fill="#9ca3af" font-family="Consolas,monospace" font-size="9.5" letter-spacing="1.4">02 · dGPU DIE</text>
+            <text x="546" y="136" text-anchor="end" fill="#60a5fa" font-family="Consolas,monospace" font-size="9" id="gpuDstate">D3</text>
+            <line x1="344" y1="144" x2="548" y2="144" stroke="rgba(255,255,255,0.07)" />
+
+            <circle cx="384" cy="190" r="30" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="2.5" stroke-dasharray="141 188" transform="rotate(135 384 190)" />
+            <circle id="gpuArc" cx="384" cy="190" r="30" fill="none" stroke="#60a5fa" stroke-width="2.5" stroke-dasharray="0 188" transform="rotate(135 384 190)" style="transition:stroke-dasharray .4s ease, stroke .35s ease" />
+            <text x="384" y="194" text-anchor="middle" fill="#eef0f4" font-family="Consolas,monospace" font-size="13.5" font-weight="600" id="hudGpuState">D3</text>
+            <text x="384" y="210" text-anchor="middle" fill="#5c6370" font-family="Consolas,monospace" font-size="7.5">STATE</text>
+
+            <text x="426" y="192" fill="#eef0f4" font-family="Consolas,monospace" font-size="32" font-weight="600" id="hudGpuTemp">OFF</text>
+            <text x="428" y="209" fill="#9ca3af" font-family="Consolas,monospace" font-size="9" letter-spacing="0.6">ARC A370M · 4GB</text>
+            <text x="428" y="222" fill="#60a5fa" font-family="Consolas,monospace" font-size="8" id="bpGpu">COLD</text>
+
+            <line x1="344" y1="238" x2="548" y2="238" stroke="rgba(255,255,255,0.07)" />
+            <text x="346" y="256" fill="#5c6370" font-family="Consolas,monospace" font-size="8.5">VRAM</text>
+            <text x="382" y="256" fill="#eef0f4" font-family="Consolas,monospace" font-size="10.5" font-weight="600" id="gpuVram">--</text>
+            <text x="462" y="256" fill="#5c6370" font-family="Consolas,monospace" font-size="8.5">PWR</text>
+            <text x="492" y="256" fill="#eef0f4" font-family="Consolas,monospace" font-size="10.5" font-weight="600" id="gpuPwr">--</text>
+            <text x="346" y="276" fill="#5c6370" font-family="Consolas,monospace" font-size="8.5">LOAD</text>
+            <text x="382" y="276" fill="#eef0f4" font-family="Consolas,monospace" font-size="10.5" font-weight="600" id="gpuLoad">0%</text>
+            <text x="462" y="276" fill="#5c6370" font-family="Consolas,monospace" font-size="8.5">LINK</text>
+            <text x="492" y="276" fill="#eef0f4" font-family="Consolas,monospace" font-size="10.5" font-weight="600" id="gpuLinkState">ECO</text>
+          </g>
+
+          <!-- ===== 3. COOLING TURBINE SHROUD (CLICKABLE → TAB 02) ===== -->
+          <g id="tileFan" style="cursor:pointer;">
+            <rect x="606" y="48" width="226" height="250" rx="4" fill="#0d0f14" stroke="rgba(255,255,255,0.14)" stroke-width="1.2" />
+            <text x="622" y="69" fill="#9ca3af" font-family="Consolas,monospace" font-size="9.5" letter-spacing="1.4">03 · TURBINE</text>
+            <text x="816" y="69" text-anchor="end" fill="#e61e4d" font-family="Consolas,monospace" font-size="9" id="tileFanMode">AUTO</text>
+            <circle cx="719" cy="152" r="64" fill="#090a0d" stroke="rgba(255,255,255,0.22)" stroke-width="1.2" />
+            <circle cx="719" cy="152" r="54" fill="none" stroke="rgba(255,255,255,0.06)" stroke-width="1" stroke-dasharray="3,4" />
+            <g id="bpRotor" style="transform-origin:719px 152px; animation:spin 2.8s linear infinite"></g>
+            <circle cx="719" cy="152" r="12" fill="#0d0f14" stroke="#e61e4d" stroke-width="1.4" />
+            <text x="719" y="246" text-anchor="middle" fill="#eef0f4" font-family="Consolas,monospace" font-size="22" font-weight="600" id="tileRpm">-- RPM</text>
+            <text x="719" y="264" text-anchor="middle" fill="#5c6370" font-family="Consolas,monospace" font-size="8.5" id="tileFanPct">0% DUTY · CLICK FOR CURVE</text>
+            <rect x="626" y="274" width="186" height="4" fill="rgba(255,255,255,0.08)" />
+            <rect id="barFan" x="626" y="274" width="0" height="4" fill="#e61e4d" style="transition:width .35s ease" />
+            <text x="719" y="290" text-anchor="middle" fill="rgba(255,255,255,0.2)" font-family="Consolas,monospace" font-size="7.2" id="bpRpm">-- RPM</text>
+          </g>
+
+          <!-- ===== 4. MEMORY (DDR4-3200 DUAL CHANNEL) ===== -->
+          <g>
+            <rect x="48" y="280" width="256" height="72" rx="3" fill="#0d0f14" stroke="rgba(255,255,255,0.12)" stroke-width="1.1" />
+            <text x="64" y="300" fill="#9ca3af" font-family="Consolas,monospace" font-size="9" letter-spacing="1.2">04 · DDR4-3200 RAM</text>
+            <text x="288" y="300" text-anchor="end" fill="#eef0f4" font-family="Consolas,monospace" font-size="14" font-weight="600" id="tileRamPct">--%</text>
+            <text x="64" y="320" fill="#5c6370" font-family="Consolas,monospace" font-size="9.5" id="tileRamGb">-- / 16.0 GB</text>
+            <rect x="64" y="330" width="224" height="5" fill="rgba(255,255,255,0.07)" />
+            <rect id="barRam" x="64" y="330" width="0" height="5" fill="#9ca3af" style="transition:width .35s ease" />
+          </g>
+
+          <!-- ===== 5. NETWORK CARD (Wi-Fi 6 AX201) ===== -->
+          <g>
+            <rect x="326" y="316" width="240" height="52" rx="3" fill="#0d0f14" stroke="rgba(255,255,255,0.12)" stroke-width="1.1" />
+            <text x="342" y="335" fill="#9ca3af" font-family="Consolas,monospace" font-size="9" letter-spacing="1.1">05 · WI-FI 6 AX201</text>
+            <text x="550" y="335" text-anchor="end" fill="#60a5fa" font-family="Consolas,monospace" font-size="9" id="tilePing">-- ms</text>
+            <text x="342" y="355" fill="#eef0f4" font-family="Consolas,monospace" font-size="10" id="tileRx">RX 0 KB/s</text>
+            <text x="456" y="355" fill="#9ca3af" font-family="Consolas,monospace" font-size="10" id="tileTx">TX 0 KB/s</text>
+            <text x="550" y="355" text-anchor="end" fill="#5c6370" font-family="Consolas,monospace" font-size="0" id="tileNetLink"></text>
+          </g>
+
+          <!-- ===== 6. NVMe SSD ===== -->
+          <g>
+            <rect x="606" y="316" width="226" height="52" rx="3" fill="#0d0f14" stroke="rgba(255,255,255,0.12)" stroke-width="1.1" stroke-dasharray="4,2" />
+            <text x="622" y="337" fill="#9ca3af" font-family="Consolas,monospace" font-size="9" letter-spacing="1.1">06 · NVMe PC SN540</text>
+            <text x="622" y="355" fill="#5c6370" font-family="Consolas,monospace" font-size="9.5">512 GB · PCIe 3.0 x4</text>
+          </g>
+
+          <!-- ===== 7. BATTERY PACK (3-CELL 51.3 Wh) ===== -->
+          <g>
+            <rect x="48" y="384" width="784" height="62" rx="4" fill="#0d0f14" stroke="rgba(255,255,255,0.15)" stroke-width="1.2" />
+            <rect id="bpBatBar" x="54" y="390" width="0" height="50" rx="2" fill="rgba(45,212,160,0.13)" style="transition:width .4s ease" />
+            <text x="70" y="410" fill="#9ca3af" font-family="Consolas,monospace" font-size="9.5" letter-spacing="1.3">07 · BATTERY PACK · 51.3 Wh 3-CELL</text>
+            <text x="70" y="432" fill="#2dd4a0" font-family="Consolas,monospace" font-size="11" id="tileBatHealth">Health: --</text>
+            <text x="812" y="412" text-anchor="end" fill="#eef0f4" font-family="Consolas,monospace" font-size="22" font-weight="600" id="tileBatPct">--%</text>
+            <text x="812" y="432" text-anchor="end" fill="#9ca3af" font-family="Consolas,monospace" font-size="9" id="tileBatSrc">AC</text>
+            <text x="440" y="421" text-anchor="middle" fill="rgba(255,255,255,0.28)" font-family="Consolas,monospace" font-size="9" letter-spacing="1.4" id="bpBatTxt">CELL --% AC</text>
+            <rect id="barBat" x="0" y="0" width="0" height="0" opacity="0" />
+          </g>
+        </svg>
       </div>
     </section>
 
@@ -980,7 +952,7 @@
       g.appendChild(p);
     }
   };
-  buildRotor('bpRotor', 368, 76, 9, 33, 11, 'rgba(230,30,77,0.78)');
+  buildRotor('bpRotor', 719, 152, 13, 50, 11, 'rgba(230,30,77,0.78)');
   buildRotor('fanRotor', 100, 100, 20, 76, 11, 'rgba(255,255,255,0.55)');
 
   // Thin segmented tick bars
@@ -1161,7 +1133,7 @@
     document.getElementById('hudCpuLoad').textContent = `${s.cpuLoad || 0}%`;
     document.getElementById('cpuLoadPct').textContent = `${s.cpuLoad || 0}%`;
     document.getElementById('cpuArc').setAttribute('stroke', cCol);
-    document.getElementById('cpuArc').setAttribute('stroke-dasharray', `${(Math.min(100, s.cpuLoad || 0) / 100) * 170} 226`);
+    document.getElementById('cpuArc').setAttribute('stroke-dasharray', `${(Math.min(100, s.cpuLoad || 0) / 100) * 141} 188`);
     document.getElementById('cpuClk').textContent = s.cpuClk || '--';
     document.getElementById('cpuPwr').textContent = s.cpuPwr || '--';
     document.getElementById('cpuPeak').textContent = peakCpu > 0 ? `${peakCpu}°C` : '--';
@@ -1171,7 +1143,7 @@
     document.getElementById('hudGpuTemp').textContent = s.dgpuActive && s.gpuTemp > 0 ? `${s.gpuTemp}°` : 'OFF';
     document.getElementById('hudGpuState').textContent = s.dgpuActive ? `${s.gpuLoad || 0}%` : 'D3 COLD';
     document.getElementById('gpuArc').setAttribute('stroke', gCol);
-    document.getElementById('gpuArc').setAttribute('stroke-dasharray', `${s.dgpuActive ? (Math.min(100, s.gpuLoad || 0) / 100) * 170 : 0} 226`);
+    document.getElementById('gpuArc').setAttribute('stroke-dasharray', `${s.dgpuActive ? (Math.min(100, s.gpuLoad || 0) / 100) * 141 : 0} 188`);
     document.getElementById('gpuVram').textContent = s.gpuVram || '--';
     document.getElementById('gpuPwr').textContent = s.gpuPwr || '--';
     document.getElementById('gpuDstate').textContent = s.dgpuActive ? 'D0' : 'D3';
@@ -1191,7 +1163,10 @@
     document.getElementById('pipe2').setAttribute('stroke', gCol);
     document.getElementById('bpRpm').textContent = `${s.rpm || 0} RPM`;
     document.getElementById('bpBatTxt').textContent = `CELL ${s.batPct || 0}% ${s.onAc ? 'AC' : 'DC'}`;
-    document.getElementById('bpBatBar').setAttribute('width', String(Math.max(4, ((s.batPct || 0) / 100) * 224)));
+    document.getElementById('bpBatBar').setAttribute('width', String(Math.max(4, ((s.batPct || 0) / 100) * 772)));
+    document.getElementById('barFan').setAttribute('width', String(Math.max(0, (Math.min(100, s.fanPct || 0) / 100) * 186)));
+    document.getElementById('barFan').setAttribute('fill', s.boost ? '#e61e4d' : '#9ca3af');
+    document.getElementById('barRam').setAttribute('width', String(Math.max(0, (Math.min(100, s.ramPct || 0) / 100) * 224)));
 
     const dur = s.rpm > 500 ? Math.max(0.24, 3.0 - (s.rpm / 6200) * 2.7) : 6.0;
     document.getElementById('fanRotor').style.animationDuration = dur.toFixed(2) + 's';
@@ -1201,8 +1176,6 @@
     document.getElementById('tileRpm').textContent = `${s.rpm || 0} RPM`;
     document.getElementById('tileFanPct').textContent = `${s.fanPct || 0}% DUTY`;
     document.getElementById('tileFanMode').textContent = s.boost ? 'BOOST' : 'AUTO';
-    document.getElementById('barFan').style.width = `${Math.min(100, s.fanPct || 0)}%`;
-    document.getElementById('barFan').style.background = s.boost ? '#e61e4d' : '#9ca3af';
 
     setTicks('fanTicks', (s.fanPct || 0) / 100);
     document.getElementById('fanRpmBig').textContent = `${s.rpm || 0} RPM`;
@@ -1212,12 +1185,10 @@
 
     document.getElementById('tileRamPct').textContent = `${s.ramPct || 0}%`;
     document.getElementById('tileRamGb').textContent = s.ramText || '--';
-    document.getElementById('barRam').style.width = `${Math.min(100, s.ramPct || 0)}%`;
 
     document.getElementById('tileBatPct').textContent = `${s.batPct || 0}%`;
     document.getElementById('tileBatSrc').textContent = s.onAc ? 'AC' : 'DC';
     document.getElementById('tileBatHealth').textContent = s.batHealth || '--';
-    document.getElementById('barBat').style.width = `${Math.min(100, s.batPct || 0)}%`;
 
     document.getElementById('tileRx').textContent = (s.netRx || '↓ 0 KB/s').replace('↓', 'RX');
     document.getElementById('tileTx').textContent = (s.netTx || '↑ 0 KB/s').replace('↑', 'TX');
