@@ -40,9 +40,10 @@ After testing a WebView2 UI (`v5.6.0`) live and measuring its memory/CPU overhea
 | Metric | `v5.6.0` (WebView2, retired) | `v6.1.0` (Native GDI+, deployed baseline) | `v6.2.0` (Optimized Native GDI+) |
 |---|---:|---:|---:|
 | **Processes** | 7 (`gpu-process` alone `447.5 MB`) | **1** | **1** |
-| **Working Set (RAM)** | `734.6 MB` | `65.1–67.3 MB` | Built & ready for live deploy |
-| **Private Memory** | `496.6 MB` | `59.3–61.9 MB` | Built & ready for live deploy |
-| **Active CPU** | `12.70%` | `1.64%` | Hidden legacy repaints skipped + off-tab timer stopped |
+| **Working Set (RAM)** | `734.6 MB` | `65.1–67.3 MB` | **`60.6 MB` active / `8.5 MB` tray trimmed** |
+| **Private Memory** | `496.6 MB` | `59.3–61.9 MB` | **`56.4–60.5 MB`** |
+| **Handles** | — | `758–846` | **`726–765`** |
+| **CPU (5s avg)** | `12.70%` | `1.64%` | **`0.94%` active / `0.00%` idle** |
 | **Single `.exe` size** | Larger + WebView2 runtime | `2.61 MiB` | **`2.59 MiB` (`2,711,040` B)** |
 | **Standalone ZIP** | Larger | `1.47 MiB` | **`1.46 MiB` (`1,534,820` B)** |
 
