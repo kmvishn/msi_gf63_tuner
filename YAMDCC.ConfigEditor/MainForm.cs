@@ -4355,15 +4355,16 @@ internal sealed partial class MainForm : Form
         {
             Dock = DockStyle.Fill,
             ColumnCount = 1,
-            RowCount = 3,
+            RowCount = 4,
             Padding = new Padding(0),
             Margin = new Padding(0),
             BackColor = ModernTheme.BackgroundDeep,
         };
         mainLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        mainLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 39F));
-        mainLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 36F));
         mainLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 25F));
+        mainLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 23F));
+        mainLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 17F));
+        mainLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 35F));
 
         Padding cardPad = new(S(14), S(8), S(14), S(8));
         Color cardSurface = Color.FromArgb(0x0D, 0x0B, 0x10);
@@ -4582,8 +4583,217 @@ internal sealed partial class MainForm : Form
             powerGrid,
             cardPad);
         powerCard.Dock = DockStyle.Fill;
-        powerCard.Margin = new Padding(0);
+        powerCard.Margin = new Padding(0, 0, 0, S(6));
         mainLayout.Controls.Add(powerCard, 0, 2);
+
+        // =====================================================================
+        // CARD 4: AUDIO EQ (REPLICATED NAHIMIC CURVES) & DISPLAY ANTI-STUTTER
+        // =====================================================================
+        TableLayoutPanel audioGrid = new()
+        {
+            ColumnCount = 2,
+            RowCount = 2,
+            Padding = new Padding(0),
+            Margin = new Padding(0),
+            BackColor = Color.Transparent,
+        };
+        audioGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(195)));
+        audioGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        audioGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 50F));
+        audioGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 50F));
+
+        Label lblEqDesc = new()
+        {
+            Text = "Speaker EQ (Nahimic Curves):",
+            Font = new Font("Segoe UI", 8.5F, FontStyle.Bold),
+            ForeColor = ModernTheme.TextPrimary,
+            Dock = DockStyle.Fill,
+            TextAlign = ContentAlignment.MiddleLeft,
+        };
+
+        FlowLayoutPanel flwEq = new()
+        {
+            AutoSize = true,
+            Anchor = AnchorStyles.Left,
+            FlowDirection = FlowDirection.LeftToRight,
+            WrapContents = false,
+            Margin = new Padding(0),
+            BackColor = Color.Transparent,
+        };
+
+        DarkComboBox cboEqPreset = new()
+        {
+            Width = S(200),
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            Font = new Font("Segoe UI", 8.5F, FontStyle.Regular),
+            Margin = new Padding(0, S(2), S(8), 0),
+        };
+        foreach (EqPreset preset in AudioDisplayControls.Presets)
+        {
+            cboEqPreset.Items.Add(preset);
+        }
+        string activePreset = AudioDisplayControls.GetActiveEqPresetName();
+        int activeIdx = 0;
+        for (int i = 0; i < AudioDisplayControls.Presets.Count; i++)
+        {
+            if (string.Equals(AudioDisplayControls.Presets[i].Name, activePreset, StringComparison.OrdinalIgnoreCase))
+            {
+                activeIdx = i;
+                break;
+            }
+        }
+        cboEqPreset.SelectedIndex = activeIdx;
+
+        bool eqInstalled = AudioDisplayControls.IsEqualizerApoInstalled();
+        Button btnApplyEq = ModernTheme.CreateButton(eqInstalled ? "APPLY EQ" : "GET EqAPO", true, S(104), S(26));
+        btnApplyEq.Margin = new Padding(0, 0, S(8), 0);
+
+        Label lblAudioStatus = new()
+        {
+            Text = eqInstalled ? $"READY ({activePreset})" : "EqAPO NOT INSTALLED",
+            AutoSize = true,
+            Anchor = AnchorStyles.Left,
+            Font = new Font("Consolas", 7.8F, FontStyle.Bold),
+            ForeColor = eqInstalled ? Color.FromArgb(0x3E, 0xE6, 0xA0) : Color.FromArgb(0xFF, 0xA8, 0x3A),
+            Margin = new Padding(0, S(5), 0, 0),
+        };
+
+        btnApplyEq.Click += (s, e) =>
+        {
+            if (!AudioDisplayControls.IsEqualizerApoInstalled())
+            {
+                AudioDisplayControls.OpenEqualizerApoDownload();
+                lblAudioStatus.Text = "INSTALL EqAPO, THEN REOPEN";
+                lblAudioStatus.ForeColor = Color.FromArgb(0xFF, 0xA8, 0x3A);
+                return;
+            }
+            if (cboEqPreset.SelectedItem is EqPreset chosen)
+            {
+                DeviceToggleResult res = AudioDisplayControls.ApplyEqPreset(chosen);
+                lblAudioStatus.Text = res.Message;
+                lblAudioStatus.ForeColor = res.Success
+                    ? Color.FromArgb(0x3E, 0xE6, 0xA0)
+                    : Color.FromArgb(0xFF, 0x4D, 0x2A);
+                btnApplyEq.Text = "APPLY EQ";
+            }
+        };
+
+        flwEq.Controls.Add(cboEqPreset);
+        flwEq.Controls.Add(btnApplyEq);
+        flwEq.Controls.Add(lblAudioStatus);
+
+        audioGrid.Controls.Add(lblEqDesc, 0, 0);
+        audioGrid.Controls.Add(flwEq, 1, 0);
+
+        Label lblStutterDesc = new()
+        {
+            Text = "Anti-Stutter Controls:",
+            Font = new Font("Segoe UI", 8.5F, FontStyle.Bold),
+            ForeColor = ModernTheme.TextPrimary,
+            Dock = DockStyle.Fill,
+            TextAlign = ContentAlignment.MiddleLeft,
+        };
+
+        FlowLayoutPanel flwStutter = new()
+        {
+            AutoSize = true,
+            Anchor = AnchorStyles.Left,
+            FlowDirection = FlowDirection.LeftToRight,
+            WrapContents = false,
+            Margin = new Padding(0),
+            BackColor = Color.Transparent,
+        };
+
+        NahimicStatus nahStatus = AudioDisplayControls.GetNahimicStatus();
+        Button btnNahimic = ModernTheme.CreateButton(
+            !nahStatus.Installed ? "NAHIMIC N/A" : (nahStatus.Running ? "STOP NAHIMIC" : "START NAHIMIC"),
+            false,
+            S(124),
+            S(26));
+        btnNahimic.Enabled = nahStatus.Installed;
+        btnNahimic.Margin = new Padding(0, 0, S(10), 0);
+        ttMain.SetToolTip(btnNahimic,
+            "Stop/disable NahimicService to fix audiodg.exe ~32% CPU & DXGI stutter, or start it back anytime.");
+
+        btnNahimic.Click += async (s, e) =>
+        {
+            NahimicStatus cur = AudioDisplayControls.GetNahimicStatus();
+            if (!cur.Installed) return;
+            bool targetEnable = !cur.Running;
+            btnNahimic.Enabled = false;
+            lblAudioStatus.Text = targetEnable ? "STARTING NAHIMIC..." : "STOPPING NAHIMIC...";
+            lblAudioStatus.ForeColor = Color.FromArgb(0xFF, 0xA8, 0x3A);
+            DeviceToggleResult res = await AudioDisplayControls.SetNahimicEnabledAsync(targetEnable);
+            if (!IsDisposed)
+            {
+                btnNahimic.Text = targetEnable && res.Success ? "STOP NAHIMIC" : "START NAHIMIC";
+                btnNahimic.Enabled = true;
+                lblAudioStatus.Text = res.Message;
+                lblAudioStatus.ForeColor = res.Success
+                    ? Color.FromArgb(0x3E, 0xE6, 0xA0)
+                    : Color.FromArgb(0xFF, 0x4D, 0x2A);
+            }
+        };
+
+        bool mpoOff = AudioDisplayControls.IsMpoDisabled();
+        Button btnMpo = ModernTheme.CreateButton(
+            mpoOff ? "ENABLE MPO" : "DISABLE MPO",
+            !mpoOff,
+            S(118),
+            S(26));
+        btnMpo.Margin = new Padding(0, 0, S(10), 0);
+        ttMain.SetToolTip(btnMpo,
+            "Toggle Windows 11 DWM Multi-Plane Overlay (OverlayTestMode=5). Disabling fixes Iris Xe 144Hz Alt-Tab/video micro-stutter (requires reboot).");
+
+        btnMpo.Click += (s, e) =>
+        {
+            bool curOff = AudioDisplayControls.IsMpoDisabled();
+            DeviceToggleResult res = AudioDisplayControls.SetMpoDisabled(!curOff);
+            if (res.Success)
+            {
+                btnMpo.Text = !curOff ? "ENABLE MPO" : "DISABLE MPO";
+                lblAudioStatus.Text = res.Message;
+                lblAudioStatus.ForeColor = Color.FromArgb(0x3E, 0xE6, 0xA0);
+            }
+            else
+            {
+                lblAudioStatus.Text = res.Message;
+                lblAudioStatus.ForeColor = Color.FromArgb(0xFF, 0x4D, 0x2A);
+            }
+        };
+
+        Label lblMpoHint = new()
+        {
+            Text = mpoOff ? "MPO: OFF" : "MPO: ON (Default)",
+            AutoSize = true,
+            Anchor = AnchorStyles.Left,
+            Font = new Font("Consolas", 7.8F, FontStyle.Bold),
+            ForeColor = mpoOff ? Color.FromArgb(0x3E, 0xE6, 0xA0) : ModernTheme.TextMuted,
+            Margin = new Padding(0, S(5), 0, 0),
+        };
+        btnMpo.Click += (s, e) =>
+        {
+            bool nowOff = AudioDisplayControls.IsMpoDisabled();
+            lblMpoHint.Text = nowOff ? "MPO: OFF (reboot)" : "MPO: ON (reboot)";
+            lblMpoHint.ForeColor = nowOff ? Color.FromArgb(0x3E, 0xE6, 0xA0) : ModernTheme.TextMuted;
+        };
+
+        flwStutter.Controls.Add(btnNahimic);
+        flwStutter.Controls.Add(btnMpo);
+        flwStutter.Controls.Add(lblMpoHint);
+
+        audioGrid.Controls.Add(lblStutterDesc, 0, 1);
+        audioGrid.Controls.Add(flwStutter, 1, 1);
+
+        ModernTheme.CyberPanel audioCard = ModernTheme.CreateCyberCard(
+            "AUDIO EQ & DISPLAY TUNING",
+            "Replicated Nahimic 10-band curves via Equalizer APO (~0.2% CPU) • Nahimic service • Win11 MPO anti-stutter",
+            Color.FromArgb(0xFF, 0x2E, 0x5B),
+            audioGrid,
+            cardPad);
+        audioCard.Dock = DockStyle.Fill;
+        audioCard.Margin = new Padding(0);
+        mainLayout.Controls.Add(audioCard, 0, 3);
 
         page.Controls.Add(mainLayout);
     }

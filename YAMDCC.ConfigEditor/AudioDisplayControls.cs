@@ -1,0 +1,299 @@
+// This file is part of YAMDCC (Yet Another MSI Dragon Center Clone).
+// Copyright © Sparronator9999 and Contributors 2023-2025.
+//
+// YAMDCC is free software: you can redistribute it and/or modify it
+// under the terms of the GNU General Public License as published by the Free
+// Software Foundation, either version 3 of the License, or (at your option)
+// any later version.
+//
+// YAMDCC is distributed in the hope that it will be useful, but
+// WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY
+// or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for
+// more details.
+//
+// You should have received a copy of the GNU General Public License along with
+// YAMDCC. If not, see <https://www.gnu.org/licenses/>.
+
+using Microsoft.Win32;
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.ServiceProcess;
+using System.Text;
+using System.Threading.Tasks;
+
+namespace YAMDCC.ConfigEditor;
+
+internal sealed class EqPreset
+{
+    public string Name { get; set; } = "";
+    public double[] GainsDb { get; set; } = [];
+    public double PreampDb { get; set; }
+    public override string ToString() => Name;
+}
+
+internal sealed class NahimicStatus
+{
+    public bool Installed { get; set; }
+    public bool Running { get; set; }
+    public bool Disabled { get; set; }
+}
+
+/// <summary>
+/// Manages Equalizer APO speaker EQ presets (replicated directly from the
+/// MSI GF63 Thin 12HW Nahimic 10-band curves), Nahimic service control, and
+/// Windows 11 DWM Multi-Plane Overlay (MPO) toggling.
+/// </summary>
+internal static class AudioDisplayControls
+{
+    public static readonly int[] FreqBands = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
+
+    public static readonly IReadOnlyList<EqPreset> Presets =
+    [
+        new() { Name = "Flat (Bypass)",          PreampDb = 0.0,  GainsDb = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
+        new() { Name = "Music • Dynamic",        PreampDb = -2.5, GainsDb = [1, 5, 2, -2, -2, 0, 0, 1, 5, 2] },
+        new() { Name = "Music • Heavy Bass",     PreampDb = -4.0, GainsDb = [2, 7, 5, 0, -1, 0, 0, 0, 2, 1] },
+        new() { Name = "Music • Brilliant",      PreampDb = -3.0, GainsDb = [0, 0, -1, -2, -2, 0, 1, 4, 6, 2] },
+        new() { Name = "Music • Vocals",         PreampDb = -2.5, GainsDb = [-3, -3, -2, 1, 3, 4, 5, 3, 3, 1] },
+        new() { Name = "Movie • Immersion",      PreampDb = -3.0, GainsDb = [1, 4, 5, 0, -2, -1, 0, 3, 5, 3] },
+        new() { Name = "Movie • Dialogues",      PreampDb = -2.5, GainsDb = [-3, -3, -1, 1, 3, 4, 5, 3, 3, 1] },
+        new() { Name = "Gaming • Atmospheric",   PreampDb = -4.5, GainsDb = [3, 8, 6, -1, -1, 0, 0, 1, 2, 3] },
+        new() { Name = "Gaming • Fast-paced",    PreampDb = -3.5, GainsDb = [-6, -1, 3, 1, 0, 0, 1, 5, 6, 5] },
+        new() { Name = "Gaming • FPS Comp",      PreampDb = -3.5, GainsDb = [-10, -2, 6, 4, 0, -1, 2, 3, 2, 0] },
+        new() { Name = "Gaming • Racing",        PreampDb = -4.0, GainsDb = [1, 6, 7, 1, 0, 0, 0, 0, 3, 6] },
+    ];
+
+    private const string EqApoConfigDir = @"C:\Program Files\EqualizerAPO\config";
+    private const string EqIncludeFile = "msi_gf63_tuner_eq.txt";
+    private const string IncludeDirective = "Include: " + EqIncludeFile;
+    private const string NahimicServiceName = "NahimicService";
+    private static readonly string[] NahimicHookProcs = ["NahimicSvc64", "NahimicSvc32", "NahimicAPO4Volume"];
+    private const string DwmKeyPath = @"SOFTWARE\Microsoft\Windows\Dwm";
+    private const string MpoValueName = "OverlayTestMode";
+    private const int MpoDisableValue = 5;
+
+    public static bool IsEqualizerApoInstalled() => Directory.Exists(EqApoConfigDir);
+
+    public static string GetActiveEqPresetName()
+    {
+        try
+        {
+            string eqPath = Path.Combine(EqApoConfigDir, EqIncludeFile);
+            if (!File.Exists(eqPath))
+            {
+                return Presets[0].Name;
+            }
+            string first = File.ReadLines(eqPath, Encoding.UTF8).FirstOrDefault() ?? "";
+            if (first.StartsWith("# Preset:", StringComparison.OrdinalIgnoreCase))
+            {
+                return first.Substring(9).Trim();
+            }
+        }
+        catch { }
+        return Presets[0].Name;
+    }
+
+    public static DeviceToggleResult ApplyEqPreset(EqPreset preset)
+    {
+        if (preset is null)
+        {
+            return new DeviceToggleResult { Success = false, Message = "No preset selected" };
+        }
+        if (!IsEqualizerApoInstalled())
+        {
+            return new DeviceToggleResult { Success = false, Message = "Equalizer APO not installed" };
+        }
+
+        try
+        {
+            string eqPath = Path.Combine(EqApoConfigDir, EqIncludeFile);
+            StringBuilder sb = new();
+            sb.Append("# Preset: ").AppendLine(preset.Name);
+            sb.AppendLine("# Generated by MSI GF63 Tuner (replicated Nahimic 10-band curve)");
+
+            bool isFlat = preset.GainsDb.All(g => Math.Abs(g) < 0.01) && Math.Abs(preset.PreampDb) < 0.01;
+            if (!isFlat)
+            {
+                sb.Append("Preamp: ")
+                  .Append(preset.PreampDb.ToString("0.0", CultureInfo.InvariantCulture))
+                  .AppendLine(" dB");
+                sb.Append("GraphicEQ:");
+                for (int i = 0; i < FreqBands.Length && i < preset.GainsDb.Length; i++)
+                {
+                    if (i > 0) sb.Append(';');
+                    sb.Append(' ')
+                      .Append(FreqBands[i].ToString(CultureInfo.InvariantCulture))
+                      .Append(' ')
+                      .Append(preset.GainsDb[i].ToString("0.0", CultureInfo.InvariantCulture));
+                }
+                sb.AppendLine();
+            }
+            File.WriteAllText(eqPath, sb.ToString(), new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+
+            string mainCfg = Path.Combine(EqApoConfigDir, "config.txt");
+            if (File.Exists(mainCfg))
+            {
+                string existing = File.ReadAllText(mainCfg, Encoding.UTF8);
+                if (existing.IndexOf(EqIncludeFile, StringComparison.OrdinalIgnoreCase) < 0)
+                {
+                    string updated = existing.TrimEnd() + Environment.NewLine + IncludeDirective + Environment.NewLine;
+                    File.WriteAllText(mainCfg, updated, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+                }
+            }
+            else
+            {
+                File.WriteAllText(mainCfg, IncludeDirective + Environment.NewLine,
+                    new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+            }
+
+            return new DeviceToggleResult { Success = true, Message = $"Applied: {preset.Name}" };
+        }
+        catch (Exception ex)
+        {
+            return new DeviceToggleResult { Success = false, Message = ex.Message };
+        }
+    }
+
+    public static void OpenEqualizerApoDownload()
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = "https://sourceforge.net/projects/equalizerapo/files/latest/download",
+                UseShellExecute = true,
+            });
+        }
+        catch { }
+    }
+
+    public static NahimicStatus GetNahimicStatus()
+    {
+        try
+        {
+            using ServiceController sc = new(NahimicServiceName);
+            ServiceControllerStatus status = sc.Status;
+            bool disabled = false;
+            try
+            {
+                using RegistryKey k = Registry.LocalMachine.OpenSubKey($@"SYSTEM\CurrentControlSet\Services\{NahimicServiceName}");
+                if (k?.GetValue("Start") is int startVal)
+                {
+                    disabled = startVal == 4; // SERVICE_DISABLED
+                }
+            }
+            catch { }
+            return new NahimicStatus
+            {
+                Installed = true,
+                Running = status is ServiceControllerStatus.Running or ServiceControllerStatus.StartPending,
+                Disabled = disabled,
+            };
+        }
+        catch
+        {
+            return new NahimicStatus { Installed = false };
+        }
+    }
+
+    public static Task<DeviceToggleResult> SetNahimicEnabledAsync(bool enable)
+    {
+        return Task.Run(() =>
+        {
+            string scExe = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "sc.exe");
+            string startMode = enable ? "auto" : "disabled";
+
+            try
+            {
+                RunSc(scExe, $"config {NahimicServiceName} start= {startMode}");
+                using ServiceController sc = new(NahimicServiceName);
+                if (enable)
+                {
+                    if (sc.Status != ServiceControllerStatus.Running)
+                    {
+                        sc.Start();
+                        sc.WaitForStatus(ServiceControllerStatus.Running, TimeSpan.FromSeconds(8));
+                    }
+                    return new DeviceToggleResult { Success = true, Message = "Nahimic ON" };
+                }
+
+                if (sc.Status is not ServiceControllerStatus.Stopped and not ServiceControllerStatus.StopPending)
+                {
+                    sc.Stop();
+                    sc.WaitForStatus(ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(8));
+                }
+
+                // Clear lingering companion hook processes so audiodg.exe releases Nahimic APO cleanly.
+                foreach (string procName in NahimicHookProcs)
+                {
+                    foreach (Process p in Process.GetProcessesByName(procName))
+                    {
+                        using (p)
+                        {
+                            try { p.Kill(); } catch { }
+                        }
+                    }
+                }
+                return new DeviceToggleResult { Success = true, Message = "Nahimic OFF" };
+            }
+            catch (Exception ex)
+            {
+                return new DeviceToggleResult { Success = false, Message = ex.Message };
+            }
+        });
+    }
+
+    private static void RunSc(string scExe, string args)
+    {
+        using Process proc = Process.Start(new ProcessStartInfo
+        {
+            FileName = scExe,
+            Arguments = args,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        });
+        proc?.WaitForExit(5000);
+    }
+
+    public static bool IsMpoDisabled()
+    {
+        try
+        {
+            using RegistryKey k = Registry.LocalMachine.OpenSubKey(DwmKeyPath);
+            if (k?.GetValue(MpoValueName) is int val)
+            {
+                return val == MpoDisableValue;
+            }
+        }
+        catch { }
+        return false;
+    }
+
+    public static DeviceToggleResult SetMpoDisabled(bool disable)
+    {
+        try
+        {
+            using RegistryKey k = Registry.LocalMachine.CreateSubKey(DwmKeyPath, writable: true);
+            if (k is null)
+            {
+                return new DeviceToggleResult { Success = false, Message = "Registry access failed" };
+            }
+
+            if (disable)
+            {
+                k.SetValue(MpoValueName, MpoDisableValue, RegistryValueKind.DWord);
+                return new DeviceToggleResult { Success = true, RebootRequired = true, Message = "MPO OFF (reboot)" };
+            }
+
+            k.DeleteValue(MpoValueName, throwOnMissingValue: false);
+            return new DeviceToggleResult { Success = true, RebootRequired = true, Message = "MPO ON (reboot)" };
+        }
+        catch (Exception ex)
+        {
+            return new DeviceToggleResult { Success = false, Message = ex.Message };
+        }
+    }
+}
