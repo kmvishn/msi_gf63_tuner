@@ -4779,16 +4779,16 @@ internal sealed partial class MainForm : Form
             flwHz.Controls.Add(btnRate);
         }
 
-        DarkCheckBox chkAutoHz = new()
+        PillToggleSwitch chkAutoHz = new()
         {
             Text = "Auto (AC/DC)",
-            AutoSize = true,
             Checked = _dispPowerSettings.AutoHzOnPower,
-            Font = new Font("Segoe UI", 8F, FontStyle.Bold),
-            ForeColor = ModernTheme.TextSecondary,
+            OnColor = Color.FromArgb(0x22, 0xD3, 0x8B),
             BackColor = cardSurface,
-            Margin = new Padding(S(2), S(4), 0, 0),
+            Height = S(24),
+            Margin = new Padding(S(4), S(1), 0, 0),
         };
+        chkAutoHz.AutoFitWidth();
         ttMain.SetToolTip(chkAutoHz, "Opt-in: automatically switch to 60 Hz on battery and 144 Hz when plugged in.");
         chkAutoHz.CheckedChanged += (s, e) =>
         {
@@ -5067,16 +5067,16 @@ internal sealed partial class MainForm : Form
             "Click again to cleanly restore your exact prior state.");
         _btnGamingMode.Click += (s, e) => ToggleGamingMode(!_gamingSnap.Active);
 
-        DarkCheckBox chkBgCalm = new()
+        PillToggleSwitch chkBgCalm = new()
         {
             Text = "Bg Calm",
-            AutoSize = true,
             Checked = _gamingSettings.BackgroundCalmEnabled,
-            Font = new Font("Segoe UI", 8F, FontStyle.Bold),
-            ForeColor = ModernTheme.TextSecondary,
+            OnColor = Color.FromArgb(0x00, 0xC8, 0xF0),
             BackColor = cardSurface,
-            Margin = new Padding(0, S(4), S(8), 0),
+            Height = S(24),
+            Margin = new Padding(0, S(1), S(8), 0),
         };
+        chkBgCalm.AutoFitWidth();
         ttMain.SetToolTip(chkBgCalm,
             "Opt-in Mini-ProBalance while Gaming Mode is active:\n" +
             "Never kills apps. Lowers heavy (>12% CPU) background hogs to BelowNormal\n" +
@@ -5088,16 +5088,16 @@ internal sealed partial class MainForm : Form
             if (!chkBgCalm.Checked) _bgCalm.RestoreAll();
         };
 
-        DarkCheckBox chkAutoGame = new()
+        PillToggleSwitch chkAutoGame = new()
         {
             Text = "Auto-Game",
-            AutoSize = true,
             Checked = _gamingSettings.AutoGameRuleEnabled,
-            Font = new Font("Segoe UI", 8F, FontStyle.Bold),
-            ForeColor = ModernTheme.TextSecondary,
+            OnColor = Color.FromArgb(0xFF, 0x2E, 0x5B),
             BackColor = cardSurface,
-            Margin = new Padding(0, S(4), S(8), 0),
+            Height = S(24),
+            Margin = new Padding(0, S(1), S(8), 0),
         };
+        chkAutoGame.AutoFitWidth();
         ttMain.SetToolTip(chkAutoGame,
             "Opt-in per-game rule (gaming_suite.ini):\n" +
             "Auto-enables Gaming Mode when FortniteClient-Win64-Shipping.exe launches,\n" +
