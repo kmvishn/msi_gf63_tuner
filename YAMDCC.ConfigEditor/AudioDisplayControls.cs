@@ -38,12 +38,12 @@ internal sealed class SpeakerDspProfile
     [DataMember(Name = "highPassHz")] public int HighPassHz { get; set; } = 75;
     [DataMember(Name = "bodyLowHz")] public int BodyLowHz { get; set; } = 140;
     [DataMember(Name = "bodyMidHz")] public int BodyMidHz { get; set; } = 280;
-    [DataMember(Name = "bodyMidGainDb")] public double BodyMidGainDb { get; set; } = 1.5;
+    [DataMember(Name = "bodyMidGainDb")] public double BodyMidGainDb { get; set; } = 1.0;
     [DataMember(Name = "boxCutHz")] public int BoxCutHz { get; set; } = 700;
-    [DataMember(Name = "boxCutGainDb")] public double BoxCutGainDb { get; set; } = -1.5;
+    [DataMember(Name = "boxCutGainDb")] public double BoxCutGainDb { get; set; } = -1.2;
     [DataMember(Name = "vocalHz")] public int VocalHz { get; set; } = 2400;
     [DataMember(Name = "airHz")] public int AirHz { get; set; } = 5500;
-    [DataMember(Name = "maxWidening")] public double MaxWidening { get; set; } = 0.28;
+    [DataMember(Name = "maxWidening")] public double MaxWidening { get; set; } = 0.20;
 }
 
 [DataContract]
@@ -78,7 +78,7 @@ internal sealed class EqApoHealthReport
     {
         StringBuilder sb = new();
         sb.Append("Equalizer APO: ").AppendLine(Installed ? "Installed" : "Missing");
-        sb.Append("Endpoint attached: ").AppendLine(Attached ? "Yes" : "No (run Configurator.exe)");
+        sb.Append("Endpoint attached: ").AppendLine(Attached ? "Yes" : "No (run DeviceSelector.exe)");
         if (!string.IsNullOrEmpty(ActiveEndpoint))
         {
             sb.Append("Default output: ").AppendLine(ActiveEndpoint);
@@ -108,12 +108,12 @@ internal sealed class AudioStudioState
     public bool SpeakerMode { get; set; } = true; // true = built-in speakers, false = headphones
     public bool AutoSwitchMode { get; set; } = true;
     public string PresetName { get; set; } = "GF63 • Punch";
-    public double VolumeBoostDb { get; set; } = 3.0;
-    public double BassDb { get; set; } = 5.0;
-    public double VocalsDb { get; set; } = 2.5;
-    public double TrebleDb { get; set; } = 4.0;
-    public int SurroundPercent { get; set; } = 20;
-    public bool SafePreamp { get; set; }
+    public double VolumeBoostDb { get; set; }
+    public double BassDb { get; set; }
+    public double VocalsDb { get; set; }
+    public double TrebleDb { get; set; }
+    public int SurroundPercent { get; set; } = 15;
+    public bool SafePreamp { get; set; } = true;
     public double[] EqBands { get; set; } = new double[10];
 
     public void ApplyPreset(EqPreset preset)
@@ -150,20 +150,22 @@ internal static class AudioDisplayControls
     public static readonly int[] FreqBands = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
     public static readonly string[] FreqLabels = ["32", "64", "125", "250", "500", "1k", "2k", "4k", "8k", "16k"];
 
+    // Presets store their full tonal curve in GainsDb[] only; tone sliders (Vol/Bass/Vocals/Treble)
+    // remain at 0 dB as clean relative user trims so filters never double-stack and clip.
     public static readonly IReadOnlyList<EqPreset> Presets =
     [
-        new() { Name = "Flat (Bypass)",        VolumeBoostDb = 0, BassDb = 0,  VocalsDb = 0,   TrebleDb = 0,   SurroundPercent = 0,  GainsDb = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
-        new() { Name = "GF63 • Punch",         VolumeBoostDb = 3, BassDb = 5,  VocalsDb = 2.5, TrebleDb = 4,   SurroundPercent = 20, GainsDb = [0, 0, 2, 1, -1, 0, 1, 2, 3, 2] },
-        new() { Name = "Music • Dynamic",      VolumeBoostDb = 3, BassDb = 4,  VocalsDb = 2,   TrebleDb = 3.5, SurroundPercent = 25, GainsDb = [1, 5, 2, -2, -2, 0, 0, 1, 5, 2] },
-        new() { Name = "Music • Heavy Bass",   VolumeBoostDb = 3, BassDb = 7,  VocalsDb = 1,   TrebleDb = 2.5, SurroundPercent = 20, GainsDb = [2, 7, 5, 0, -1, 0, 0, 0, 2, 1] },
-        new() { Name = "Music • Brilliant",    VolumeBoostDb = 3, BassDb = 1,  VocalsDb = 2,   TrebleDb = 5,   SurroundPercent = 25, GainsDb = [0, 0, -1, -2, -2, 0, 1, 4, 6, 2] },
-        new() { Name = "Music • Vocals",       VolumeBoostDb = 3, BassDb = 0,  VocalsDb = 5,   TrebleDb = 2.5, SurroundPercent = 15, GainsDb = [-3, -3, -2, 1, 3, 4, 5, 3, 3, 1] },
-        new() { Name = "Movie • Immersion",    VolumeBoostDb = 4, BassDb = 4,  VocalsDb = 3,   TrebleDb = 3,   SurroundPercent = 65, GainsDb = [1, 4, 5, 0, -2, -1, 0, 3, 5, 3] },
-        new() { Name = "Movie • Dialogues",    VolumeBoostDb = 4, BassDb = 0,  VocalsDb = 6,   TrebleDb = 2,   SurroundPercent = 20, GainsDb = [-3, -3, -1, 1, 3, 4, 5, 3, 3, 1] },
-        new() { Name = "Gaming • Atmospheric", VolumeBoostDb = 4, BassDb = 5,  VocalsDb = 2,   TrebleDb = 3,   SurroundPercent = 75, GainsDb = [3, 8, 6, -1, -1, 0, 0, 1, 2, 3] },
-        new() { Name = "Gaming • Fast-paced",  VolumeBoostDb = 4, BassDb = 2,  VocalsDb = 3,   TrebleDb = 5,   SurroundPercent = 60, GainsDb = [-6, -1, 3, 1, 0, 0, 1, 5, 6, 5] },
-        new() { Name = "Gaming • FPS Comp",    VolumeBoostDb = 4, BassDb = -1, VocalsDb = 4,   TrebleDb = 5,   SurroundPercent = 80, GainsDb = [-10, -2, 6, 4, 0, -1, 2, 3, 2, 0] },
-        new() { Name = "Gaming • Racing",      VolumeBoostDb = 4, BassDb = 5,  VocalsDb = 1,   TrebleDb = 4,   SurroundPercent = 55, GainsDb = [1, 6, 7, 1, 0, 0, 0, 0, 3, 6] },
+        new() { Name = "Flat (Bypass)",        VolumeBoostDb = 0, BassDb = 0, VocalsDb = 0, TrebleDb = 0, SurroundPercent = 0,  GainsDb = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
+        new() { Name = "GF63 • Punch",         VolumeBoostDb = 0, BassDb = 0, VocalsDb = 0, TrebleDb = 0, SurroundPercent = 15, GainsDb = [0, 0, 2.5, 1.0, -1.0, 0, 1.5, 2.0, 2.5, 1.5] },
+        new() { Name = "Music • Dynamic",      VolumeBoostDb = 0, BassDb = 0, VocalsDb = 0, TrebleDb = 0, SurroundPercent = 15, GainsDb = [1.0, 2.5, 2.0, -1.0, -1.5, 0, 0.5, 1.5, 3.0, 1.5] },
+        new() { Name = "Music • Heavy Bass",   VolumeBoostDb = 0, BassDb = 0, VocalsDb = 0, TrebleDb = 0, SurroundPercent = 10, GainsDb = [2.0, 4.0, 3.0, 0.5, -1.0, -0.5, 0, 0.5, 1.5, 1.0] },
+        new() { Name = "Music • Brilliant",    VolumeBoostDb = 0, BassDb = 0, VocalsDb = 0, TrebleDb = 0, SurroundPercent = 15, GainsDb = [0, 0, -0.5, -1.0, -1.5, 0, 1.0, 2.5, 3.5, 2.0] },
+        new() { Name = "Music • Vocals",       VolumeBoostDb = 0, BassDb = 0, VocalsDb = 0, TrebleDb = 0, SurroundPercent = 10, GainsDb = [-1.5, -1.5, -1.0, 0.5, 2.0, 2.5, 3.0, 2.0, 1.5, 0.5] },
+        new() { Name = "Movie • Immersion",    VolumeBoostDb = 0, BassDb = 0, VocalsDb = 0, TrebleDb = 0, SurroundPercent = 40, GainsDb = [1.0, 2.5, 2.5, 0, -1.0, -0.5, 1.0, 2.0, 2.5, 1.5] },
+        new() { Name = "Movie • Dialogues",    VolumeBoostDb = 0, BassDb = 0, VocalsDb = 0, TrebleDb = 0, SurroundPercent = 10, GainsDb = [-2.0, -1.5, -0.5, 1.0, 2.0, 2.5, 3.5, 2.0, 1.5, 0.5] },
+        new() { Name = "Gaming • Atmospheric", VolumeBoostDb = 0, BassDb = 0, VocalsDb = 0, TrebleDb = 0, SurroundPercent = 50, GainsDb = [1.5, 3.5, 3.0, -0.5, -1.0, 0, 0.5, 1.0, 1.5, 2.0] },
+        new() { Name = "Gaming • Fast-paced",  VolumeBoostDb = 0, BassDb = 0, VocalsDb = 0, TrebleDb = 0, SurroundPercent = 40, GainsDb = [-3.0, -0.5, 2.0, 1.0, 0, 0, 1.0, 2.5, 3.0, 2.0] },
+        new() { Name = "Gaming • FPS Comp",    VolumeBoostDb = 0, BassDb = 0, VocalsDb = 0, TrebleDb = 0, SurroundPercent = 55, GainsDb = [-5.0, -1.0, 3.0, 2.0, 0, -0.5, 2.0, 2.5, 2.0, 0] },
+        new() { Name = "Gaming • Racing",      VolumeBoostDb = 0, BassDb = 0, VocalsDb = 0, TrebleDb = 0, SurroundPercent = 35, GainsDb = [1.0, 3.0, 3.5, 1.0, 0, 0, 0.5, 0.5, 2.0, 3.0] },
     ];
 
     private const string EqApoConfigDir = @"C:\Program Files\EqualizerAPO\config";
@@ -174,11 +176,14 @@ internal static class AudioDisplayControls
     private static readonly string[] NahimicHookProcs = ["NahimicSvc64", "NahimicSvc32", "NahimicAPO4Volume"];
     private static readonly string[] LoudMaxPaths =
     [
+        @"C:\Program Files\EqualizerAPO\VSTPlugins\LoudMax64.dll",
         @"C:\Program Files\EqualizerAPO\plugins\LoudMax64.dll",
         @"C:\Program Files\VstPlugins\LoudMax64.dll",
     ];
     private static readonly string[] PsychoBassPaths =
     [
+        @"C:\Program Files\EqualizerAPO\VSTPlugins\PsychoBass64.dll",
+        @"C:\Program Files\EqualizerAPO\VSTPlugins\PsychoBass.dll",
         @"C:\Program Files\EqualizerAPO\plugins\PsychoBass64.dll",
         @"C:\Program Files\EqualizerAPO\plugins\PsychoBass.dll",
         @"C:\Program Files\VstPlugins\PsychoBass64.dll",
@@ -443,7 +448,7 @@ internal static class AudioDisplayControls
         };
     }
 
-    public static double ComputeEffectivePreampDb(AudioStudioState state)
+    public static double ComputeEffectivePreampDb(AudioStudioState state, ChassisAudioProfile profile = null)
     {
         if (state is null || !state.Enabled)
         {
@@ -454,16 +459,42 @@ internal static class AudioDisplayControls
             return Math.Round(Math.Max(-12.0, Math.Min(12.0, state.VolumeBoostDb)), 1);
         }
 
-        double maxEq = 0.0;
-        int startBand = state.SpeakerMode ? 2 : 0;
-        for (int i = startBand; i < state.EqBands.Length; i++)
+        ChassisAudioProfile prof = profile ?? ActiveProfile;
+        SpeakerDspProfile spk = prof.SpeakerDsp ?? new SpeakerDspProfile();
+        HeadphoneDspProfile hp = prof.HeadphoneDsp ?? new HeadphoneDspProfile();
+
+        double Band(int i) => (state.EqBands is not null && i < state.EqBands.Length) ? state.EqBands[i] : 0.0;
+        double lowEq = state.SpeakerMode ? Band(2) : Math.Max(Band(0), Math.Max(Band(1), Band(2)));
+        double midEq = Math.Max(Band(3), Math.Max(Band(4), Band(5)));
+        double vocalEq = Math.Max(Band(6), Band(7));
+        double airEq = Math.Max(Band(7), Math.Max(Band(8), Band(9)));
+
+        double bodyMid = state.SpeakerMode ? Math.Max(0.0, spk.BodyMidGainDb) : 0.0;
+        double lowPeak = state.BassDb + lowEq;
+        double midPeak = bodyMid + midEq;
+        double vocalPeak = state.VocalsDb + vocalEq;
+        double airPeak = state.TrebleDb + airEq;
+
+        double eqPeak = Math.Max(0.0, Math.Max(Math.Max(lowPeak, midPeak), Math.Max(vocalPeak, airPeak)));
+        double maxW = state.SpeakerMode ? spk.MaxWidening : hp.MaxWidening;
+        double widenHeadroom = state.SurroundPercent > 0
+            ? (Math.Min(100, state.SurroundPercent) / 100.0) * maxW * 1.5
+            : 0.0;
+
+        bool hasLimiter = !string.IsNullOrEmpty(FindLoudMaxPath());
+        double effective;
+        if (hasLimiter)
         {
-            if (state.EqBands[i] > maxEq) maxEq = state.EqBands[i];
+            // With LoudMax64 brickwall limiter active, allow user volume boost while trimming heavy EQ peaks.
+            effective = state.VolumeBoostDb - (eqPeak * 0.4);
+            return Math.Round(Math.Max(-12.0, Math.Min(12.0, effective)), 1);
         }
-        double maxTone = Math.Max(0, Math.Max(state.BassDb, Math.Max(state.VocalsDb, state.TrebleDb)));
-        double compensation = (maxEq * 0.35) + (maxTone * 0.25);
-        double effective = state.VolumeBoostDb - compensation;
-        return Math.Round(Math.Max(-12.0, Math.Min(12.0, effective)), 1);
+
+        // Without a limiter, guarantee worst-case peak stays <= -0.5 dBFS (or 0.0 dBFS when completely flat).
+        double safetyMargin = (eqPeak > 0.05 || widenHeadroom > 0.05) ? 0.5 : 0.0;
+        double maxSafePreamp = -(eqPeak + widenHeadroom + safetyMargin);
+        effective = Math.Min(maxSafePreamp, state.VolumeBoostDb - (eqPeak + widenHeadroom + safetyMargin));
+        return Math.Round(Math.Max(-15.0, Math.Min(0.0, effective)), 1);
     }
 
     public static string BuildEqApoConfig(AudioStudioState state, ChassisAudioProfile profile = null)
@@ -485,7 +516,7 @@ internal static class AudioDisplayControls
           .Append(" • ").Append(prof.BoardId).AppendLine("]");
         sb.AppendLine("# Generated by MSI GF63 Tuner Audio Studio (Equalizer APO)");
 
-        double preamp = ComputeEffectivePreampDb(state);
+        double preamp = ComputeEffectivePreampDb(state, prof);
         if (Math.Abs(preamp) >= 0.05)
         {
             sb.Append("Preamp: ")

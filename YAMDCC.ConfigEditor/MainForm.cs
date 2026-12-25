@@ -5189,7 +5189,7 @@ internal sealed partial class MainForm : Form
             }
             else if (!health.Attached)
             {
-                baseMsg = $"WARN: EqAPO not attached to output • run Configurator.exe";
+                baseMsg = $"WARN: EqAPO not attached to output • run DeviceSelector.exe";
                 statusColor = cyberWarn;
             }
             else if (applyRes is not null)

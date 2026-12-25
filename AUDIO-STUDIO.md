@@ -28,9 +28,9 @@
 Run [`audio-setup.ps1`](audio-setup.ps1) (or click **`GET EqAPO`** inside the **`♪ AUDIO`** tab):
 
 1. Install **[Equalizer APO](https://sourceforge.net/projects/equalizerapo/)** (GPL-2.0+, ~1 MB, signed).
-2. In the Equalizer APO Configurator, check **`Speakers (Realtek(R) Audio)`** (and optionally your headphones).
+2. In Equalizer APO **`DeviceSelector.exe`** (formerly `Configurator.exe`), check **`Speakers (Realtek(R) Audio)`** (and optionally your headphones).
 3. Click **`STOP NAHIMIC`** in **`♪ AUDIO`** and reboot once so Windows unloads the old Nahimic APO from `audiodg.exe`.
-4. *(Optional)* Drop these external plugins into `C:\Program Files\EqualizerAPO\plugins\` — Audio Studio auto-detects them:
+4. *(Optional)* Drop these external plugins into `C:\Program Files\EqualizerAPO\VSTPlugins\` (or `plugins\`) — Audio Studio auto-detects them:
    - **`LoudMax64.dll`** (brickwall limiter / Volume Stabilizer) — https://loudmax.blogspot.com/
    - **`PsychoBass64.dll`** (psychoacoustic missing-fundamental bass) — https://github.com/FireDragon761138/PsychoBass
 
@@ -49,12 +49,12 @@ Add a JSON file under [`Configs-Audio/`](Configs-Audio/) named after your SMBIOS
     "highPassHz": 75,
     "bodyLowHz": 140,
     "bodyMidHz": 280,
-    "bodyMidGainDb": 1.5,
+    "bodyMidGainDb": 1.0,
     "boxCutHz": 700,
-    "boxCutGainDb": -1.5,
+    "boxCutGainDb": -1.2,
     "vocalHz": 2400,
     "airHz": 5500,
-    "maxWidening": 0.28
+    "maxWidening": 0.20
   },
   "headphoneDsp": {
     "bassShelfHz": 105,

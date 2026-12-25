@@ -68,7 +68,7 @@ Get-ChildItem "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\R
     }
 }
 if (-not $attached) {
-    Write-Host "    Open 'C:\Program Files\EqualizerAPO\Configurator.exe' and attach to Speakers." -ForegroundColor White
+    Write-Host "    Open 'C:\Program Files\EqualizerAPO\DeviceSelector.exe' and attach to Speakers." -ForegroundColor White
 }
 
 # 3. Nahimic conflict check
@@ -83,7 +83,7 @@ if ($nah -and $nah.Status -eq 'Running') {
 }
 
 # 4. Optional VST2 plugins check
-$pluginDirs = @("C:\Program Files\EqualizerAPO\plugins", "C:\Program Files\VstPlugins")
+$pluginDirs = @("C:\Program Files\EqualizerAPO\VSTPlugins", "C:\Program Files\EqualizerAPO\plugins", "C:\Program Files\VstPlugins")
 $loudMax = $pluginDirs | ForEach-Object { Join-Path $_ "LoudMax64.dll" } | Where-Object { Test-Path $_ } | Select-Object -First 1
 $psycho = $pluginDirs | ForEach-Object { @(Join-Path $_ "PsychoBass64.dll"; Join-Path $_ "PsychoBass.dll") } | Where-Object { Test-Path $_ } | Select-Object -First 1
 

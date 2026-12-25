@@ -1,17 +1,17 @@
 {
   "boardId": "MS-16R7",
   "marketingName": "MSI Thin GF63 12HW",
-  "notes": "Tuned for built-in 2W stereo speakers (75 Hz cone protection, 140/280 Hz punch, -1.5 dB @ 700 Hz anti-boxiness scoop, subtle <=1.28x widening).",
+  "notes": "Tuned for built-in 2W stereo speakers (75 Hz cone protection, gentle +1.0 dB @ 280 Hz warmth, -1.2 dB @ 700 Hz anti-boxiness scoop, <=1.20x widening).",
   "speakerDsp": {
     "highPassHz": 75,
     "bodyLowHz": 140,
     "bodyMidHz": 280,
-    "bodyMidGainDb": 1.5,
+    "bodyMidGainDb": 1.0,
     "boxCutHz": 700,
-    "boxCutGainDb": -1.5,
+    "boxCutGainDb": -1.2,
     "vocalHz": 2400,
     "airHz": 5500,
-    "maxWidening": 0.28
+    "maxWidening": 0.20
   },
   "headphoneDsp": {
     "bassShelfHz": 105,
