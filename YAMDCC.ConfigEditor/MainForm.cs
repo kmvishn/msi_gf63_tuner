@@ -4685,29 +4685,45 @@ internal sealed partial class MainForm : Form
             BackColor = Color.Transparent,
         };
 
-        Label lblPresetCap = new()
+        Button btnMaster = new()
         {
-            Text = "PRESET",
-            AutoSize = true,
-            Font = new Font("Segoe UI", 8F, FontStyle.Bold),
-            ForeColor = cyberCrimson,
-            Margin = new Padding(0, S(5), S(6), 0),
+            Text = _audioState.Enabled ? "ON" : "OFF",
+            Size = new Size(S(46), S(24)),
+            Font = new Font("Consolas", 7.8F, FontStyle.Bold),
+            FlatStyle = FlatStyle.Flat,
+            UseVisualStyleBackColor = false,
+            Cursor = Cursors.Hand,
+            Margin = new Padding(0, S(1), S(6), 0),
         };
+        ttMain.SetToolTip(btnMaster, "Master Audio Studio ON / OFF (instant raw bypass without losing your settings).");
 
         DarkComboBox cboPreset = new()
         {
-            Width = S(172),
+            Width = S(154),
             DropDownStyle = ComboBoxStyle.DropDownList,
             Font = new Font("Segoe UI", 8.5F, FontStyle.Regular),
-            Margin = new Padding(0, S(1), S(8), 0),
+            Margin = new Padding(0, S(1), S(6), 0),
         };
         foreach (EqPreset p in AudioDisplayControls.Presets)
         {
             cboPreset.Items.Add(p);
         }
 
-        flwPresetLeft.Controls.Add(lblPresetCap);
+        Button btnMode = new()
+        {
+            Text = _audioState.SpeakerMode ? "SPK" : "HP",
+            Size = new Size(S(44), S(24)),
+            Font = new Font("Consolas", 7.5F, FontStyle.Bold),
+            FlatStyle = FlatStyle.Flat,
+            UseVisualStyleBackColor = false,
+            Cursor = Cursors.Hand,
+            Margin = new Padding(0, S(1), S(6), 0),
+        };
+        ttMain.SetToolTip(btnMode, "SPK: GF63 built-in speakers (75 Hz HPQ, 140/280 Hz punch, -700 Hz scoop, gentle surround).\nHP: Headphones (full 32 Hz sub-bass + wide Mid/Side surround).");
+
+        flwPresetLeft.Controls.Add(btnMaster);
         flwPresetLeft.Controls.Add(cboPreset);
+        flwPresetLeft.Controls.Add(btnMode);
 
         FlowLayoutPanel flwQuickModes = new()
         {
@@ -4729,12 +4745,12 @@ internal sealed partial class MainForm : Form
             BackColor = Color.Transparent,
         };
 
-        Button btnReset = ModernTheme.CreateButton("RESET", false, S(58), S(24));
-        btnReset.Margin = new Padding(0, 0, S(5), 0);
+        Button btnReset = ModernTheme.CreateButton("RESET", false, S(50), S(24));
+        btnReset.Margin = new Padding(0, 0, S(4), 0);
         Button btnApply = ModernTheme.CreateButton(
             AudioDisplayControls.IsEqualizerApoInstalled() ? "APPLY" : "GET EqAPO",
             true,
-            S(88),
+            S(78),
             S(24));
         btnApply.Margin = new Padding(0);
         flwTopRight.Controls.Add(btnReset);
@@ -5030,6 +5046,44 @@ internal sealed partial class MainForm : Form
 
         void RefreshAudioLabels()
         {
+            if (_audioState.Enabled)
+            {
+                btnMaster.Text = "ON";
+                StyleHudToggleBtn(btnMaster,
+                    Color.FromArgb(0x09, 0x1F, 0x17),
+                    Color.FromArgb(0x22, 0xD3, 0x8B),
+                    Color.FromArgb(0x52, 0xF2, 0xB0),
+                    Color.FromArgb(0x10, 0x33, 0x26));
+            }
+            else
+            {
+                btnMaster.Text = "OFF";
+                StyleHudToggleBtn(btnMaster,
+                    Color.FromArgb(0x1C, 0x0C, 0x12),
+                    Color.FromArgb(0x6E, 0x34, 0x44),
+                    cyberMuted,
+                    Color.FromArgb(0x2A, 0x12, 0x1B));
+            }
+
+            if (_audioState.SpeakerMode)
+            {
+                btnMode.Text = "SPK";
+                StyleHudToggleBtn(btnMode,
+                    Color.FromArgb(0x20, 0x11, 0x0A),
+                    cyberEmber,
+                    Color.FromArgb(0xFF, 0xA8, 0x7A),
+                    Color.FromArgb(0x30, 0x18, 0x0E));
+            }
+            else
+            {
+                btnMode.Text = "HP";
+                StyleHudToggleBtn(btnMode,
+                    Color.FromArgb(0x08, 0x1D, 0x24),
+                    cyberCyan,
+                    Color.FromArgb(0x7C, 0xEB, 0xFF),
+                    Color.FromArgb(0x0E, 0x2D, 0x37));
+            }
+
             slVol.Val.Text = FmtDb(_audioState.VolumeBoostDb);
             slBass.Val.Text = FmtDb(_audioState.BassDb);
             slVocals.Val.Text = FmtDb(_audioState.VocalsDb);
@@ -5085,9 +5139,24 @@ internal sealed partial class MainForm : Form
             DeviceToggleResult res = AudioDisplayControls.ApplyState(_audioState);
             bool eqNow = AudioDisplayControls.IsEqualizerApoInstalled();
             btnApply.Text = eqNow ? "APPLY" : "GET EqAPO";
-            lblAudioStatus.Text = res.Message;
-            lblAudioStatus.ForeColor = res.Success ? cyberOk : cyberWarn;
+            string loudTag = !string.IsNullOrEmpty(AudioDisplayControls.FindLoudMaxPath()) ? " +LoudMax" : "";
+            lblAudioStatus.Text = _audioState.Enabled ? $"{res.Message}{loudTag}" : res.Message;
+            lblAudioStatus.ForeColor = !res.Success ? cyberWarn : (_audioState.Enabled ? cyberOk : cyberMuted);
         }
+
+        btnMaster.Click += (s, e) =>
+        {
+            _audioState.Enabled = !_audioState.Enabled;
+            RefreshAudioLabels();
+            PushAudioLive();
+        };
+
+        btnMode.Click += (s, e) =>
+        {
+            _audioState.SpeakerMode = !_audioState.SpeakerMode;
+            RefreshAudioLabels();
+            PushAudioLive();
+        };
 
         void ScheduleAudioApply()
         {
@@ -5160,16 +5229,15 @@ internal sealed partial class MainForm : Form
 
         (string Label, string Preset)[] quickModes =
         [
+            ("PUNCH",  "GF63 • Punch"),
             ("MUSIC",  "Music • Dynamic"),
             ("MOVIE",  "Movie • Immersion"),
             ("GAMING", "Gaming • Atmospheric"),
-            ("VOCALS", "Music • Vocals"),
-            ("FLAT",   "Flat (Bypass)"),
         ];
         foreach (var (label, presetName) in quickModes)
         {
             string target = presetName;
-            Button qb = ModernTheme.CreateButton(label, false, S(60), S(24));
+            Button qb = ModernTheme.CreateButton(label, false, S(54), S(24));
             qb.Font = new Font("Consolas", 7F, FontStyle.Bold);
             qb.Margin = new Padding(0, 0, S(4), 0);
             qb.Click += (s, e) => SelectPresetByName(target);

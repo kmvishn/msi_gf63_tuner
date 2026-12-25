@@ -42,26 +42,16 @@ internal sealed class EqPreset
 
 internal sealed class AudioStudioState
 {
+    public bool Enabled { get; set; } = true;
+    public bool SpeakerMode { get; set; } = true; // true = GF63 built-in speakers, false = headphones
     public string PresetName { get; set; } = "Music • Dynamic";
-    public double VolumeBoostDb { get; set; }
-    public double BassDb { get; set; }
-    public double VocalsDb { get; set; }
-    public double TrebleDb { get; set; }
-    public int SurroundPercent { get; set; }
-    public bool SafePreamp { get; set; } = true;
+    public double VolumeBoostDb { get; set; } = 3.0;
+    public double BassDb { get; set; } = 4.0;
+    public double VocalsDb { get; set; } = 2.0;
+    public double TrebleDb { get; set; } = 3.5;
+    public int SurroundPercent { get; set; } = 20;
+    public bool SafePreamp { get; set; }
     public double[] EqBands { get; set; } = new double[10];
-
-    public AudioStudioState Clone() => new()
-    {
-        PresetName = PresetName,
-        VolumeBoostDb = VolumeBoostDb,
-        BassDb = BassDb,
-        VocalsDb = VocalsDb,
-        TrebleDb = TrebleDb,
-        SurroundPercent = SurroundPercent,
-        SafePreamp = SafePreamp,
-        EqBands = (double[])EqBands.Clone(),
-    };
 
     public void ApplyPreset(EqPreset preset)
     {
@@ -86,29 +76,37 @@ internal sealed class NahimicStatus
 }
 
 /// <summary>
-/// Full Nahimic-style Audio Studio backend powered by Equalizer APO (~0.2% CPU,
-/// zero DXGI hook), plus Nahimic service control and Win11 MPO anti-stutter toggle.
+/// Full Nahimic-replacement Audio Studio backend powered by Equalizer APO
+/// (~0.2-5% CPU inside audiodg.exe, zero DXGI hook, zero background daemon).
+///
+/// Mirrors the real audio-processing stages inside Nahimic:
+///   1. Speaker high-pass protection (75 Hz HPQ in Speaker mode)
+///   2. Chassis acoustic correction (140/280 Hz body, -1.5 dB @ 700 Hz scoop)
+///   3. Tone controls (Bass, Vocals, Treble) + 10-band Graphic EQ
+///   4. Mode-aware Surround widening (subtle speaker-safe vs full headphone M/S)
+///   5. Optional LoudMax VST2 brickwall limiter / Volume Stabilizer auto-hook
 /// </summary>
 internal static class AudioDisplayControls
 {
     public static readonly int[] FreqBands = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
     public static readonly string[] FreqLabels = ["32", "64", "125", "250", "500", "1k", "2k", "4k", "8k", "16k"];
 
-    // 10-band curves extracted directly from the MSI Thin GF63 12HW Nahimic presets,
-    // paired with tuned shelf/presence/surround defaults.
+    // 10-band curves derived from the MSI Thin GF63 12HW Nahimic presets,
+    // tuned with punchy laptop-friendly volume boost and tone defaults.
     public static readonly IReadOnlyList<EqPreset> Presets =
     [
-        new() { Name = "Flat (Bypass)",        VolumeBoostDb = 0, BassDb = 0,  VocalsDb = 0, TrebleDb = 0, SurroundPercent = 0,  GainsDb = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
-        new() { Name = "Music • Dynamic",      VolumeBoostDb = 2, BassDb = 2,  VocalsDb = 1, TrebleDb = 2, SurroundPercent = 25, GainsDb = [1, 5, 2, -2, -2, 0, 0, 1, 5, 2] },
-        new() { Name = "Music • Heavy Bass",   VolumeBoostDb = 2, BassDb = 5,  VocalsDb = 0, TrebleDb = 1, SurroundPercent = 20, GainsDb = [2, 7, 5, 0, -1, 0, 0, 0, 2, 1] },
-        new() { Name = "Music • Brilliant",    VolumeBoostDb = 2, BassDb = 0,  VocalsDb = 1, TrebleDb = 4, SurroundPercent = 25, GainsDb = [0, 0, -1, -2, -2, 0, 1, 4, 6, 2] },
-        new() { Name = "Music • Vocals",       VolumeBoostDb = 2, BassDb = -1, VocalsDb = 4, TrebleDb = 2, SurroundPercent = 15, GainsDb = [-3, -3, -2, 1, 3, 4, 5, 3, 3, 1] },
-        new() { Name = "Movie • Immersion",    VolumeBoostDb = 3, BassDb = 3,  VocalsDb = 2, TrebleDb = 2, SurroundPercent = 65, GainsDb = [1, 4, 5, 0, -2, -1, 0, 3, 5, 3] },
-        new() { Name = "Movie • Dialogues",    VolumeBoostDb = 3, BassDb = -1, VocalsDb = 5, TrebleDb = 1, SurroundPercent = 20, GainsDb = [-3, -3, -1, 1, 3, 4, 5, 3, 3, 1] },
-        new() { Name = "Gaming • Atmospheric", VolumeBoostDb = 3, BassDb = 4,  VocalsDb = 1, TrebleDb = 2, SurroundPercent = 75, GainsDb = [3, 8, 6, -1, -1, 0, 0, 1, 2, 3] },
-        new() { Name = "Gaming • Fast-paced",  VolumeBoostDb = 3, BassDb = 1,  VocalsDb = 2, TrebleDb = 4, SurroundPercent = 60, GainsDb = [-6, -1, 3, 1, 0, 0, 1, 5, 6, 5] },
-        new() { Name = "Gaming • FPS Comp",    VolumeBoostDb = 4, BassDb = -2, VocalsDb = 3, TrebleDb = 4, SurroundPercent = 80, GainsDb = [-10, -2, 6, 4, 0, -1, 2, 3, 2, 0] },
-        new() { Name = "Gaming • Racing",      VolumeBoostDb = 3, BassDb = 4,  VocalsDb = 0, TrebleDb = 3, SurroundPercent = 55, GainsDb = [1, 6, 7, 1, 0, 0, 0, 0, 3, 6] },
+        new() { Name = "Flat (Bypass)",        VolumeBoostDb = 0, BassDb = 0,  VocalsDb = 0, TrebleDb = 0,   SurroundPercent = 0,  GainsDb = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
+        new() { Name = "GF63 • Punch",         VolumeBoostDb = 3, BassDb = 5,  VocalsDb = 2.5, TrebleDb = 4, SurroundPercent = 20, GainsDb = [0, 0, 2, 1, -1, 0, 1, 2, 3, 2] },
+        new() { Name = "Music • Dynamic",      VolumeBoostDb = 3, BassDb = 4,  VocalsDb = 2, TrebleDb = 3.5, SurroundPercent = 25, GainsDb = [1, 5, 2, -2, -2, 0, 0, 1, 5, 2] },
+        new() { Name = "Music • Heavy Bass",   VolumeBoostDb = 3, BassDb = 7,  VocalsDb = 1, TrebleDb = 2.5, SurroundPercent = 20, GainsDb = [2, 7, 5, 0, -1, 0, 0, 0, 2, 1] },
+        new() { Name = "Music • Brilliant",    VolumeBoostDb = 3, BassDb = 1,  VocalsDb = 2, TrebleDb = 5,   SurroundPercent = 25, GainsDb = [0, 0, -1, -2, -2, 0, 1, 4, 6, 2] },
+        new() { Name = "Music • Vocals",       VolumeBoostDb = 3, BassDb = 0,  VocalsDb = 5, TrebleDb = 2.5, SurroundPercent = 15, GainsDb = [-3, -3, -2, 1, 3, 4, 5, 3, 3, 1] },
+        new() { Name = "Movie • Immersion",    VolumeBoostDb = 4, BassDb = 4,  VocalsDb = 3, TrebleDb = 3,   SurroundPercent = 65, GainsDb = [1, 4, 5, 0, -2, -1, 0, 3, 5, 3] },
+        new() { Name = "Movie • Dialogues",    VolumeBoostDb = 4, BassDb = 0,  VocalsDb = 6, TrebleDb = 2,   SurroundPercent = 20, GainsDb = [-3, -3, -1, 1, 3, 4, 5, 3, 3, 1] },
+        new() { Name = "Gaming • Atmospheric", VolumeBoostDb = 4, BassDb = 5,  VocalsDb = 2, TrebleDb = 3,   SurroundPercent = 75, GainsDb = [3, 8, 6, -1, -1, 0, 0, 1, 2, 3] },
+        new() { Name = "Gaming • Fast-paced",  VolumeBoostDb = 4, BassDb = 2,  VocalsDb = 3, TrebleDb = 5,   SurroundPercent = 60, GainsDb = [-6, -1, 3, 1, 0, 0, 1, 5, 6, 5] },
+        new() { Name = "Gaming • FPS Comp",    VolumeBoostDb = 4, BassDb = -1, VocalsDb = 4, TrebleDb = 5,   SurroundPercent = 80, GainsDb = [-10, -2, 6, 4, 0, -1, 2, 3, 2, 0] },
+        new() { Name = "Gaming • Racing",      VolumeBoostDb = 4, BassDb = 5,  VocalsDb = 1, TrebleDb = 4,   SurroundPercent = 55, GainsDb = [1, 6, 7, 1, 0, 0, 0, 0, 3, 6] },
     ];
 
     private const string EqApoConfigDir = @"C:\Program Files\EqualizerAPO\config";
@@ -116,6 +114,11 @@ internal static class AudioDisplayControls
     private const string IncludeDirective = "Include: " + EqIncludeFile;
     private const string NahimicServiceName = "NahimicService";
     private static readonly string[] NahimicHookProcs = ["NahimicSvc64", "NahimicSvc32", "NahimicAPO4Volume"];
+    private static readonly string[] LoudMaxPaths =
+    [
+        @"C:\Program Files\EqualizerAPO\plugins\LoudMax64.dll",
+        @"C:\Program Files\VstPlugins\LoudMax64.dll",
+    ];
     private static readonly string StateFilePath = Path.Combine(Paths.Data, "audio_studio.ini");
 
     private const string DwmKeyPath = @"SOFTWARE\Microsoft\Windows\Dwm";
@@ -124,24 +127,28 @@ internal static class AudioDisplayControls
 
     public static bool IsEqualizerApoInstalled() => Directory.Exists(EqApoConfigDir);
 
+    public static string FindLoudMaxPath() =>
+        LoudMaxPaths.FirstOrDefault(File.Exists);
+
     public static double ComputeEffectivePreampDb(AudioStudioState state)
     {
-        if (state is null)
+        if (state is null || !state.Enabled)
         {
             return 0.0;
         }
         if (!state.SafePreamp)
         {
-            return Math.Max(-12.0, Math.Min(12.0, state.VolumeBoostDb));
+            return Math.Round(Math.Max(-12.0, Math.Min(12.0, state.VolumeBoostDb)), 1);
         }
 
         double maxEq = 0.0;
-        for (int i = 0; i < state.EqBands.Length; i++)
+        int startBand = state.SpeakerMode ? 2 : 0; // ignore sub-bass 32/64 Hz in Speaker mode
+        for (int i = startBand; i < state.EqBands.Length; i++)
         {
             if (state.EqBands[i] > maxEq) maxEq = state.EqBands[i];
         }
         double maxTone = Math.Max(0, Math.Max(state.BassDb, Math.Max(state.VocalsDb, state.TrebleDb)));
-        double compensation = (maxEq * 0.50) + (maxTone * 0.35);
+        double compensation = (maxEq * 0.35) + (maxTone * 0.25);
         double effective = state.VolumeBoostDb - compensation;
         return Math.Round(Math.Max(-12.0, Math.Min(12.0, effective)), 1);
     }
@@ -149,7 +156,14 @@ internal static class AudioDisplayControls
     public static string BuildEqApoConfig(AudioStudioState state)
     {
         StringBuilder sb = new();
-        sb.Append("# Preset: ").AppendLine(state.PresetName);
+        if (state is null || !state.Enabled)
+        {
+            sb.AppendLine("# MSI GF63 Tuner Audio Studio: OFF (Master Bypass)");
+            return sb.ToString();
+        }
+
+        string modeLabel = state.SpeakerMode ? "SPEAKERS" : "HEADPHONES";
+        sb.Append("# Preset: ").Append(state.PresetName).Append(" [").Append(modeLabel).AppendLine("]");
         sb.AppendLine("# Generated by MSI GF63 Tuner Audio Studio (Equalizer APO)");
 
         double preamp = ComputeEffectivePreampDb(state);
@@ -160,48 +174,101 @@ internal static class AudioDisplayControls
               .AppendLine(" dB");
         }
 
-        // Mid/Side stereo widening matrix for surround soundstage (0% bypasses cleanly).
-        if (state.SurroundPercent > 0)
+        if (state.SpeakerMode)
         {
-            double width = 1.0 + (Math.Min(100, state.SurroundPercent) / 100.0) * 0.85;
-            string wStr = width.ToString("0.00", CultureInfo.InvariantCulture);
-            sb.AppendLine("Copy: M=0.5*L+0.5*R S=0.5*L-0.5*R");
-            sb.Append("Copy: L=M+").Append(wStr).Append("*S R=M-").Append(wStr).AppendLine("*S");
+            // Laptop speaker DSP pipeline (prevents hollow M/S & sub-bass rattle):
+            // 1. High-pass protection below 75 Hz
+            sb.AppendLine("Filter: ON HPQ Fc 75 Hz Q 0.707");
+            // 2. Warm punch at 140 Hz + chassis body at 280 Hz
+            double punch140 = Math.Max(-4.0, Math.Min(10.0, state.BassDb));
+            if (Math.Abs(punch140) >= 0.05)
+            {
+                sb.Append("Filter: ON PK Fc 140 Hz Gain ")
+                  .Append(punch140.ToString("0.0", CultureInfo.InvariantCulture))
+                  .AppendLine(" dB Q 1.0");
+            }
+            sb.AppendLine("Filter: ON PK Fc 280 Hz Gain 1.5 dB Q 1.2");
+            // 3. Anti-boxiness mid scoop (removes plastic chassis resonance)
+            sb.AppendLine("Filter: ON PK Fc 700 Hz Gain -1.5 dB Q 1.2");
+            // 4. Vocal clarity & air shelf
+            if (Math.Abs(state.VocalsDb) >= 0.05)
+            {
+                sb.Append("Filter: ON PK Fc 2400 Hz Gain ")
+                  .Append(state.VocalsDb.ToString("0.0", CultureInfo.InvariantCulture))
+                  .AppendLine(" dB Q 1.0");
+            }
+            if (Math.Abs(state.TrebleDb) >= 0.05)
+            {
+                sb.Append("Filter: ON HS Fc 5500 Hz Gain ")
+                  .Append(state.TrebleDb.ToString("0.0", CultureInfo.InvariantCulture))
+                  .AppendLine(" dB");
+            }
+            // 5. Speaker-safe subtle widening (capped at 1.28 so center vocals/bass stay solid)
+            if (state.SurroundPercent > 0)
+            {
+                double width = 1.0 + (Math.Min(100, state.SurroundPercent) / 100.0) * 0.28;
+                string wStr = width.ToString("0.00", CultureInfo.InvariantCulture);
+                sb.AppendLine("Copy: M=0.5*L+0.5*R S=0.5*L-0.5*R");
+                sb.Append("Copy: L=M+").Append(wStr).Append("*S R=M-").Append(wStr).AppendLine("*S");
+            }
+        }
+        else
+        {
+            // Headphone DSP pipeline (full sub-bass + wide Mid/Side soundstage)
+            if (state.SurroundPercent > 0)
+            {
+                double width = 1.0 + (Math.Min(100, state.SurroundPercent) / 100.0) * 0.85;
+                string wStr = width.ToString("0.00", CultureInfo.InvariantCulture);
+                sb.AppendLine("Copy: M=0.5*L+0.5*R S=0.5*L-0.5*R");
+                sb.Append("Copy: L=M+").Append(wStr).Append("*S R=M-").Append(wStr).AppendLine("*S");
+            }
+            if (Math.Abs(state.BassDb) >= 0.05)
+            {
+                sb.Append("Filter: ON LS Fc 105 Hz Gain ")
+                  .Append(state.BassDb.ToString("0.0", CultureInfo.InvariantCulture))
+                  .AppendLine(" dB");
+            }
+            if (Math.Abs(state.VocalsDb) >= 0.05)
+            {
+                sb.Append("Filter: ON PK Fc 2200 Hz Gain ")
+                  .Append(state.VocalsDb.ToString("0.0", CultureInfo.InvariantCulture))
+                  .AppendLine(" dB Q 1.1");
+            }
+            if (Math.Abs(state.TrebleDb) >= 0.05)
+            {
+                sb.Append("Filter: ON HS Fc 6500 Hz Gain ")
+                  .Append(state.TrebleDb.ToString("0.0", CultureInfo.InvariantCulture))
+                  .AppendLine(" dB");
+            }
         }
 
-        // Nahimic-style tone controls as real biquad filters.
-        if (Math.Abs(state.BassDb) >= 0.05)
+        // 10-band Graphic EQ (in Speaker mode, zero out 32/64 Hz boosts so small drivers stay clean)
+        bool anyBand = false;
+        for (int i = 0; i < FreqBands.Length && i < state.EqBands.Length; i++)
         {
-            sb.Append("Filter: ON LS Fc 105 Hz Gain ")
-              .Append(state.BassDb.ToString("0.0", CultureInfo.InvariantCulture))
-              .AppendLine(" dB");
+            double g = (state.SpeakerMode && i < 2 && state.EqBands[i] > 0) ? 0.0 : state.EqBands[i];
+            if (Math.Abs(g) >= 0.05) { anyBand = true; break; }
         }
-        if (Math.Abs(state.VocalsDb) >= 0.05)
-        {
-            sb.Append("Filter: ON PK Fc 2200 Hz Gain ")
-              .Append(state.VocalsDb.ToString("0.0", CultureInfo.InvariantCulture))
-              .AppendLine(" dB Q 1.1");
-        }
-        if (Math.Abs(state.TrebleDb) >= 0.05)
-        {
-            sb.Append("Filter: ON HS Fc 6500 Hz Gain ")
-              .Append(state.TrebleDb.ToString("0.0", CultureInfo.InvariantCulture))
-              .AppendLine(" dB");
-        }
-
-        bool anyBand = state.EqBands.Any(g => Math.Abs(g) >= 0.05);
         if (anyBand)
         {
             sb.Append("GraphicEQ:");
             for (int i = 0; i < FreqBands.Length && i < state.EqBands.Length; i++)
             {
+                double g = (state.SpeakerMode && i < 2 && state.EqBands[i] > 0) ? 0.0 : state.EqBands[i];
                 if (i > 0) sb.Append(';');
                 sb.Append(' ')
                   .Append(FreqBands[i].ToString(CultureInfo.InvariantCulture))
                   .Append(' ')
-                  .Append(state.EqBands[i].ToString("0.0", CultureInfo.InvariantCulture));
+                  .Append(g.ToString("0.0", CultureInfo.InvariantCulture));
             }
             sb.AppendLine();
+        }
+
+        // Optional brickwall limiter / Volume Stabilizer if LoudMax VST2 is installed.
+        string loudMax = FindLoudMaxPath();
+        if (!string.IsNullOrEmpty(loudMax))
+        {
+            sb.Append("VSTPlugin: Library \"").Append(loudMax).AppendLine("\"");
         }
 
         return sb.ToString();
@@ -235,22 +302,51 @@ internal static class AudioDisplayControls
             string mainCfg = Path.Combine(EqApoConfigDir, "config.txt");
             if (File.Exists(mainCfg))
             {
-                string existing = File.ReadAllText(mainCfg, Encoding.UTF8);
-                if (existing.IndexOf(EqIncludeFile, StringComparison.OrdinalIgnoreCase) < 0)
+                string[] lines = File.ReadAllLines(mainCfg, Encoding.UTF8);
+                bool hasInclude = false;
+                List<string> cleaned = new(lines.Length + 1);
+                foreach (string line in lines)
                 {
-                    string updated = existing.TrimEnd() + Environment.NewLine + IncludeDirective + Environment.NewLine;
-                    File.WriteAllText(mainCfg, updated, utf8NoBom);
+                    string trim = line.Trim();
+                    // Strip Equalizer APO's default sample attenuation and 20 Hz boost
+                    // so our Audio Studio presets don't get cut by -6 dB or muddied.
+                    if (string.Equals(trim, "Preamp: -6 dB", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(trim, "Include: example.txt", StringComparison.OrdinalIgnoreCase) ||
+                        trim.StartsWith("GraphicEQ: 25 0; 40 0;", StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+                    if (trim.IndexOf(EqIncludeFile, StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        hasInclude = true;
+                    }
+                    cleaned.Add(line);
                 }
+                if (!hasInclude)
+                {
+                    cleaned.Add(IncludeDirective);
+                }
+                File.WriteAllText(mainCfg, string.Join(Environment.NewLine, cleaned) + Environment.NewLine, utf8NoBom);
             }
             else
             {
                 File.WriteAllText(mainCfg, IncludeDirective + Environment.NewLine, utf8NoBom);
             }
 
+            if (!state.Enabled)
+            {
+                return new DeviceToggleResult
+                {
+                    Success = true,
+                    Message = "BYPASSED (RAW AUDIO)",
+                };
+            }
+
+            string mode = state.SpeakerMode ? "SPK" : "HP";
             return new DeviceToggleResult
             {
                 Success = true,
-                Message = $"LIVE • {state.PresetName}",
+                Message = $"LIVE [{mode}] • {state.PresetName}",
             };
         }
         catch (Exception ex)
@@ -262,7 +358,7 @@ internal static class AudioDisplayControls
     public static AudioStudioState LoadState()
     {
         AudioStudioState state = new();
-        state.ApplyPreset(Presets[1]); // default: Music • Dynamic
+        state.ApplyPreset(Presets[1]); // default: GF63 • Punch
 
         if (!File.Exists(StateFilePath))
         {
@@ -280,6 +376,14 @@ internal static class AudioDisplayControls
 
                 switch (key)
                 {
+                    case "Enabled":
+                        state.Enabled = !string.Equals(val, "0", StringComparison.Ordinal) &&
+                            !string.Equals(val, "false", StringComparison.OrdinalIgnoreCase);
+                        break;
+                    case "SpeakerMode":
+                        state.SpeakerMode = !string.Equals(val, "0", StringComparison.Ordinal) &&
+                            !string.Equals(val, "false", StringComparison.OrdinalIgnoreCase);
+                        break;
                     case "Preset":
                         state.PresetName = val;
                         break;
@@ -335,6 +439,8 @@ internal static class AudioDisplayControls
             string eqStr = string.Join(",", state.EqBands.Select(g => g.ToString("0.0", CultureInfo.InvariantCulture)));
             string[] lines =
             [
+                $"Enabled={(state.Enabled ? "1" : "0")}",
+                $"SpeakerMode={(state.SpeakerMode ? "1" : "0")}",
                 $"Preset={state.PresetName}",
                 $"VolumeBoost={state.VolumeBoostDb.ToString("0.0", CultureInfo.InvariantCulture)}",
                 $"Bass={state.BassDb.ToString("0.0", CultureInfo.InvariantCulture)}",
