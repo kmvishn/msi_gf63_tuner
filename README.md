@@ -29,7 +29,7 @@ A lightweight, high-performance fan control, hardware tuning, system optimizatio
 
 ## Key Highlights
 
-* **Single Standalone Executable (`msi_gf63_tuner.exe`):** No loose companion DLLs, no extra EXEs, and no separate background Windows service needed. All dependencies and the embedded fan engine are ILRepacked into a 2.46 MB portable executable (2.91 MB Inno Setup installer, 1.40 MB standalone ZIP).
+* **Single Standalone Executable (`msi_gf63_tuner.exe`):** No loose companion DLLs, no extra EXEs, and no separate background Windows service needed. All dependencies and the embedded fan engine are ILRepacked into a ~2.61 MB portable executable (~1.47 MB standalone ZIP).
 * **100% Driverless ACPI Control (WMI2):** Talks to the Embedded Controller through MSI's native `MSI_ACPI` WMI interface (`root\WMI`). Zero kernel drivers (`WinRing0.sys` / `RTCore64.sys`), so Windows Defender and anti-cheat stay clean.
 * **Zero-Injection ETW FPS & 1% Low Telemetry:** Tracks live foreground application **Average FPS**, **1% Low FPS**, and **Peak FPS** directly via native Windows ETW Present events (`Microsoft-Windows-DXGI` / `D3D9`) with zero RTSS/DLL hooking.
 * **Low-Overhead Sensor Engine (`8-13 ms` Steady-State):**
@@ -99,14 +99,14 @@ Requires the **.NET SDK** targeting `.NET Framework 4.8`:
 .\build.ps1
 
 # Or full solution Release build
-dotnet build YAMDCC.sln -c Release -p:Platform="Any CPU"
+dotnet build MSI-GF63-Tuner.sln -c Release -p:Platform="Any CPU"
 
 # Deploy (Administrator PowerShell)
 .\deploy.ps1
 ```
 
 Compiled standalone executable output:
-`YAMDCC.ConfigEditor\bin\Release\net48\msi_gf63_tuner.exe`
+`MsiGf63Tuner.App\bin\Release\net48\msi_gf63_tuner.exe`
 
 ---
 

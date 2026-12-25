@@ -17,22 +17,22 @@ if (-not (Test-Path $dotnet)) {
 
 Push-Location $root
 try {
-    if ($Restore -or -not (Test-Path "YAMDCC.ConfigEditor\obj\project.assets.json")) {
+    if ($Restore -or -not (Test-Path "MsiGf63Tuner.App\obj\project.assets.json")) {
         Write-Host "[1/3] Restoring solution packages..." -ForegroundColor Cyan
-        & $dotnet restore YAMDCC.sln --force-evaluate
+        & $dotnet restore MSI-GF63-Tuner.sln --force-evaluate
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     }
 
     if ($Full) {
         Write-Host "[2/3] Building full solution (Release, Any CPU)..." -ForegroundColor Cyan
-        & $dotnet build YAMDCC.sln -c Release -p:Platform="Any CPU" --no-restore -m
+        & $dotnet build MSI-GF63-Tuner.sln -c Release -p:Platform="Any CPU" --no-restore -m
     } else {
         Write-Host "[2/3] Building single-binary suite (Release)..." -ForegroundColor Cyan
-        & $dotnet build "YAMDCC.ConfigEditor\YAMDCC.ConfigEditor.csproj" -c Release --no-restore -m
+        & $dotnet build "MsiGf63Tuner.App\MsiGf63Tuner.App.csproj" -c Release --no-restore -m
     }
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-    $outDir = Join-Path $root "YAMDCC.ConfigEditor\bin\Release\net48"
+    $outDir = Join-Path $root "MsiGf63Tuner.App\bin\Release\net48"
     $exe = Join-Path $outDir "msi_gf63_tuner.exe"
     $cfg = Join-Path $outDir "msi_gf63_tuner.exe.config"
     if (-not (Test-Path $exe)) {

@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <PropertyGroup>
+        <AllowUnsafeBlocks>True</AllowUnsafeBlocks>
+        <AssemblyTitle>MSI GF63 Tuner EC library</AssemblyTitle>
+        <OutputType>Library</OutputType>
+        <Title>MSI GF63 Tuner EC library</Title>
+    </PropertyGroup>
+    <ItemGroup>
+        <Reference Include="System.ServiceProcess"/>
+    </ItemGroup>
+    <!--
+        Keep the legacy WinRing0 driver binaries in the repository for the
+        optional Ring0 backend, but never copy them to build outputs. The
+        GF63 release is driverless (WMI2), and shipping the driver makes
+        Windows Defender flag the package.
+    -->
+    <ItemGroup>
+        <None Update="WinRing0.sys">
+            <CopyToOutputDirectory>Never</CopyToOutputDirectory>
+        </None>
+        <None Update="WinRing0x64.sys">
+            <CopyToOutputDirectory>Never</CopyToOutputDirectory>
+        </None>
+    </ItemGroup>
+</Project>

@@ -12,7 +12,7 @@ if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdenti
 
 $ErrorActionPreference = 'Continue'
 $modulesRoot = "C:\ProgramData\A-Volute\A-Volute.Nahimic\Modules"
-$backupPath = "C:\ProgramData\Sparronator9999\YAMDCC\nahimic_debloat_backup.json"
+$backupPath = "C:\ProgramData\kmvishn\msi_gf63_tuner\nahimic_debloat_backup.json"
 
 # Standalone non-audio bloat & DXGI/input hook daemon DLLs only.
 # Core APO4 / RPC / ProductInfo / SharedMemory / AudioDevProps2 DLLs stay untouched.

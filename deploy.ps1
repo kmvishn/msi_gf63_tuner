@@ -8,9 +8,9 @@ if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdenti
 $ErrorActionPreference = 'Continue'
 $target = "C:\Program Files\kmvishn\msi_gf63_tuner"
 
-if (Test-Path "$PSScriptRoot\YAMDCC.ConfigEditor") {
+if (Test-Path "$PSScriptRoot\MsiGf63Tuner.App") {
     $sourceBase = $PSScriptRoot
-} elseif (Test-Path "$PSScriptRoot\msi_gf63_tuner\YAMDCC.ConfigEditor") {
+} elseif (Test-Path "$PSScriptRoot\msi_gf63_tuner\MsiGf63Tuner.App") {
     $sourceBase = Join-Path $PSScriptRoot "msi_gf63_tuner"
 } else {
     $sourceBase = $PSScriptRoot
@@ -100,9 +100,9 @@ Get-ChildItem -Path $target -Filter "*.dll" -File -ErrorAction SilentlyContinue 
 
 # 5. Deploy standalone single binary, config, and icon
 Write-Host "[4/7] Deploying standalone binary suite..." -ForegroundColor Cyan
-$binSrc = Join-Path $sourceBase "YAMDCC.ConfigEditor\bin\Release\net48\msi_gf63_tuner.exe"
-$cfgSrc = Join-Path $sourceBase "YAMDCC.ConfigEditor\bin\Release\net48\msi_gf63_tuner.exe.config"
-$icoSrc = Join-Path $sourceBase "YAMDCC.ConfigEditor\fan.ico"
+$binSrc = Join-Path $sourceBase "MsiGf63Tuner.App\bin\Release\net48\msi_gf63_tuner.exe"
+$cfgSrc = Join-Path $sourceBase "MsiGf63Tuner.App\bin\Release\net48\msi_gf63_tuner.exe.config"
+$icoSrc = Join-Path $sourceBase "MsiGf63Tuner.App\fan.ico"
 
 if (-not (Test-Path $binSrc)) {
     Write-Host "  [FAIL] Binary not found at $binSrc! Please run dotnet build first." -ForegroundColor Red
@@ -148,7 +148,7 @@ if (Test-Path $icoSrc) {
 # 6. Configure ProgramData (5-profile suite and driverless WMI2 mode)
 Write-Host "[5/7] Configuring unified 5-profile performance matrix in ProgramData..." -ForegroundColor Cyan
 $profSrc = Join-Path $sourceBase "Configs-V2\MSI-Thin-GF63-12HW.xml"
-$profDst = "C:\ProgramData\Sparronator9999\YAMDCC\CurrentConfigV2.xml"
+$profDst = "C:\ProgramData\kmvishn\msi_gf63_tuner\CurrentConfigV2.xml"
 $profDir = [System.IO.Path]::GetDirectoryName($profDst)
 if (-not (Test-Path $profDir)) {
     New-Item -ItemType Directory -Path $profDir -Force | Out-Null
