@@ -99,7 +99,7 @@ internal sealed partial class MainForm : Form
     private long _lastPingMs = -1;
     private string _prevNetRx = "", _prevNetTx = "", _prevNetLink = "", _prevNetTip = "", _prevNetPing = "";
     private int _cpuLoadPct, _ramLoadPct, _fanSpeedPct, _batLoadPct;
-    private int _lastFanRpm, _maxFanRpm = 5700;
+    private int _lastFanRpm, _maxFanRpm = 5700, _lastCpuTempC, _lastGpuTempC;
     private bool _hasFanRpm;
     private byte _lastCpuFanTarget, _lastGpuFanTarget;
     private string _prevFanTip = "";
@@ -242,6 +242,16 @@ internal sealed partial class MainForm : Form
     private Action _refreshHwPowerUi;
     private ToolStripMenuItem _tmiTrayDgpu, _tmiTrayHz, _tmiTrayBattery, _tmiTrayOverlay;
     private Label _lblHwBatHealth;
+
+    // --- v3.1 Gaming Mode, Background Calm, Auto-Game & Thermal Timeline ---
+    private GamingSuiteSettings _gamingSettings = new();
+    private readonly GamingModeSnapshot _gamingSnap = new();
+    private readonly BackgroundCalmController _bgCalm = new();
+    private readonly ThermalTimelineRecorder _thermalTimeline = new();
+    private ToolStripMenuItem _tmiTrayGaming;
+    private Button _btnGamingMode;
+    private DateTime _lastGamingPollUtc = DateTime.MinValue;
+    private string _autoMatchedGameExe;
     #endregion
     #endregion
 
@@ -281,6 +291,7 @@ internal sealed partial class MainForm : Form
         // Apply modern tab styling first so per-tab padding below is preserved
         ModernTheme.StyleModernTabs(tcMain);
         _dispPowerSettings = DisplayPowerControls.LoadSettings();
+        _gamingSettings = GamingSuiteControls.LoadSettings();
         _batHealth = DisplayPowerControls.QueryBatteryHealth();
         _lastBatHealthUtc = DateTime.UtcNow;
 
@@ -516,6 +527,8 @@ internal sealed partial class MainForm : Form
         _hdrLaserBrush = null;
         Overlay?.Close();
         Sensors?.Dispose();
+        GamingSuiteControls.SetKeepAwake(false);
+        _bgCalm.RestoreAll();
         // Disable Full Blast if it was enabled while the program
         // was running and the user wants it disabled on exit:
         if (chkFullBlast.Checked && CommonConfig.GetDisableFBOnExit())
@@ -586,6 +599,8 @@ internal sealed partial class MainForm : Form
                             : gpuTemp;
                         lblTempC.Text = $"{cpuTemp}°C";
                         lblTempG.Text = $"{shownGpuTemp}°C";
+                        _lastCpuTempC = cpuTemp;
+                        _lastGpuTempC = shownGpuTemp;
                         string rpmStr = lblRPM1 != null && !string.IsNullOrEmpty(lblRPM1.Text) && lblRPM1.Text != "0 RPM"
                             ? $" • {lblRPM1.Text}"
                             : "";
@@ -3028,6 +3043,32 @@ internal sealed partial class MainForm : Form
                 RefreshDeviceControlsAsync();
             }
         }
+        if ((DateTime.UtcNow - _lastGamingPollUtc).TotalSeconds >= 2)
+        {
+            _lastGamingPollUtc = DateTime.UtcNow;
+            double totalW = _lastSnapshot?.BatteryWatts ?? 0.0;
+            _thermalTimeline.Add(_lastCpuTempC, _lastGpuTempC, totalW, _lastFanRpm);
+
+            if (_gamingSettings.AutoGameRuleEnabled)
+            {
+                string runningExe = GamingSuiteControls.DetectRunningGameExe(_gamingSettings.GameExes);
+                if (!string.IsNullOrEmpty(runningExe) && _autoMatchedGameExe is null && !_gamingSnap.Active)
+                {
+                    _autoMatchedGameExe = runningExe;
+                    ToggleGamingMode(true, $"AUTO-GAME: {runningExe}");
+                }
+                else if (string.IsNullOrEmpty(runningExe) && _autoMatchedGameExe is not null)
+                {
+                    _autoMatchedGameExe = null;
+                    if (_gamingSnap.Active)
+                    {
+                        ToggleGamingMode(false, "GAME CLOSED • RESTORED");
+                    }
+                }
+            }
+
+            _bgCalm.Tick(_gamingSnap.Active && _gamingSettings.BackgroundCalmEnabled, _autoMatchedGameExe);
+        }
     }
 
     private void TriggerBackgroundSensorRead(bool force = false)
@@ -4572,16 +4613,16 @@ internal sealed partial class MainForm : Form
         TableLayoutPanel powerGrid = new()
         {
             ColumnCount = 2,
-            RowCount = 4,
+            RowCount = 5,
             Padding = new Padding(0),
             Margin = new Padding(0),
             BackColor = Color.Transparent,
         };
         powerGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(195)));
         powerGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        for (int r = 0; r < 4; r++)
+        for (int r = 0; r < 5; r++)
         {
-            powerGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 25F));
+            powerGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 20F));
         }
 
         Label MakePowerCaption(string txt) => new()
@@ -4657,6 +4698,10 @@ internal sealed partial class MainForm : Form
             btnRate.Click += (s, e) =>
             {
                 DeviceToggleResult res = DisplayPowerControls.SetRefreshRateHz(targetRate);
+                if (res.Success && Overlay is not null && !Overlay.IsDisposed)
+                {
+                    Overlay.SetCorner(CommonConfig.GetOverlayCorner());
+                }
                 RefreshHzButtons();
                 lblHzState.Text = res.Success ? $"Active: {targetRate} Hz" : res.Message;
                 lblHzState.ForeColor = res.Success ? Color.FromArgb(0x3E, 0xE6, 0xA0) : ModernTheme.CyberEmber;
@@ -4709,6 +4754,13 @@ internal sealed partial class MainForm : Form
         {
             cboBoost.Items.Add(bm);
         }
+        ttMain.SetToolTip(cboBoost,
+            "Intel Turbo Boost Mode (Windows / powrprof.dll — instant, no EC write):\n" +
+            "• Disabled — locks CPU to base clock (coolest, quietest, longest battery)\n" +
+            "• Enabled — standard Windows turbo boosting\n" +
+            "• Aggressive — ramps to max turbo immediately (best for gaming)\n" +
+            "• Efficient Enabled — turbos only when workload justifies power\n" +
+            "• Efficient Aggressive — balanced fast response without needless spikes");
 
         Label lblCpuState = new()
         {
@@ -4718,6 +4770,11 @@ internal sealed partial class MainForm : Form
             ForeColor = ModernTheme.TextMuted,
             Margin = new Padding(0, S(6), 0, 0),
         };
+        ttMain.SetToolTip(lblCpuState,
+            "Live Intel Speed Shift EPP for the active power source (AC or DC):\n" +
+            "• Format: P-core EPP / E-core EPP (range 0–100)\n" +
+            "• Lower (0–25) = faster clocks & max performance\n" +
+            "• Higher (70–100) = favors E-cores, cooler & longer battery life");
 
         void RefreshCpuUi()
         {
@@ -4731,7 +4788,8 @@ internal sealed partial class MainForm : Form
                     {
                         cboBoost.SelectedIndex = snap.BoostMode;
                     }
-                    lblCpuState.Text = $"{(snap.IsAc ? "AC" : "DC")}: EPP {snap.PCoreEpp}/{snap.ECoreEpp}";
+                    string ovTag = string.IsNullOrEmpty(snap.OverlayLabel) ? "" : $" • {snap.OverlayLabel}";
+                    lblCpuState.Text = $"{(snap.IsAc ? "AC" : "DC")}: EPP {snap.PCoreEpp}/{snap.ECoreEpp}{ovTag}";
                     lblCpuState.ForeColor = snap.BoostMode == 0 ? Color.FromArgb(0x3E, 0xE6, 0xA0) : ModernTheme.TextSecondary;
                 }
                 else
@@ -4745,22 +4803,35 @@ internal sealed partial class MainForm : Form
             }
         }
 
-        (string Label, int PEpp, int EEpp, int Boost, string Tip)[] cpuPresets =
+        (string Label, int PEpp, int EEpp, int Boost, Guid Overlay, string Tip)[] cpuPresets =
         [
-            ("ECO",  75, 85, 0, "P-EPP 75 / E-EPP 85 / Boost OFF (cool, silent browsing & battery)"),
-            ("BAL",  40, 60, 4, "P-EPP 40 / E-EPP 60 / Efficient Aggressive"),
-            ("GAME", 10, 25, 2, "P-EPP 10 / E-EPP 25 / Aggressive Turbo Boost"),
+            ("ECO",  75, 85, 0, DisplayPowerControls.OverlayBestEfficiency,
+                "ECO Preset — Cool, Silent & Max Battery:\n" +
+                "• Win11 Power Mode: Best Power Efficiency\n" +
+                "• P-core EPP: 75 | E-core EPP: 85 (prefers E-cores)\n" +
+                "• Turbo Boost: Disabled (stops heat & fan spikes while browsing)"),
+            ("BAL",  40, 60, 4, DisplayPowerControls.OverlayBalanced,
+                "BAL Preset — Everyday Responsiveness:\n" +
+                "• Win11 Power Mode: Balanced\n" +
+                "• P-core EPP: 40 | E-core EPP: 60\n" +
+                "• Turbo Boost: Efficient Aggressive (snappy without wasting idle power)"),
+            ("GAME", 10, 25, 2, DisplayPowerControls.OverlayBestPerformance,
+                "GAME Preset — Peak Performance:\n" +
+                "• Win11 Power Mode: Best Performance\n" +
+                "• P-core EPP: 10 | E-core EPP: 25 (fast P-core ramp-up)\n" +
+                "• Turbo Boost: Aggressive (max sustained gaming FPS / responsiveness)"),
         ];
-        foreach (var (label, pEpp, eEpp, boost, tip) in cpuPresets)
+        foreach (var (label, pEpp, eEpp, boost, overlay, tip) in cpuPresets)
         {
             int lp = pEpp, le = eEpp, lb = boost;
+            Guid lov = overlay;
             Button btnCpu = ModernTheme.CreateButton(label, label == "BAL", S(48), S(24));
             btnCpu.Font = new Font("Consolas", 7.3F, FontStyle.Bold);
             btnCpu.Margin = new Padding(0, S(1), S(4), 0);
             ttMain.SetToolTip(btnCpu, tip);
             btnCpu.Click += (s, e) =>
             {
-                DeviceToggleResult res = DisplayPowerControls.SetCpuPower(lp, le, lb);
+                DeviceToggleResult res = DisplayPowerControls.SetCpuPower(lp, le, lb, overlayOverride: lov);
                 RefreshCpuUi();
                 if (!res.Success)
                 {
@@ -4851,14 +4922,97 @@ internal sealed partial class MainForm : Form
         flwMpo.Controls.Add(btnMpo);
         flwMpo.Controls.Add(lblMpoState);
 
+        // Row 4: v3.1 Gaming Mode Macro, Background Calm, Auto-Game & System Readiness
+        FlowLayoutPanel flwSuite = new()
+        {
+            AutoSize = true,
+            Anchor = AnchorStyles.Left,
+            FlowDirection = FlowDirection.LeftToRight,
+            WrapContents = false,
+            Margin = new Padding(0),
+            BackColor = Color.Transparent,
+        };
+
+        _btnGamingMode = ModernTheme.CreateButton("GAMING MODE", true, S(112), S(24));
+        _btnGamingMode.Font = new Font("Consolas", 7.3F, FontStyle.Bold);
+        _btnGamingMode.Margin = new Padding(0, S(1), S(8), 0);
+        ttMain.SetToolTip(_btnGamingMode,
+            "1-Click Gaming Mode (RedMagic/LLT style):\n" +
+            "• Unlocks Arc A370M • Switches to 144 Hz • GAME (Best Perf + EPP 10/25 + Aggressive)\n" +
+            "• Sets Performance Fan Profile • Enables Keep-Awake\n" +
+            "Click again to cleanly restore your exact prior state.");
+        _btnGamingMode.Click += (s, e) => ToggleGamingMode(!_gamingSnap.Active);
+
+        DarkCheckBox chkBgCalm = new()
+        {
+            Text = "Bg Calm",
+            AutoSize = true,
+            Checked = _gamingSettings.BackgroundCalmEnabled,
+            Font = new Font("Segoe UI", 8F, FontStyle.Bold),
+            ForeColor = ModernTheme.TextSecondary,
+            BackColor = cardSurface,
+            Margin = new Padding(0, S(4), S(8), 0),
+        };
+        ttMain.SetToolTip(chkBgCalm,
+            "Opt-in Mini-ProBalance while Gaming Mode is active:\n" +
+            "Never kills apps. Lowers heavy (>12% CPU) background hogs to BelowNormal\n" +
+            "and pins them to i5-12500H E-cores. Restores everything on exit.");
+        chkBgCalm.CheckedChanged += (s, e) =>
+        {
+            _gamingSettings.BackgroundCalmEnabled = chkBgCalm.Checked;
+            GamingSuiteControls.SaveSettings(_gamingSettings);
+            if (!chkBgCalm.Checked) _bgCalm.RestoreAll();
+        };
+
+        DarkCheckBox chkAutoGame = new()
+        {
+            Text = "Auto-Game",
+            AutoSize = true,
+            Checked = _gamingSettings.AutoGameRuleEnabled,
+            Font = new Font("Segoe UI", 8F, FontStyle.Bold),
+            ForeColor = ModernTheme.TextSecondary,
+            BackColor = cardSurface,
+            Margin = new Padding(0, S(4), S(8), 0),
+        };
+        ttMain.SetToolTip(chkAutoGame,
+            "Opt-in per-game rule (gaming_suite.ini):\n" +
+            "Auto-enables Gaming Mode when FortniteClient-Win64-Shipping.exe launches,\n" +
+            "and restores your exact prior state when it exits.");
+        chkAutoGame.CheckedChanged += (s, e) =>
+        {
+            _gamingSettings.AutoGameRuleEnabled = chkAutoGame.Checked;
+            GamingSuiteControls.SaveSettings(_gamingSettings);
+        };
+
+        Button btnHealth = ModernTheme.CreateButton("HEALTH", false, S(68), S(24));
+        btnHealth.Font = new Font("Consolas", 7.3F, FontStyle.Bold);
+        btnHealth.Margin = new Padding(0, S(1), 0, 0);
+        ttMain.SetToolTip(btnHealth,
+            "Open CapFrameX-style System Readiness check + rolling Thermal Guardian timeline\n" +
+            "with 1-click Copy Markdown Report.");
+        btnHealth.Click += (s, e) => ShowSystemReadinessPopup(btnHealth);
+
+        flwSuite.Controls.Add(_btnGamingMode);
+        flwSuite.Controls.Add(chkBgCalm);
+        flwSuite.Controls.Add(chkAutoGame);
+        flwSuite.Controls.Add(btnHealth);
+
+        Label lblCpuCaption = MakePowerCaption("Hybrid CPU (EPP / Boost):");
+        ttMain.SetToolTip(lblCpuCaption,
+            "Controls Windows / Intel Speed Shift settings for the active AC or DC power slot.\n" +
+            "Works independently of your Fan Profile & MSI EC mode (instant, zero reboot).\n" +
+            "• EPP (0–100): Energy Performance Preference (0 = max speed, 100 = max efficiency)\n" +
+            "• Boost: controls whether i5-12500H Turbo Boost is allowed to engage.");
         powerGrid.Controls.Add(MakePowerCaption("Global Performance Profile:"), 0, 0);
         powerGrid.Controls.Add(cboPerfMode, 1, 0);
         powerGrid.Controls.Add(MakePowerCaption("Display Refresh Rate:"), 0, 1);
         powerGrid.Controls.Add(flwHz, 1, 1);
-        powerGrid.Controls.Add(MakePowerCaption("Hybrid CPU (EPP / Boost):"), 0, 2);
+        powerGrid.Controls.Add(lblCpuCaption, 0, 2);
         powerGrid.Controls.Add(flwCpu, 1, 2);
         powerGrid.Controls.Add(MakePowerCaption("Display Compositor (MPO):"), 0, 3);
         powerGrid.Controls.Add(flwMpo, 1, 3);
+        powerGrid.Controls.Add(MakePowerCaption("Gaming Suite (Macro):"), 0, 4);
+        powerGrid.Controls.Add(flwSuite, 1, 4);
 
         ModernTheme.CyberPanel powerCard = ModernTheme.CreateCyberCard(
             "SYSTEM POWER",
@@ -5034,7 +5188,11 @@ internal sealed partial class MainForm : Form
             int targetHz = line == PowerLineStatus.Offline
                 ? _dispPowerSettings.DcRefreshHz
                 : _dispPowerSettings.AcRefreshHz;
-            DisplayPowerControls.SetRefreshRateHz(targetHz);
+            DeviceToggleResult hzRes = DisplayPowerControls.SetRefreshRateHz(targetHz);
+            if (hzRes.Success && Overlay is not null && !Overlay.IsDisposed)
+            {
+                Overlay.SetCorner(CommonConfig.GetOverlayCorner());
+            }
         }
         _refreshHwPowerUi?.Invoke();
         if (_tsiAutoPowerSwitch is not null && _tsiAutoPowerSwitch.Checked)
@@ -6049,6 +6207,19 @@ internal sealed partial class MainForm : Form
                 }
                 SetDevCtrlStatus(res.Message,
                     enterEco ? Color.FromArgb(0x3E, 0xE6, 0xA0) : Color.FromArgb(0xFF, 0x6E, 0x8A));
+                if (!enterEco)
+                {
+                    // Non-intrusive reminder when unlocking for gaming while display/CPU are still capped.
+                    List<string> tips = [];
+                    int curHz = DisplayPowerControls.GetCurrentRefreshRateHz();
+                    if (curHz > 0 && curHz < 120) tips.Add($"{curHz} Hz");
+                    CpuPowerSnapshot cpu = DisplayPowerControls.QueryCpuPower();
+                    if (cpu.Available && cpu.BoostMode == 0) tips.Add("Boost OFF");
+                    if (tips.Count > 0)
+                    {
+                        ProfileOsdToast.ShowToast($"dGPU UNLOCKED (tip: {string.Join(" • ", tips)})");
+                    }
+                }
                 await Task.Delay(500);
             }
             else
@@ -6385,6 +6556,9 @@ internal sealed partial class MainForm : Form
         tmiTrayProfiles = new ToolStripMenuItem("Fan Profile");
         cmsTray.Items.Add(tmiTrayProfiles);
 
+        _tmiTrayGaming = new ToolStripMenuItem("Gaming Mode (1-Click)", null, (s, e) => ToggleGamingMode(!_gamingSnap.Active));
+        cmsTray.Items.Add(_tmiTrayGaming);
+
         _tmiTrayDgpu = new ToolStripMenuItem("dGPU: ...", null, (s, e) => OnToggleDgpuClicked(this, EventArgs.Empty));
         cmsTray.Items.Add(_tmiTrayDgpu);
 
@@ -6464,6 +6638,11 @@ internal sealed partial class MainForm : Form
         {
             _tmiTrayOverlay.Checked = tsiOverlay?.Checked ?? false;
         }
+        if (_tmiTrayGaming is not null)
+        {
+            _tmiTrayGaming.Checked = _gamingSnap.Active;
+            _tmiTrayGaming.Text = _gamingSnap.Active ? "Exit Gaming Mode (Restore)" : "Gaming Mode (1-Click)";
+        }
 
         if (_tmiTrayDgpu is not null)
         {
@@ -6503,6 +6682,10 @@ internal sealed partial class MainForm : Form
                 ToolStripMenuItem item = new($"{r} Hz", null, (s, e) =>
                 {
                     DeviceToggleResult res = DisplayPowerControls.SetRefreshRateHz(target);
+                    if (res.Success && Overlay is not null && !Overlay.IsDisposed)
+                    {
+                        Overlay.SetCorner(CommonConfig.GetOverlayCorner());
+                    }
                     _refreshHwPowerUi?.Invoke();
                     ProfileOsdToast.ShowToast(res.Success ? $"DISPLAY: {target} Hz" : res.Message);
                 })
@@ -6600,6 +6783,136 @@ internal sealed partial class MainForm : Form
 
         pop.Closed += (s, ev) => BeginInvoke(new Action(() => pop.Dispose()));
         pop.Show(_lblDevCtrlMsg, new Point(0, _lblDevCtrlMsg.Height + 2));
+    }
+
+    private async void ToggleGamingMode(bool enable, string toastOverride = null)
+    {
+        if (enable && !_gamingSnap.Active)
+        {
+            CpuPowerSnapshot curCpu = DisplayPowerControls.QueryCpuPower();
+            Guid priorOv = DisplayPowerControls.OverlayBalanced;
+            if (string.Equals(curCpu.OverlayLabel, "Eff", StringComparison.Ordinal)) priorOv = DisplayPowerControls.OverlayBestEfficiency;
+            else if (string.Equals(curCpu.OverlayLabel, "Perf", StringComparison.Ordinal)) priorOv = DisplayPowerControls.OverlayBestPerformance;
+
+            _gamingSnap.Active = true;
+            _gamingSnap.WasEcoMode = _ecoModeActive;
+            _gamingSnap.PriorHz = DisplayPowerControls.GetCurrentRefreshRateHz();
+            _gamingSnap.PriorPCoreEpp = curCpu.PCoreEpp;
+            _gamingSnap.PriorECoreEpp = curCpu.ECoreEpp;
+            _gamingSnap.PriorBoostMode = curCpu.BoostMode;
+            _gamingSnap.PriorOverlay = priorOv;
+            _gamingSnap.PriorFanProfIdx = cboProfSel.SelectedIndex;
+
+            if (_ecoModeActive)
+            {
+                DeviceToggleResult unlockRes = await DeviceControls.DisableEcoModeAsync();
+                if (unlockRes.Success)
+                {
+                    _ecoModeActive = false;
+                    if (Sensors is not null) Sensors.DiscreteGpuDisabled = false;
+                }
+            }
+
+            DisplayPowerControls.SetRefreshRateHz(144);
+            if (Overlay is not null && !Overlay.IsDisposed) Overlay.SetCorner(CommonConfig.GetOverlayCorner());
+            DisplayPowerControls.SetCpuPower(10, 25, 2, overlayOverride: DisplayPowerControls.OverlayBestPerformance);
+
+            int perfIdx = FindProfileIndex("Performance");
+            if (perfIdx >= 0 && perfIdx < cboProfSel.Items.Count)
+            {
+                cboProfSel.SelectedIndex = perfIdx;
+                ApplyConf(this, EventArgs.Empty);
+            }
+
+            GamingSuiteControls.SetKeepAwake(true);
+            if (_btnGamingMode is not null) _btnGamingMode.Text = "EXIT GAMING";
+            _refreshHwPowerUi?.Invoke();
+            RefreshDeviceControlsAsync(force: true);
+            ProfileOsdToast.ShowToast(toastOverride ?? "GAMING MODE: ACTIVE (144Hz • dGPU • GAME)");
+        }
+        else if (!enable && _gamingSnap.Active)
+        {
+            _gamingSnap.Active = false;
+            GamingSuiteControls.SetKeepAwake(false);
+            _bgCalm.RestoreAll();
+
+            if (_gamingSnap.PriorHz > 0)
+            {
+                DisplayPowerControls.SetRefreshRateHz(_gamingSnap.PriorHz);
+                if (Overlay is not null && !Overlay.IsDisposed) Overlay.SetCorner(CommonConfig.GetOverlayCorner());
+            }
+            DisplayPowerControls.SetCpuPower(
+                _gamingSnap.PriorPCoreEpp,
+                _gamingSnap.PriorECoreEpp,
+                _gamingSnap.PriorBoostMode,
+                overlayOverride: _gamingSnap.PriorOverlay);
+
+            if (_gamingSnap.PriorFanProfIdx >= 0 && _gamingSnap.PriorFanProfIdx < cboProfSel.Items.Count)
+            {
+                cboProfSel.SelectedIndex = _gamingSnap.PriorFanProfIdx;
+                ApplyConf(this, EventArgs.Empty);
+            }
+
+            if (_gamingSnap.WasEcoMode && !_ecoModeActive && _dgpuState is { Found: true })
+            {
+                DeviceToggleResult parkRes = await DeviceControls.EnableEcoModeAsync(
+                    GetDiscreteLuid(), _dgpuState, GetKnownDiscreteDeviceIds());
+                if (parkRes.Success)
+                {
+                    _ecoModeActive = true;
+                    if (Sensors is not null) Sensors.DiscreteGpuDisabled = true;
+                }
+            }
+
+            if (_btnGamingMode is not null) _btnGamingMode.Text = "GAMING MODE";
+            _refreshHwPowerUi?.Invoke();
+            RefreshDeviceControlsAsync(force: true);
+            ProfileOsdToast.ShowToast(toastOverride ?? "GAMING MODE: EXITED (RESTORED)");
+        }
+    }
+
+    private void ShowSystemReadinessPopup(Control anchor)
+    {
+        string fanName = (Config?.CpuFan?.FanProfs != null && cboProfSel.SelectedIndex >= 0 && cboProfSel.SelectedIndex < Config.CpuFan.FanProfs.Count)
+            ? Config.CpuFan.FanProfs[cboProfSel.SelectedIndex].Name
+            : "--";
+        string ecName = cboPerfMode.SelectedItem?.ToString() ?? "--";
+
+        List<ReadinessItem> items = GamingSuiteControls.QuerySystemReadiness(
+            _ecoModeActive, _dgpuPowerChain, _batHealth, fanName, ecName);
+
+        ContextMenuStrip pop = new();
+        Theme.Apply(pop);
+        pop.Items.Add(new ToolStripMenuItem("SYSTEM READINESS (v3.1)") { Enabled = false, Font = new Font(Font, FontStyle.Bold) });
+        pop.Items.Add(new ToolStripSeparator());
+
+        foreach (ReadinessItem it in items)
+        {
+            string prefix = it.Good ? "●" : "○";
+            pop.Items.Add(new ToolStripMenuItem($"{prefix} {it.Label}: {it.Value}")
+            {
+                Enabled = false,
+                ForeColor = it.Good ? Color.FromArgb(0x3E, 0xE6, 0xA0) : Color.FromArgb(0xFF, 0xA8, 0x3A),
+            });
+        }
+
+        pop.Items.Add(new ToolStripSeparator());
+        pop.Items.Add(new ToolStripMenuItem($"Bg Calm: {_bgCalm.CalmedCount} calmed | E-core 0x{_bgCalm.ECoreMask.ToInt64():X}") { Enabled = false });
+        pop.Items.Add(new ToolStripMenuItem($"Thermal Timeline: {_thermalTimeline.Count} samples") { Enabled = false });
+        pop.Items.Add(new ToolStripSeparator());
+        pop.Items.Add(new ToolStripMenuItem("Copy Markdown Report", null, (s, ev) =>
+        {
+            try
+            {
+                string md = GamingSuiteControls.FormatMarkdownReport(items, _thermalTimeline, _bgCalm.CalmedCount, _bgCalm.ECoreMask);
+                Clipboard.SetText(md);
+                ProfileOsdToast.ShowToast("READINESS REPORT COPIED");
+            }
+            catch { }
+        }));
+
+        pop.Closed += (s, ev) => BeginInvoke(new Action(() => pop.Dispose()));
+        pop.Show(anchor, new Point(0, anchor.Height + 2));
     }
 
     private void HideToTray()

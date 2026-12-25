@@ -43,6 +43,7 @@ internal sealed class CpuPowerSnapshot
     public int PCoreEpp { get; set; }
     public int ECoreEpp { get; set; }
     public int BoostMode { get; set; } // 0=Disabled, 1=Enabled, 2=Aggressive, 3=Eff.En, 4=Eff.Aggr
+    public string OverlayLabel { get; set; } = "";
 }
 
 internal sealed class DisplayPowerSettings
@@ -69,6 +70,11 @@ internal static class DisplayPowerControls
     private static readonly Guid PERFEPP = new("36687f9e-e3a5-4dbf-b1dc-15eb381c6863");
     private static readonly Guid PERFEPP1 = new("36687f9e-e3a5-4dbf-b1dc-15eb381c6864");
     private static readonly Guid PERFBOOSTMODE = new("be337238-0d82-4146-a960-4f3749d470c7");
+
+    // Windows 11 Power Mode overlay GUIDs (match Settings > System > Power & Battery)
+    public static readonly Guid OverlayBestEfficiency = new("961cc777-2547-4f9d-8174-7d86181b8a7a");
+    public static readonly Guid OverlayBalanced = Guid.Empty;
+    public static readonly Guid OverlayBestPerformance = new("ded574b5-45a0-4f42-8737-46345c09c238");
 
     private static readonly Guid GUID_DEVCLASS_BATTERY = new("72631e54-78a4-11d0-bcf7-00aa00b7b32a");
     private const uint DIGCF_PRESENT = 0x02;
@@ -199,6 +205,12 @@ internal static class DisplayPowerControls
     private static extern uint PowerSetActiveScheme(IntPtr userRootPowerKey, ref Guid schemeGuid);
 
     [DllImport("powrprof.dll")]
+    private static extern uint PowerGetEffectiveOverlayScheme(out Guid effectiveOverlayGuid);
+
+    [DllImport("powrprof.dll")]
+    private static extern uint PowerSetActiveOverlayScheme(Guid overlaySchemeGuid);
+
+    [DllImport("powrprof.dll")]
     private static extern uint PowerReadACValueIndex(
         IntPtr rootPowerKey,
         ref Guid schemeGuid,
@@ -252,6 +264,25 @@ internal static class DisplayPowerControls
         }
     }
 
+    public static string GetEffectiveOverlayLabel()
+    {
+        try
+        {
+            if (PowerGetEffectiveOverlayScheme(out Guid ov) != 0)
+            {
+                return "";
+            }
+            if (ov == OverlayBestEfficiency) return "Eff";
+            if (ov == OverlayBestPerformance) return "Perf";
+            if (ov == OverlayBalanced) return "Bal";
+            return "Custom";
+        }
+        catch
+        {
+            return "";
+        }
+    }
+
     public static CpuPowerSnapshot QueryCpuPower(bool? isAcOverride = null)
     {
         bool isAc = isAcOverride ?? (SystemInformation.PowerStatus.PowerLineStatus == PowerLineStatus.Online);
@@ -280,10 +311,16 @@ internal static class DisplayPowerControls
             PCoreEpp = (int)Math.Min(100u, ReadVal(ref eppP)),
             ECoreEpp = (int)Math.Min(100u, ReadVal(ref eppE)),
             BoostMode = (int)Math.Min((uint)(BoostModeLabels.Length - 1), ReadVal(ref boost)),
+            OverlayLabel = GetEffectiveOverlayLabel(),
         };
     }
 
-    public static DeviceToggleResult SetCpuPower(int pCoreEpp, int eCoreEpp, int boostMode, bool? isAcOverride = null)
+    public static DeviceToggleResult SetCpuPower(
+        int pCoreEpp,
+        int eCoreEpp,
+        int boostMode,
+        bool? isAcOverride = null,
+        Guid? overlayOverride = null)
     {
         bool isAc = isAcOverride ?? (SystemInformation.PowerStatus.PowerLineStatus == PowerLineStatus.Online);
         if (!TryGetActiveScheme(out Guid scheme))
@@ -294,6 +331,13 @@ internal static class DisplayPowerControls
         uint pVal = (uint)Math.Max(0, Math.Min(100, pCoreEpp));
         uint eVal = (uint)Math.Max(0, Math.Min(100, eCoreEpp));
         uint bVal = (uint)Math.Max(0, Math.Min(BoostModeLabels.Length - 1, boostMode));
+
+        // Sync Windows 11 Power Mode overlay first so it does not silently override PERFEPP.
+        if (overlayOverride.HasValue)
+        {
+            try { _ = PowerSetActiveOverlayScheme(overlayOverride.Value); }
+            catch { }
+        }
 
         Guid sub = SUB_PROCESSOR;
         Guid eppP = PERFEPP;
