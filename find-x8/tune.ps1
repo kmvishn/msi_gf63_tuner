@@ -439,7 +439,20 @@ $telemetryPackages = @(
     "com.android.traceur",                    # System Tracing logger
     "com.android.devicediagnostics",          # Device Diagnostics reporter
     "com.mediatek.gnssdebugreport",           # MediaTek GNSS/GPS debug logger
-    "com.google.android.adservices.api"       # Privacy Sandbox Ad Services
+    "com.google.android.adservices.api",      # Privacy Sandbox Ad Services
+
+    # Orphaned AI Sensing, Diagnostics, Search Pre-Indexer & Unused ML/Enterprise Modules
+    "com.oplus.gleanerservice",               # Smart Data Sensing (feeds disabled aimemory)
+    "com.oplus.qualityprotect",               # Background stability/diagnostic uploader
+    "com.oplus.tai.borderpresearch",          # Global/edge search pre-indexer
+    "com.google.android.gms.location.history",# Google Maps Timeline / Location History
+    "com.google.android.apps.work.clouddpc",  # Enterprise Work DPC (unused on personal phones)
+    "com.google.android.federatedcompute",    # On-device federated ML model training
+    "com.google.android.ondevicepersonalization.services", # Privacy Sandbox ad/ML personalization
+    "com.oplus.owkservice",                   # Background work/sync scheduler
+    "com.oplus.healthservice",                # Stock step counter / OHealth backend
+    "com.oplus.devicehub",                    # OPPO tablet/PC multi-screen collaboration
+    "com.oplus.account"                       # OPPO ID account daemon
 )
 
 # Unnecessary entries to drop from the user Doze whitelist (re-added by rollback.ps1)

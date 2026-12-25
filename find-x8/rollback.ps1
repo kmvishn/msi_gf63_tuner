@@ -154,7 +154,13 @@ $packagesToEnable = if ($hasSnapshot) {
         "com.coloros.colordirectservice", "com.oplus.beaconlink",
         "com.google.ar.lens", "com.oplus.aiassistant",
         "com.android.traceur", "com.android.devicediagnostics",
-        "com.mediatek.gnssdebugreport", "com.google.android.adservices.api"
+        "com.mediatek.gnssdebugreport", "com.google.android.adservices.api",
+        "com.oplus.gleanerservice", "com.oplus.qualityprotect",
+        "com.oplus.tai.borderpresearch", "com.google.android.gms.location.history",
+        "com.google.android.apps.work.clouddpc", "com.google.android.federatedcompute",
+        "com.google.android.ondevicepersonalization.services",
+        "com.oplus.owkservice", "com.oplus.healthservice",
+        "com.oplus.devicehub", "com.oplus.account"
     )
 }
 
