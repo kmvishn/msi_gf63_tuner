@@ -210,13 +210,7 @@ internal sealed partial class MainForm : Form
     private static readonly Pen s_fanHubBorderPen = new(Color.FromArgb(0x70, 0x24, 0x3A), 1.4f);
 
     // --- System Tuner tab state ---
-    private TabPage _tabTune, _tabAudio;
-    private Timer _audioApplyTimer;
-    private AudioStudioState _audioState;
-    private bool _updatingAudioUi;
-    private string _audioLastEndpoint = "";
-    private DateTime _lastAudioPollUtc = DateTime.MinValue;
-    private Action _pollAudioAction;
+    private TabPage _tabTune;
     private Label _lblGpuPinBadge, _lblGpuPinDetail, _lblTuneSummary;
     private DarkComboBox _cboTuneGroup;
     private DarkCheckBox _chkTuneWhatIf, _chkTuneSkipWifi;
@@ -285,7 +279,6 @@ internal sealed partial class MainForm : Form
         SetupModernExtrasTab();
         SetupModernInfoTab();
         SetupModernTuneTab();
-        SetupModernAudioTab();
         UnifyProfileControls();
         AddOverlayMenuItem();
         SetupCyberHud();
@@ -504,9 +497,6 @@ internal sealed partial class MainForm : Form
         }
         _tmrFanAnim?.Stop();
         _tmrFanAnim?.Dispose();
-        _audioApplyTimer?.Stop();
-        _audioApplyTimer?.Dispose();
-        _audioApplyTimer = null;
         _fanShroudCache?.Dispose();
         _fanShroudCache = null;
         _fpsAreaBrush?.Dispose();
@@ -3027,11 +3017,6 @@ internal sealed partial class MainForm : Form
                 RefreshDeviceControlsAsync();
             }
         }
-        if ((DateTime.UtcNow - _lastAudioPollUtc).TotalSeconds >= 4)
-        {
-            _lastAudioPollUtc = DateTime.UtcNow;
-            _pollAudioAction?.Invoke();
-        }
     }
 
     private void TriggerBackgroundSensorRead(bool force = false)
@@ -4559,19 +4544,20 @@ internal sealed partial class MainForm : Form
         mainLayout.Controls.Add(inputCard, 0, 1);
 
         // =====================================================================
-        // CARD 3: SYSTEM POWER
+        // CARD 3: SYSTEM POWER & DISPLAY COMPOSITOR
         // =====================================================================
         TableLayoutPanel powerGrid = new()
         {
             ColumnCount = 2,
-            RowCount = 1,
+            RowCount = 2,
             Padding = new Padding(0),
             Margin = new Padding(0),
             BackColor = Color.Transparent,
         };
         powerGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(195)));
         powerGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        powerGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+        powerGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 50F));
+        powerGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 50F));
 
         Label lblPwrDesc = new()
         {
@@ -4587,103 +4573,16 @@ internal sealed partial class MainForm : Form
         cboPerfMode.Margin = new Padding(0);
         cboPerfMode.Font = new Font("Segoe UI", 9F, FontStyle.Regular);
 
-        powerGrid.Controls.Add(lblPwrDesc, 0, 0);
-        powerGrid.Controls.Add(cboPerfMode, 1, 0);
-
-        ModernTheme.CyberPanel powerCard = ModernTheme.CreateCyberCard(
-            "SYSTEM POWER",
-            "Global EC power/performance profile",
-            ModernTheme.CyberEmber,
-            powerGrid,
-            cardPad);
-        powerCard.Dock = DockStyle.Fill;
-        powerCard.Margin = new Padding(0);
-        mainLayout.Controls.Add(powerCard, 0, 2);
-
-        page.Controls.Add(mainLayout);
-    }
-
-    /// <summary>
-    /// Builds the dedicated Nahimic-style Audio Studio tab backed by
-    /// Equalizer APO (~0.2% CPU, zero DXGI hook) with Sound FX sliders,
-    /// Mid/Side surround widening, 10-band graphic EQ, Nahimic service
-    /// toggle, and Win11 MPO anti-stutter control.
-    /// </summary>
-    private void SetupModernAudioTab()
-    {
-        float scale = CurrentAutoScaleDimensions.Height / 96f;
-        if (scale <= 0f) { scale = 1f; }
-        int S(int px) => (int)Math.Round(px * scale);
-
-        _audioState = AudioDisplayControls.LoadState();
-        _audioApplyTimer = new Timer { Interval = 110 };
-
-        _tabAudio = new TabPage
+        Label lblMpoDesc = new()
         {
-            Name = "tabAudio",
-            Text = "  ♪ AUDIO  ",
-            BackColor = ModernTheme.BackgroundDeep,
+            Text = "Display Compositor (MPO):",
+            Font = new Font("Segoe UI", 8.5F, FontStyle.Bold),
             ForeColor = ModernTheme.TextPrimary,
-            Padding = new Padding(S(8), S(6), S(8), S(6)),
-            UseVisualStyleBackColor = false,
-        };
-
-        if (tcMain.TabPages.Contains(tabInfo))
-        {
-            tcMain.TabPages.Remove(tabInfo);
-            tcMain.TabPages.Add(_tabAudio);
-            tcMain.TabPages.Add(tabInfo);
-        }
-        else
-        {
-            tcMain.TabPages.Add(_tabAudio);
-        }
-
-        Color cyberVoid = Color.FromArgb(0x05, 0x05, 0x08);
-        Color cyberCrimson = Color.FromArgb(0xFF, 0x00, 0x3C);
-        Color cyberPulse = Color.FromArgb(0xFF, 0x2E, 0x5B);
-        Color cyberEmber = Color.FromArgb(0xFF, 0x62, 0x42);
-        Color cyberCyan = Color.FromArgb(0x00, 0xE5, 0xFF);
-        Color cyberOk = Color.FromArgb(0x3E, 0xE6, 0xA0);
-        Color cyberWarn = Color.FromArgb(0xFF, 0xA8, 0x3A);
-        Color cyberMuted = Color.FromArgb(0x88, 0x70, 0x7A);
-        Color cyberWhite = Color.FromArgb(0xF4, 0xF6, 0xFA);
-
-        TableLayoutPanel root = new()
-        {
             Dock = DockStyle.Fill,
-            ColumnCount = 1,
-            RowCount = 3,
-            Padding = new Padding(0),
-            Margin = new Padding(0),
-            BackColor = cyberVoid,
+            TextAlign = ContentAlignment.MiddleLeft,
         };
-        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, S(42)));
-        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, S(42)));
 
-        // =====================================================================
-        // ROW 0: PRESET BAR
-        // =====================================================================
-        BufferedPanel topBar = CreateCardShell(cyberCrimson, scale, new Padding(S(8), S(5), S(8), S(5)), new Padding(0, 0, 0, S(5)));
-        topBar.Dock = DockStyle.Fill;
-
-        TableLayoutPanel topLayout = new()
-        {
-            Dock = DockStyle.Fill,
-            ColumnCount = 3,
-            RowCount = 1,
-            BackColor = Color.Transparent,
-            Padding = new Padding(0),
-            Margin = new Padding(0),
-        };
-        topLayout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        topLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        topLayout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        topLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
-
-        FlowLayoutPanel flwPresetLeft = new()
+        FlowLayoutPanel flwMpo = new()
         {
             AutoSize = true,
             Anchor = AnchorStyles.Left,
@@ -4692,710 +4591,24 @@ internal sealed partial class MainForm : Form
             Margin = new Padding(0),
             BackColor = Color.Transparent,
         };
-
-        Button btnMaster = new()
-        {
-            Text = _audioState.Enabled ? "ON" : "OFF",
-            Size = new Size(S(44), S(24)),
-            Font = new Font("Consolas", 7.8F, FontStyle.Bold),
-            FlatStyle = FlatStyle.Flat,
-            UseVisualStyleBackColor = false,
-            Cursor = Cursors.Hand,
-            Margin = new Padding(0, S(1), S(4), 0),
-        };
-        ttMain.SetToolTip(btnMaster, "Master Audio Studio ON / OFF (instant raw bypass without losing your settings).");
-
-        DarkComboBox cboPreset = new()
-        {
-            Width = S(146),
-            DropDownStyle = ComboBoxStyle.DropDownList,
-            Font = new Font("Segoe UI", 8.5F, FontStyle.Regular),
-            Margin = new Padding(0, S(1), S(4), 0),
-        };
-        foreach (EqPreset p in AudioDisplayControls.Presets)
-        {
-            cboPreset.Items.Add(p);
-        }
-
-        Button btnMode = new()
-        {
-            Text = _audioState.SpeakerMode ? "SPK" : "HP",
-            Size = new Size(S(40), S(24)),
-            Font = new Font("Consolas", 7.5F, FontStyle.Bold),
-            FlatStyle = FlatStyle.Flat,
-            UseVisualStyleBackColor = false,
-            Cursor = Cursors.Hand,
-            Margin = new Padding(0, S(1), S(5), 0),
-        };
-        ttMain.SetToolTip(btnMode, "SPK: built-in speakers (chassis HPQ, body punch, box scoop, gentle surround).\nHP: Headphones (full 32 Hz sub-bass + wide Mid/Side surround).");
-
-        DarkCheckBox chkAutoSwitch = new()
-        {
-            Text = "AUTO",
-            AutoSize = true,
-            Checked = _audioState.AutoSwitchMode,
-            Font = new Font("Consolas", 7.4F, FontStyle.Bold),
-            ForeColor = cyberMuted,
-            BackColor = Color.FromArgb(0x0D, 0x0B, 0x10),
-            Margin = new Padding(0, S(4), S(4), 0),
-        };
-        ttMain.SetToolTip(chkAutoSwitch, "Auto-switch SPK ↔ HP when the default Windows playback device changes (e.g. headphones/Bluetooth).");
-
-        flwPresetLeft.Controls.Add(btnMaster);
-        flwPresetLeft.Controls.Add(cboPreset);
-        flwPresetLeft.Controls.Add(btnMode);
-        flwPresetLeft.Controls.Add(chkAutoSwitch);
-
-        FlowLayoutPanel flwQuickModes = new()
-        {
-            AutoSize = true,
-            Anchor = AnchorStyles.Left,
-            FlowDirection = FlowDirection.LeftToRight,
-            WrapContents = false,
-            Margin = new Padding(0),
-            BackColor = Color.Transparent,
-        };
-
-        FlowLayoutPanel flwTopRight = new()
-        {
-            AutoSize = true,
-            Anchor = AnchorStyles.Right,
-            FlowDirection = FlowDirection.LeftToRight,
-            WrapContents = false,
-            Margin = new Padding(0),
-            BackColor = Color.Transparent,
-        };
-
-        Button btnReset = ModernTheme.CreateButton("RESET", false, S(50), S(24));
-        btnReset.Margin = new Padding(0, 0, S(4), 0);
-        Button btnApply = ModernTheme.CreateButton(
-            AudioDisplayControls.IsEqualizerApoInstalled() ? "APPLY" : "GET EqAPO",
-            true,
-            S(78),
-            S(24));
-        btnApply.Margin = new Padding(0);
-        flwTopRight.Controls.Add(btnReset);
-        flwTopRight.Controls.Add(btnApply);
-
-        topLayout.Controls.Add(flwPresetLeft, 0, 0);
-        topLayout.Controls.Add(flwQuickModes, 1, 0);
-        topLayout.Controls.Add(flwTopRight, 2, 0);
-        topBar.Controls.Add(topLayout);
-        root.Controls.Add(topBar, 0, 0);
-
-        // =====================================================================
-        // ROW 1: SOUND FX SLIDERS (LEFT) + 10-BAND GRAPHIC EQ (RIGHT)
-        // =====================================================================
-        TableLayoutPanel body = new()
-        {
-            Dock = DockStyle.Fill,
-            ColumnCount = 2,
-            RowCount = 1,
-            Padding = new Padding(0),
-            Margin = new Padding(0),
-            BackColor = cyberVoid,
-        };
-        body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 42F));
-        body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 58F));
-        body.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
-
-        // --- LEFT CARD: SOUND FX ---
-        BufferedPanel fxCard = CreateCardShell(cyberEmber, scale, new Padding(S(10), S(6), S(10), S(6)), new Padding(0, 0, S(4), S(5)));
-        fxCard.Dock = DockStyle.Fill;
-
-        TableLayoutPanel fxGrid = new()
-        {
-            Dock = DockStyle.Fill,
-            ColumnCount = 3,
-            RowCount = 7,
-            BackColor = Color.Transparent,
-            Padding = new Padding(0),
-            Margin = new Padding(0),
-        };
-        fxGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(86)));
-        fxGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        fxGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(54)));
-        fxGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, S(18)));
-        for (int r = 0; r < 5; r++) fxGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 20F));
-        fxGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, S(24)));
-
-        Label fxTitle = new()
-        {
-            Text = "SOUND FX • SURROUND",
-            Dock = DockStyle.Fill,
-            Font = new Font("Segoe UI", 8F, FontStyle.Bold),
-            ForeColor = cyberEmber,
-            TextAlign = ContentAlignment.MiddleLeft,
-        };
-        fxGrid.Controls.Add(fxTitle, 0, 0);
-        fxGrid.SetColumnSpan(fxTitle, 3);
-
-        (DarkTrackBar Bar, Label Val) AddFxSlider(int rowIdx, string caption, int min, int max, Color valColor)
-        {
-            Label cap = new()
-            {
-                Text = caption,
-                Dock = DockStyle.Fill,
-                Font = new Font("Segoe UI", 7.8F, FontStyle.Bold),
-                ForeColor = cyberWhite,
-                TextAlign = ContentAlignment.MiddleLeft,
-                Margin = new Padding(0),
-            };
-            DarkTrackBar bar = new()
-            {
-                Dock = DockStyle.Fill,
-                Minimum = min,
-                Maximum = max,
-                TickStyle = TickStyle.None,
-                BackColor = Color.FromArgb(0x0D, 0x0B, 0x10),
-                Margin = new Padding(S(2), S(4), S(4), S(4)),
-            };
-            Label val = new()
-            {
-                Text = "0 dB",
-                Dock = DockStyle.Fill,
-                Font = new Font("Consolas", 8F, FontStyle.Bold),
-                ForeColor = valColor,
-                TextAlign = ContentAlignment.MiddleRight,
-                Margin = new Padding(0),
-            };
-            fxGrid.Controls.Add(cap, 0, rowIdx);
-            fxGrid.Controls.Add(bar, 1, rowIdx);
-            fxGrid.Controls.Add(val, 2, rowIdx);
-            return (bar, val);
-        }
-
-        var slVol = AddFxSlider(1, "VOL BOOST", 0, 12, cyberOk);
-        var slBass = AddFxSlider(2, "BASS", -6, 12, cyberPulse);
-        var slVocals = AddFxSlider(3, "VOCALS", -6, 10, cyberCyan);
-        var slTreble = AddFxSlider(4, "TREBLE", -6, 10, cyberWhite);
-        var slSurround = AddFxSlider(5, "SURROUND", 0, 100, cyberEmber);
-
-        DarkCheckBox chkSafePreamp = new()
-        {
-            Text = "Safe Preamp (anti-clip)",
-            AutoSize = true,
-            Anchor = AnchorStyles.Left,
-            Font = new Font("Segoe UI", 7.8F, FontStyle.Bold),
-            ForeColor = cyberMuted,
-            BackColor = Color.FromArgb(0x0D, 0x0B, 0x10),
-            Margin = new Padding(0),
-        };
-        Label lblEffPreamp = new()
-        {
-            Text = "Pre: 0.0 dB",
-            Dock = DockStyle.Fill,
-            Font = new Font("Consolas", 7.6F, FontStyle.Bold),
-            ForeColor = cyberMuted,
-            TextAlign = ContentAlignment.MiddleRight,
-        };
-        fxGrid.Controls.Add(chkSafePreamp, 0, 6);
-        fxGrid.SetColumnSpan(chkSafePreamp, 2);
-        fxGrid.Controls.Add(lblEffPreamp, 2, 6);
-        fxCard.Controls.Add(fxGrid);
-        body.Controls.Add(fxCard, 0, 0);
-
-        // --- RIGHT CARD: 10-BAND GRAPHIC EQ ---
-        BufferedPanel eqCard = CreateCardShell(cyberCrimson, scale, new Padding(S(8), S(6), S(8), S(6)), new Padding(S(4), 0, 0, S(5)));
-        eqCard.Dock = DockStyle.Fill;
-
-        TableLayoutPanel eqOuter = new()
-        {
-            Dock = DockStyle.Fill,
-            ColumnCount = 1,
-            RowCount = 2,
-            BackColor = Color.Transparent,
-            Padding = new Padding(0),
-            Margin = new Padding(0),
-        };
-        eqOuter.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        eqOuter.RowStyles.Add(new RowStyle(SizeType.Absolute, S(18)));
-        eqOuter.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
-
-        Label eqTitle = new()
-        {
-            Text = "10-BAND GRAPHIC EQ  (−12 TO +12 dB)",
-            Dock = DockStyle.Fill,
-            Font = new Font("Segoe UI", 8F, FontStyle.Bold),
-            ForeColor = cyberCrimson,
-            TextAlign = ContentAlignment.MiddleLeft,
-        };
-        eqOuter.Controls.Add(eqTitle, 0, 0);
-
-        TableLayoutPanel eqGrid = new()
-        {
-            Dock = DockStyle.Fill,
-            ColumnCount = 10,
-            RowCount = 3,
-            BackColor = Color.Transparent,
-            Padding = new Padding(0),
-            Margin = new Padding(0),
-        };
-        eqGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, S(16)));
-        eqGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
-        eqGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, S(16)));
-
-        DarkTrackBar[] eqBars = new DarkTrackBar[10];
-        Label[] eqVals = new Label[10];
-
-        for (int i = 0; i < 10; i++)
-        {
-            eqGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 10F));
-
-            Label lblVal = new()
-            {
-                Text = "0",
-                Dock = DockStyle.Fill,
-                Font = new Font("Consolas", 7.2F, FontStyle.Bold),
-                ForeColor = cyberWhite,
-                TextAlign = ContentAlignment.MiddleCenter,
-                Margin = new Padding(0),
-            };
-            DarkTrackBar bar = new()
-            {
-                Dock = DockStyle.Fill,
-                Orientation = Orientation.Vertical,
-                Minimum = -12,
-                Maximum = 12,
-                TickStyle = TickStyle.None,
-                BackColor = Color.FromArgb(0x0D, 0x0B, 0x10),
-                Margin = new Padding(S(2), S(2), S(2), S(2)),
-            };
-            Label lblFreq = new()
-            {
-                Text = AudioDisplayControls.FreqLabels[i],
-                Dock = DockStyle.Fill,
-                Font = new Font("Consolas", 7.2F, FontStyle.Bold),
-                ForeColor = cyberMuted,
-                TextAlign = ContentAlignment.MiddleCenter,
-                Margin = new Padding(0),
-            };
-
-            eqBars[i] = bar;
-            eqVals[i] = lblVal;
-            eqGrid.Controls.Add(lblVal, i, 0);
-            eqGrid.Controls.Add(bar, i, 1);
-            eqGrid.Controls.Add(lblFreq, i, 2);
-        }
-        eqOuter.Controls.Add(eqGrid, 0, 1);
-        eqCard.Controls.Add(eqOuter);
-        body.Controls.Add(eqCard, 1, 0);
-        root.Controls.Add(body, 0, 1);
-
-        // =====================================================================
-        // ROW 2: ENGINE & ANTI-STUTTER BAR
-        // =====================================================================
-        BufferedPanel botBar = CreateCardShell(cyberPulse, scale, new Padding(S(10), S(5), S(10), S(5)), new Padding(0));
-        botBar.Dock = DockStyle.Fill;
-
-        TableLayoutPanel botLayout = new()
-        {
-            Dock = DockStyle.Fill,
-            ColumnCount = 2,
-            RowCount = 1,
-            BackColor = Color.Transparent,
-            Padding = new Padding(0),
-            Margin = new Padding(0),
-        };
-        botLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        botLayout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        botLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
-
-        bool initEqInstalled = AudioDisplayControls.IsEqualizerApoInstalled();
-        Label lblAudioStatus = new()
-        {
-            Text = initEqInstalled ? $"EqAPO READY • {_audioState.PresetName}" : "EqAPO NOT INSTALLED — Click GET EqAPO (curves saved)",
-            Dock = DockStyle.Fill,
-            Font = new Font("Consolas", 7.8F, FontStyle.Bold),
-            ForeColor = initEqInstalled ? cyberOk : cyberWarn,
-            TextAlign = ContentAlignment.MiddleLeft,
-            AutoEllipsis = true,
-        };
-
-        FlowLayoutPanel flwBotRight = new()
-        {
-            AutoSize = true,
-            Anchor = AnchorStyles.Right,
-            FlowDirection = FlowDirection.LeftToRight,
-            WrapContents = false,
-            Margin = new Padding(0),
-            BackColor = Color.Transparent,
-        };
-
-        NahimicStatus initNah = AudioDisplayControls.GetNahimicStatus();
-        Button btnNahimic = ModernTheme.CreateButton(
-            !initNah.Installed ? "NAHIMIC N/A" : (initNah.Running ? "STOP NAHIMIC" : "START NAHIMIC"),
-            false,
-            S(116),
-            S(24));
-        btnNahimic.Enabled = initNah.Installed;
-        btnNahimic.Margin = new Padding(0, 0, S(6), 0);
-        ttMain.SetToolTip(btnNahimic,
-            "Stop/disable NahimicService to eliminate audiodg.exe ~32% CPU & DXGI stutter, or start it back anytime.");
 
         bool initMpoOff = AudioDisplayControls.IsMpoDisabled();
         Button btnMpo = ModernTheme.CreateButton(
             initMpoOff ? "ENABLE MPO" : "DISABLE MPO",
             !initMpoOff,
-            S(108),
-            S(24));
-        btnMpo.Margin = new Padding(0, 0, S(6), 0);
+            S(116),
+            S(26));
+        btnMpo.Margin = new Padding(0, 0, S(10), 0);
         ttMain.SetToolTip(btnMpo,
-            "Toggle Win11 DWM Multi-Plane Overlay (OverlayTestMode=5). Disabling fixes Iris Xe 144Hz Alt-Tab/video micro-stutter (reboot required).");
+            "Toggle Win11 DWM Multi-Plane Overlay (OverlayTestMode=5).\nDisabling fixes Iris Xe 144Hz Alt-Tab and video micro-stutter (reboot required).");
 
         Label lblMpoState = new()
         {
             Text = initMpoOff ? "MPO: OFF" : "MPO: ON",
             AutoSize = true,
-            Font = new Font("Consolas", 7.6F, FontStyle.Bold),
-            ForeColor = initMpoOff ? cyberOk : cyberMuted,
-            Margin = new Padding(0, S(5), 0, 0),
-        };
-
-        flwBotRight.Controls.Add(btnNahimic);
-        flwBotRight.Controls.Add(btnMpo);
-        flwBotRight.Controls.Add(lblMpoState);
-        botLayout.Controls.Add(lblAudioStatus, 0, 0);
-        botLayout.Controls.Add(flwBotRight, 1, 0);
-        botBar.Controls.Add(botLayout);
-        root.Controls.Add(botBar, 0, 2);
-
-        // =====================================================================
-        // WIRING: SYNC, DEBOUNCED LIVE APPLY & PRESET BUTTONS
-        // =====================================================================
-        string FmtDb(double d) => d > 0 ? $"+{d:0.#} dB" : $"{d:0.#} dB";
-
-        void RefreshAudioLabels()
-        {
-            if (_audioState.Enabled)
-            {
-                btnMaster.Text = "ON";
-                StyleHudToggleBtn(btnMaster,
-                    Color.FromArgb(0x09, 0x1F, 0x17),
-                    Color.FromArgb(0x22, 0xD3, 0x8B),
-                    Color.FromArgb(0x52, 0xF2, 0xB0),
-                    Color.FromArgb(0x10, 0x33, 0x26));
-            }
-            else
-            {
-                btnMaster.Text = "OFF";
-                StyleHudToggleBtn(btnMaster,
-                    Color.FromArgb(0x1C, 0x0C, 0x12),
-                    Color.FromArgb(0x6E, 0x34, 0x44),
-                    cyberMuted,
-                    Color.FromArgb(0x2A, 0x12, 0x1B));
-            }
-
-            if (_audioState.SpeakerMode)
-            {
-                btnMode.Text = "SPK";
-                StyleHudToggleBtn(btnMode,
-                    Color.FromArgb(0x20, 0x11, 0x0A),
-                    cyberEmber,
-                    Color.FromArgb(0xFF, 0xA8, 0x7A),
-                    Color.FromArgb(0x30, 0x18, 0x0E));
-            }
-            else
-            {
-                btnMode.Text = "HP";
-                StyleHudToggleBtn(btnMode,
-                    Color.FromArgb(0x08, 0x1D, 0x24),
-                    cyberCyan,
-                    Color.FromArgb(0x7C, 0xEB, 0xFF),
-                    Color.FromArgb(0x0E, 0x2D, 0x37));
-            }
-
-            slVol.Val.Text = FmtDb(_audioState.VolumeBoostDb);
-            slBass.Val.Text = FmtDb(_audioState.BassDb);
-            slVocals.Val.Text = FmtDb(_audioState.VocalsDb);
-            slTreble.Val.Text = FmtDb(_audioState.TrebleDb);
-            slSurround.Val.Text = $"{_audioState.SurroundPercent}%";
-            double eff = AudioDisplayControls.ComputeEffectivePreampDb(_audioState);
-            lblEffPreamp.Text = eff > 0 ? $"Pre:+{eff:0.0}" : $"Pre:{eff:0.0}";
-            lblEffPreamp.ForeColor = eff < -4.0 ? cyberWarn : cyberMuted;
-            for (int i = 0; i < 10; i++)
-            {
-                double g = _audioState.EqBands[i];
-                eqVals[i].Text = g > 0 ? $"+{g:0}" : $"{g:0}";
-                eqVals[i].ForeColor = g > 0 ? cyberPulse : (g < 0 ? cyberCyan : cyberMuted);
-            }
-        }
-
-        void SyncUiFromState()
-        {
-            _updatingAudioUi = true;
-            try
-            {
-                slVol.Bar.Value = (int)Math.Round(_audioState.VolumeBoostDb);
-                slBass.Bar.Value = (int)Math.Round(_audioState.BassDb);
-                slVocals.Bar.Value = (int)Math.Round(_audioState.VocalsDb);
-                slTreble.Bar.Value = (int)Math.Round(_audioState.TrebleDb);
-                slSurround.Bar.Value = _audioState.SurroundPercent;
-                chkSafePreamp.Checked = _audioState.SafePreamp;
-                chkAutoSwitch.Checked = _audioState.AutoSwitchMode;
-                for (int i = 0; i < 10; i++)
-                {
-                    eqBars[i].Value = (int)Math.Round(_audioState.EqBands[i]);
-                }
-
-                int matchIdx = -1;
-                for (int i = 0; i < AudioDisplayControls.Presets.Count; i++)
-                {
-                    if (string.Equals(AudioDisplayControls.Presets[i].Name, _audioState.PresetName, StringComparison.OrdinalIgnoreCase))
-                    {
-                        matchIdx = i;
-                        break;
-                    }
-                }
-                if (matchIdx >= 0) cboPreset.SelectedIndex = matchIdx;
-                RefreshAudioLabels();
-            }
-            finally
-            {
-                _updatingAudioUi = false;
-            }
-        }
-
-        void RefreshAudioHealthUi(DeviceToggleResult applyRes = null)
-        {
-            EqApoHealthReport health = AudioDisplayControls.CheckEqApoHealth();
-            btnApply.Text = health.Installed ? "APPLY" : "GET EqAPO";
-
-            StringBuilder tip = new(health.FormatTooltip());
-            ChassisAudioProfile prof = AudioDisplayControls.ActiveProfile;
-            tip.AppendLine();
-            tip.Append("Board profile: ").Append(prof.BoardId).Append(" (").Append(prof.MarketingName).Append(')');
-            if (!string.IsNullOrEmpty(prof.Notes))
-            {
-                tip.AppendLine().Append("Notes: ").Append(prof.Notes);
-            }
-            ttMain.SetToolTip(lblAudioStatus, tip.ToString());
-
-            string vstTag = "";
-            if (health.HasPsychoBass) vstTag += " +PsychoBass";
-            if (health.HasLoudMax) vstTag += " +LoudMax";
-
-            string baseMsg;
-            Color statusColor;
-            if (!health.Installed)
-            {
-                baseMsg = "EqAPO NOT INSTALLED — Click GET EqAPO (curves saved)";
-                statusColor = cyberWarn;
-            }
-            else if (health.NahimicConflict)
-            {
-                baseMsg = $"WARN: Nahimic active (double-DSP) • {prof.BoardId}";
-                statusColor = cyberWarn;
-            }
-            else if (!health.Attached)
-            {
-                baseMsg = $"WARN: EqAPO not attached to output • run DeviceSelector.exe";
-                statusColor = cyberWarn;
-            }
-            else if (applyRes is not null)
-            {
-                baseMsg = _audioState.Enabled ? $"{applyRes.Message}{vstTag}" : applyRes.Message;
-                statusColor = !applyRes.Success ? cyberWarn : (_audioState.Enabled ? cyberOk : cyberMuted);
-            }
-            else
-            {
-                string modeTag = _audioState.SpeakerMode ? "SPK" : "HP";
-                baseMsg = _audioState.Enabled
-                    ? $"EqAPO READY [{modeTag} • {prof.BoardId}] {_audioState.PresetName}{vstTag}"
-                    : "BYPASSED (RAW AUDIO)";
-                statusColor = _audioState.Enabled ? cyberOk : cyberMuted;
-            }
-
-            lblAudioStatus.Text = baseMsg;
-            lblAudioStatus.ForeColor = statusColor;
-        }
-
-        void PushAudioLive()
-        {
-            DeviceToggleResult res = AudioDisplayControls.ApplyState(_audioState);
-            RefreshAudioHealthUi(res);
-        }
-
-        _audioLastEndpoint = AudioDisplayControls.GetDefaultPlaybackDeviceName();
-        _pollAudioAction = () =>
-        {
-            if (IsDisposed || _audioState is null) return;
-            string ep = AudioDisplayControls.GetDefaultPlaybackDeviceName();
-            if (!string.IsNullOrEmpty(ep) && !string.Equals(ep, _audioLastEndpoint, StringComparison.OrdinalIgnoreCase))
-            {
-                _audioLastEndpoint = ep;
-                if (_audioState.AutoSwitchMode)
-                {
-                    bool wantSpeaker = !AudioDisplayControls.IsHeadphoneEndpoint(ep);
-                    if (_audioState.SpeakerMode != wantSpeaker)
-                    {
-                        _audioState.SpeakerMode = wantSpeaker;
-                        RefreshAudioLabels();
-                        PushAudioLive();
-                        return;
-                    }
-                }
-                if (tcMain.SelectedTab == _tabAudio)
-                {
-                    RefreshAudioHealthUi();
-                }
-            }
-            else if (tcMain.SelectedTab == _tabAudio)
-            {
-                RefreshAudioHealthUi();
-            }
-        };
-
-        btnMaster.Click += (s, e) =>
-        {
-            _audioState.Enabled = !_audioState.Enabled;
-            RefreshAudioLabels();
-            PushAudioLive();
-        };
-
-        btnMode.Click += (s, e) =>
-        {
-            _audioState.SpeakerMode = !_audioState.SpeakerMode;
-            RefreshAudioLabels();
-            PushAudioLive();
-        };
-
-        void ScheduleAudioApply()
-        {
-            _audioApplyTimer.Stop();
-            _audioApplyTimer.Start();
-        }
-
-        _audioApplyTimer.Tick += (s, e) =>
-        {
-            _audioApplyTimer.Stop();
-            if (!IsDisposed) PushAudioLive();
-        };
-
-        void WireFxSlider(DarkTrackBar bar, Action<int> set)
-        {
-            bar.ValueChanged += (s, e) =>
-            {
-                if (_updatingAudioUi) return;
-                set(bar.Value);
-                _audioState.PresetName = "Custom";
-                RefreshAudioLabels();
-                ScheduleAudioApply();
-            };
-        }
-
-        WireFxSlider(slVol.Bar, v => _audioState.VolumeBoostDb = v);
-        WireFxSlider(slBass.Bar, v => _audioState.BassDb = v);
-        WireFxSlider(slVocals.Bar, v => _audioState.VocalsDb = v);
-        WireFxSlider(slTreble.Bar, v => _audioState.TrebleDb = v);
-        WireFxSlider(slSurround.Bar, v => _audioState.SurroundPercent = v);
-
-        chkAutoSwitch.CheckedChanged += (s, e) =>
-        {
-            if (_updatingAudioUi) return;
-            _audioState.AutoSwitchMode = chkAutoSwitch.Checked;
-            if (_audioState.AutoSwitchMode)
-            {
-                string ep = AudioDisplayControls.GetDefaultPlaybackDeviceName();
-                if (!string.IsNullOrEmpty(ep))
-                {
-                    _audioLastEndpoint = ep;
-                    bool wantSpeaker = !AudioDisplayControls.IsHeadphoneEndpoint(ep);
-                    if (_audioState.SpeakerMode != wantSpeaker)
-                    {
-                        _audioState.SpeakerMode = wantSpeaker;
-                        RefreshAudioLabels();
-                    }
-                }
-            }
-            PushAudioLive();
-        };
-
-        chkSafePreamp.CheckedChanged += (s, e) =>
-        {
-            if (_updatingAudioUi) return;
-            _audioState.SafePreamp = chkSafePreamp.Checked;
-            RefreshAudioLabels();
-            ScheduleAudioApply();
-        };
-
-        for (int i = 0; i < 10; i++)
-        {
-            int idx = i;
-            eqBars[idx].ValueChanged += (s, e) =>
-            {
-                if (_updatingAudioUi) return;
-                _audioState.EqBands[idx] = eqBars[idx].Value;
-                _audioState.PresetName = "Custom";
-                RefreshAudioLabels();
-                ScheduleAudioApply();
-            };
-        }
-
-        void SelectPresetByName(string presetName)
-        {
-            EqPreset found = AudioDisplayControls.Presets.FirstOrDefault(
-                p => string.Equals(p.Name, presetName, StringComparison.OrdinalIgnoreCase));
-            if (found is null) return;
-            _audioState.ApplyPreset(found);
-            SyncUiFromState();
-            PushAudioLive();
-        }
-
-        cboPreset.SelectedIndexChanged += (s, e) =>
-        {
-            if (_updatingAudioUi || cboPreset.SelectedItem is not EqPreset chosen) return;
-            _audioState.ApplyPreset(chosen);
-            SyncUiFromState();
-            PushAudioLive();
-        };
-
-        (string Label, string Preset)[] quickModes =
-        [
-            ("PUNCH",  "GF63 • Punch"),
-            ("MUSIC",  "Music • Dynamic"),
-            ("MOVIE",  "Movie • Immersion"),
-            ("GAMING", "Gaming • Atmospheric"),
-        ];
-        foreach (var (label, presetName) in quickModes)
-        {
-            string target = presetName;
-            Button qb = ModernTheme.CreateButton(label, false, S(50), S(24));
-            qb.Font = new Font("Consolas", 7F, FontStyle.Bold);
-            qb.Margin = new Padding(0, 0, S(3), 0);
-            qb.Click += (s, e) => SelectPresetByName(target);
-            flwQuickModes.Controls.Add(qb);
-        }
-
-        btnReset.Click += (s, e) => SelectPresetByName("Flat (Bypass)");
-        btnApply.Click += (s, e) =>
-        {
-            if (!AudioDisplayControls.IsEqualizerApoInstalled())
-            {
-                AudioDisplayControls.SaveState(_audioState);
-                AudioDisplayControls.OpenEqualizerApoDownload();
-                lblAudioStatus.Text = "Saved — install EqAPO, pick Speakers, reopen tuner";
-                lblAudioStatus.ForeColor = cyberWarn;
-                return;
-            }
-            PushAudioLive();
-        };
-
-        btnNahimic.Click += async (s, e) =>
-        {
-            NahimicStatus cur = AudioDisplayControls.GetNahimicStatus();
-            if (!cur.Installed) return;
-            bool targetEnable = !cur.Running;
-            btnNahimic.Enabled = false;
-            lblAudioStatus.Text = targetEnable ? "STARTING NAHIMIC..." : "STOPPING NAHIMIC...";
-            lblAudioStatus.ForeColor = cyberWarn;
-            DeviceToggleResult res = await AudioDisplayControls.SetNahimicEnabledAsync(targetEnable);
-            if (!IsDisposed)
-            {
-                btnNahimic.Text = targetEnable && res.Success ? "STOP NAHIMIC" : "START NAHIMIC";
-                btnNahimic.Enabled = true;
-                RefreshAudioHealthUi(res);
-            }
+            Font = new Font("Consolas", 8.2F, FontStyle.Bold),
+            ForeColor = initMpoOff ? Color.FromArgb(0x3E, 0xE6, 0xA0) : ModernTheme.TextMuted,
+            Margin = new Padding(0, S(6), 0, 0),
         };
 
         btnMpo.Click += (s, e) =>
@@ -5407,20 +4620,34 @@ internal sealed partial class MainForm : Form
                 bool nowOff = !curOff;
                 btnMpo.Text = nowOff ? "ENABLE MPO" : "DISABLE MPO";
                 lblMpoState.Text = nowOff ? "MPO: OFF (reboot)" : "MPO: ON (reboot)";
-                lblMpoState.ForeColor = nowOff ? cyberOk : cyberMuted;
-                lblAudioStatus.Text = res.Message;
-                lblAudioStatus.ForeColor = cyberOk;
+                lblMpoState.ForeColor = nowOff ? Color.FromArgb(0x3E, 0xE6, 0xA0) : ModernTheme.TextMuted;
             }
             else
             {
-                lblAudioStatus.Text = res.Message;
-                lblAudioStatus.ForeColor = cyberEmber;
+                lblMpoState.Text = res.Message;
+                lblMpoState.ForeColor = ModernTheme.CyberEmber;
             }
         };
 
-        SyncUiFromState();
-        RefreshAudioHealthUi();
-        _tabAudio.Controls.Add(root);
+        flwMpo.Controls.Add(btnMpo);
+        flwMpo.Controls.Add(lblMpoState);
+
+        powerGrid.Controls.Add(lblPwrDesc, 0, 0);
+        powerGrid.Controls.Add(cboPerfMode, 1, 0);
+        powerGrid.Controls.Add(lblMpoDesc, 0, 1);
+        powerGrid.Controls.Add(flwMpo, 1, 1);
+
+        ModernTheme.CyberPanel powerCard = ModernTheme.CreateCyberCard(
+            "SYSTEM POWER",
+            "Global EC power/performance profile • Win11 DWM MPO anti-stutter toggle",
+            ModernTheme.CyberEmber,
+            powerGrid,
+            cardPad);
+        powerCard.Dock = DockStyle.Fill;
+        powerCard.Margin = new Padding(0);
+        mainLayout.Controls.Add(powerCard, 0, 2);
+
+        page.Controls.Add(mainLayout);
     }
 
     protected override void OnHandleCreated(EventArgs e)
