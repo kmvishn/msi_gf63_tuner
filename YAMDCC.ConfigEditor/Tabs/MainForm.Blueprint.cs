@@ -78,16 +78,21 @@ internal sealed partial class MainForm
             hudPage.Controls.Add(_blueprintView);
             _blueprintView.BringToFront();
 
-            // Lightweight ~14 FPS impeller tick — runs ONLY when visible & on Tab 01 (< 0.5% CPU)
+            // Lightweight ~14 FPS impeller timer — STOPPED completely when hidden/minimized/off-tab (0 timer wakeups in tray)
             _tmrBlueprintAnim = new Timer { Interval = 72 };
-            _tmrBlueprintAnim.Tick += (s, e) =>
+            _tmrBlueprintAnim.Tick += (s, e) => _blueprintView?.AdvanceRotor(0.072f);
+
+            void SyncBlueprintTimer(object s, EventArgs e)
             {
-                if (Visible && WindowState != FormWindowState.Minimized && tcMain?.SelectedTab == TabMonitoring)
-                {
-                    _blueprintView?.AdvanceRotor(0.072f);
-                }
-            };
-            _tmrBlueprintAnim.Start();
+                bool active = Visible && WindowState != FormWindowState.Minimized && tcMain?.SelectedTab == TabMonitoring;
+                if (active && !_tmrBlueprintAnim.Enabled) _tmrBlueprintAnim.Start();
+                else if (!active && _tmrBlueprintAnim.Enabled) _tmrBlueprintAnim.Stop();
+                if (!Visible) TrimMemory();
+            }
+            VisibleChanged += SyncBlueprintTimer;
+            Resize += SyncBlueprintTimer;
+            if (tcMain != null) tcMain.SelectedIndexChanged += SyncBlueprintTimer;
+            SyncBlueprintTimer(this, EventArgs.Empty);
             PushBlueprintState();
         }
     }

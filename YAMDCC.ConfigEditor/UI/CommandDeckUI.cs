@@ -72,6 +72,33 @@ internal sealed class CommandRailControl : Control
     private static readonly Color s_itemActiveTop = Color.FromArgb(0x16, 0x14, 0x1B);
     private static readonly Color s_itemActiveBot = Color.FromArgb(0x11, 0x12, 0x18);
 
+    private static readonly SolidBrush s_segOffBrush = new(Color.FromArgb(0x22, 0x16, 0x1E));
+    private static readonly SolidBrush s_segLoBrush = new(Color.FromArgb(0xFF, 0x00, 0x3C));
+    private static readonly SolidBrush s_segMidBrush = new(Color.FromArgb(0xFF, 0x38, 0x64));
+    private static readonly SolidBrush s_segHiBrush = new(Color.FromArgb(0xFF, 0x6B, 0x8A));
+
+    // Cached fonts, brushes & pens for zero per-paint allocations
+    private static readonly Font s_fHdr = new("Consolas", 7.2F, FontStyle.Bold);
+    private static readonly Font s_fCode = new("Consolas", 7.5F, FontStyle.Bold);
+    private static readonly Font s_fTitle = new("Segoe UI", 8.8F, FontStyle.Bold);
+    private static readonly Font s_fSub = new("Segoe UI", 7.0F, FontStyle.Regular);
+    private static readonly Font s_fCap = new("Consolas", 6.8F, FontStyle.Bold);
+    private static readonly Font s_fVal = new("Consolas", 7.8F, FontStyle.Bold);
+    private static readonly SolidBrush s_bHdr = new(Color.FromArgb(0x88, 0x6E, 0x7A));
+    private static readonly SolidBrush s_bCap = new(Color.FromArgb(0x88, 0x70, 0x7C));
+    private static readonly SolidBrush s_bLive = new(Color.FromArgb(0xFF, 0x1E, 0x56));
+    private static readonly SolidBrush s_bDeckBg = new(Color.FromArgb(0x0D, 0x0A, 0x12));
+    private static readonly SolidBrush s_bSpBg = new(Color.FromArgb(0x07, 0x05, 0x0A));
+    private static readonly SolidBrush s_bHoverBg = new(s_itemHover);
+    private static readonly Pen s_pBorder = new(s_railBorder, 1f);
+    private static readonly Pen s_pAccentRail = new(Color.FromArgb(140, 0xFF, 0x00, 0x3C), 1.5f);
+    private static readonly Pen s_pHoverBorder = new(Color.FromArgb(0x46, 0x22, 0x30), 1f);
+    private static readonly Pen s_pDeckBorder = new(Color.FromArgb(0x34, 0x18, 0x24), 1f);
+    private static readonly Pen s_pTopTick = new(ModernTheme.MsiRed, 1.5f);
+    private static readonly Pen s_pSpGrid = new(Color.FromArgb(0x1E, 0x10, 0x18), 1f);
+    private readonly PointF[] _sparkPts = new PointF[28];
+    private readonly PointF[] _sparkFillPts = new PointF[30];
+
     public event EventHandler<NavItem> ItemSelected;
 
     public CommandRailControl()
@@ -224,26 +251,11 @@ internal sealed class CommandRailControl : Control
         ModernTheme.DrawDotGrid(g, full, S(18));
 
         // Right structural divider + subtle crimson top segment
-        using (Pen borderPen = new(s_railBorder, 1f))
-        {
-            g.DrawLine(borderPen, Width - 1, 0, Width - 1, Height);
-        }
-        using (Pen accentRail = new(Color.FromArgb(140, 0xFF, 0x00, 0x3C), 1.5f))
-        {
-            g.DrawLine(accentRail, Width - 1, 0, Width - 1, Math.Min(Height, S(90)));
-        }
+        g.DrawLine(s_pBorder, Width - 1, 0, Width - 1, Height);
+        g.DrawLine(s_pAccentRail, Width - 1, 0, Width - 1, Math.Min(Height, S(90)));
 
         // Rail header label
-        using (Font fHdr = new("Consolas", 7.2F, FontStyle.Bold))
-        using (SolidBrush bHdr = new(Color.FromArgb(0x88, 0x6E, 0x7A)))
-        {
-            g.DrawString("// CMD CHANNELS", fHdr, bHdr, S(12), S(12));
-        }
-
-        // Navigation channel cards
-        using Font fCode = new("Consolas", 7.5F, FontStyle.Bold);
-        using Font fTitle = new("Segoe UI", 8.8F, FontStyle.Bold);
-        using Font fSub = new("Segoe UI", 7.0F, FontStyle.Regular);
+        g.DrawString("// CMD CHANNELS", s_fHdr, s_bHdr, S(12), S(12));
 
         for (int i = 0; i < _items.Count; i++)
         {
@@ -267,38 +279,25 @@ internal sealed class CommandRailControl : Control
                 using Pen actBorder = new(Color.FromArgb(165, item.Accent), 1.2f);
                 g.DrawPath(actBorder, path);
 
-                // Left glowing channel bar
                 using SolidBrush bar = new(item.Accent);
                 g.FillRectangle(bar, r.Left, r.Top + S(2), S(3), r.Height - S(4));
 
-                // Top-right chamfer highlight
                 using Pen ch = new(item.Accent, 1.5f);
                 g.DrawLine(ch, r.Right - cut, r.Top, r.Right, r.Top + cut);
             }
             else if (hover)
             {
-                using SolidBrush hovBg = new(s_itemHover);
-                g.FillPath(hovBg, path);
-                using Pen hovBorder = new(Color.FromArgb(0x46, 0x22, 0x30), 1f);
-                g.DrawPath(hovBorder, path);
+                g.FillPath(s_bHoverBg, path);
+                g.DrawPath(s_pHoverBorder, path);
             }
 
             Color codeCol = active ? item.Accent : Color.FromArgb(0x70, 0x5C, 0x66);
             Color titleCol = active ? Color.White : (hover ? Color.FromArgb(0xEC, 0xE6, 0xEA) : Color.FromArgb(0xB8, 0xAA, 0xB2));
             Color subCol = active ? Color.FromArgb(0xC8, 0xB6, 0xC0) : Color.FromArgb(0x6E, 0x5C, 0x66);
 
-            using (SolidBrush bc = new(codeCol))
-            {
-                g.DrawString(item.Code, fCode, bc, r.Left + S(10), r.Top + S(8));
-            }
-            using (SolidBrush bt = new(titleCol))
-            {
-                g.DrawString(item.Title, fTitle, bt, r.Left + S(32), r.Top + S(6));
-            }
-            using (SolidBrush bs = new(subCol))
-            {
-                g.DrawString(item.Subtitle, fSub, bs, r.Left + S(32), r.Top + S(27));
-            }
+            using (SolidBrush bc = new(codeCol)) g.DrawString(item.Code, s_fCode, bc, r.Left + S(10), r.Top + S(8));
+            using (SolidBrush bt = new(titleCol)) g.DrawString(item.Title, s_fTitle, bt, r.Left + S(32), r.Top + S(6));
+            using (SolidBrush bs = new(subCol)) g.DrawString(item.Subtitle, s_fSub, bs, r.Left + S(32), r.Top + S(27));
         }
 
         // Bottom persistent LIVE LINK micro-telemetry deck
@@ -315,78 +314,47 @@ internal sealed class CommandRailControl : Control
             dPath.AddLine(deck.Right, deck.Bottom, deck.Left, deck.Bottom);
             dPath.CloseFigure();
 
-            using (SolidBrush dBg = new(Color.FromArgb(0x0D, 0x0A, 0x12)))
-            {
-                g.FillPath(dBg, dPath);
-            }
-            using (Pen dBorder = new(Color.FromArgb(0x34, 0x18, 0x24), 1f))
-            {
-                g.DrawPath(dBorder, dPath);
-            }
-            using (Pen topTick = new(ModernTheme.MsiRed, 1.5f))
-            {
-                g.DrawLine(topTick, deck.Left, deck.Top, deck.Left + S(18), deck.Top);
-            }
-
-            using Font fCap = new("Consolas", 6.8F, FontStyle.Bold);
-            using Font fVal = new("Consolas", 7.8F, FontStyle.Bold);
-            using SolidBrush bCap = new(Color.FromArgb(0x88, 0x70, 0x7C));
-            using SolidBrush bVal = new(Color.FromArgb(0xF0, 0xF2, 0xF8));
+            g.FillPath(s_bDeckBg, dPath);
+            g.DrawPath(s_pDeckBorder, dPath);
+            g.DrawLine(s_pTopTick, deck.Left, deck.Top, deck.Left + S(18), deck.Top);
 
             int lx = deck.Left + S(10);
             int rx = deck.Right - S(10);
             int y = deck.Top + S(8);
 
-            // Header with live neon crimson dot
-            using (SolidBrush dot = new(Color.FromArgb(0xFF, 0x1E, 0x56)))
-            {
-                g.FillEllipse(dot, lx, y + S(2), S(6), S(6));
-            }
-            using (SolidBrush lb = new(Color.FromArgb(0xFF, 0x1E, 0x56)))
-            {
-                g.DrawString("LINK OK", fCap, lb, lx + S(10), y);
-            }
+            g.FillEllipse(s_bLive, lx, y + S(2), S(6), S(6));
+            g.DrawString("LINK OK", s_fCap, s_bLive, lx + S(10), y);
             y += S(18);
 
-            // CPU Temp readout + sparkline (neon crimson unified palette — zero green)
             Color tempCol = _cpuTemp >= 85
                 ? Color.FromArgb(0xFF, 0x2E, 0x5B)
                 : (_cpuTemp >= 70 ? Color.FromArgb(0xFF, 0x4D, 0x2A) : Color.FromArgb(0xFF, 0x00, 0x3C));
             string cpuTxt = _cpuTemp > 0 ? $"{_cpuTemp.ToString(CultureInfo.InvariantCulture)}°C" : "--°C";
-            g.DrawString("CPU CORE", fCap, bCap, lx, y + S(1));
+            g.DrawString("CPU CORE", s_fCap, s_bCap, lx, y + S(1));
             using (SolidBrush tb = new(tempCol))
             {
-                SizeF sz = g.MeasureString(cpuTxt, fVal);
-                g.DrawString(cpuTxt, fVal, tb, rx - sz.Width + S(2), y);
+                SizeF sz = g.MeasureString(cpuTxt, s_fVal);
+                g.DrawString(cpuTxt, s_fVal, tb, rx - sz.Width + S(2), y);
             }
             y += S(17);
 
-            // Mini sparkline box
             Rectangle spRect = new(lx, y, rx - lx, S(28));
-            using (SolidBrush spBg = new(Color.FromArgb(0x07, 0x05, 0x0A)))
-            {
-                g.FillRectangle(spBg, spRect);
-            }
-            using (Pen spGrid = new(Color.FromArgb(0x1E, 0x10, 0x18), 1f))
-            {
-                g.DrawRectangle(spGrid, spRect);
-                g.DrawLine(spGrid, spRect.Left, spRect.Top + spRect.Height / 2, spRect.Right, spRect.Top + spRect.Height / 2);
-            }
+            g.FillRectangle(s_bSpBg, spRect);
+            g.DrawRectangle(s_pSpGrid, spRect);
+            g.DrawLine(s_pSpGrid, spRect.Left, spRect.Top + spRect.Height / 2, spRect.Right, spRect.Top + spRect.Height / 2);
             DrawSparkline(g, spRect, tempCol);
             y += S(35);
 
-            // Segmented LED thermal bar
             float pct = Math.Max(0f, Math.Min(1f, (_cpuTemp - 30f) / 65f));
             DrawSegmentedBar(g, new Rectangle(lx, y, rx - lx, S(6)), pct, 12);
             y += S(15);
 
-            // Key-value compact status rows
             void DrawRow(string key, string val, Color vCol)
             {
-                g.DrawString(key, fCap, bCap, lx, y + S(1));
+                g.DrawString(key, s_fCap, s_bCap, lx, y + S(1));
                 using SolidBrush vb = new(vCol);
-                SizeF sz = g.MeasureString(val, fVal);
-                g.DrawString(val, fVal, vb, rx - sz.Width + S(2), y);
+                SizeF sz = g.MeasureString(val, s_fVal);
+                g.DrawString(val, s_fVal, vb, rx - sz.Width + S(2), y);
                 y += S(18);
             }
 
@@ -400,41 +368,44 @@ internal sealed class CommandRailControl : Control
     private void DrawSparkline(Graphics g, Rectangle rect, Color color)
     {
         int n = _cpuHist.Length;
-        List<PointF> pts = new(n);
         int valid = 0;
         for (int i = 0; i < n; i++)
         {
-            int idx = (_histIdx + i) % n;
-            int v = _cpuHist[idx];
-            if (v > 0) valid++;
+            if (_cpuHist[(_histIdx + i) % n] > 0) valid++;
         }
         if (valid < 2) return;
 
         int drawIdx = 0;
         for (int i = 0; i < n; i++)
         {
-            int idx = (_histIdx + i) % n;
-            int v = _cpuHist[idx];
+            int v = _cpuHist[(_histIdx + i) % n];
             if (v <= 0) continue;
             float x = rect.Left + 2 + ((rect.Width - 4f) * drawIdx / Math.Max(1, valid - 1));
             float norm = Math.Max(0f, Math.Min(1f, (v - 35f) / 60f));
             float y = rect.Bottom - 2 - ((rect.Height - 4f) * norm);
-            pts.Add(new PointF(x, y));
+            _sparkPts[drawIdx] = new PointF(x, y);
             drawIdx++;
         }
-        if (pts.Count < 2) return;
+
+        _sparkFillPts[0] = new PointF(_sparkPts[0].X, rect.Bottom - 1);
+        for (int i = 0; i < drawIdx; i++) _sparkFillPts[i + 1] = _sparkPts[i];
+        _sparkFillPts[drawIdx + 1] = new PointF(_sparkPts[drawIdx - 1].X, rect.Bottom - 1);
 
         using (GraphicsPath fill = new())
         {
-            fill.AddLine(pts[0].X, rect.Bottom - 1, pts[0].X, pts[0].Y);
-            fill.AddLines(pts.ToArray());
-            fill.AddLine(pts[pts.Count - 1].X, pts[pts.Count - 1].Y, pts[pts.Count - 1].X, rect.Bottom - 1);
-            fill.CloseFigure();
+            fill.AddPolygon(drawIdx + 2 == _sparkFillPts.Length ? _sparkFillPts : Slice(_sparkFillPts, drawIdx + 2));
             using SolidBrush fb = new(Color.FromArgb(42, color));
             g.FillPath(fb, fill);
         }
         using Pen lp = new(color, 1.4f) { LineJoin = LineJoin.Round };
-        g.DrawLines(lp, pts.ToArray());
+        g.DrawLines(lp, drawIdx == _sparkPts.Length ? _sparkPts : Slice(_sparkPts, drawIdx));
+    }
+
+    private static PointF[] Slice(PointF[] src, int len)
+    {
+        PointF[] copy = new PointF[len];
+        Array.Copy(src, copy, len);
+        return copy;
     }
 
     internal static void DrawSegmentedBar(Graphics g, Rectangle rect, float fraction, int segments)
@@ -445,22 +416,18 @@ internal sealed class CommandRailControl : Control
         if (segW < 2f) segW = 2f;
         int lit = (int)Math.Round(Math.Max(0f, Math.Min(1f, fraction)) * segments);
 
-        using SolidBrush offBrush = new(Color.FromArgb(0x22, 0x16, 0x1E));
         for (int i = 0; i < segments; i++)
         {
             RectangleF seg = new(rect.Left + (i * (segW + gap)), rect.Top, segW, rect.Height);
             if (i < lit)
             {
                 float ratio = (float)i / Math.Max(1, segments - 1);
-                Color c = ratio < 0.65f
-                    ? Color.FromArgb(0xFF, 0x00, 0x3C)
-                    : (ratio < 0.85f ? Color.FromArgb(0xFF, 0x38, 0x64) : Color.FromArgb(0xFF, 0x6B, 0x8A));
-                using SolidBrush onBrush = new(c);
-                g.FillRectangle(onBrush, seg);
+                SolidBrush b = ratio < 0.65f ? s_segLoBrush : (ratio < 0.85f ? s_segMidBrush : s_segHiBrush);
+                g.FillRectangle(b, seg);
             }
             else
             {
-                g.FillRectangle(offBrush, seg);
+                g.FillRectangle(s_segOffBrush, seg);
             }
         }
     }

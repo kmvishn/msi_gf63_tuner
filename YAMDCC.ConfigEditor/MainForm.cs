@@ -3635,7 +3635,8 @@ internal sealed partial class MainForm : Form
         bool needSensors = (formVisible && tcMain.SelectedTab == TabMonitoring) || overlayUp;
         bool fastEc = needSensors || (formVisible && tcMain.SelectedTab == TabFanControl);
 
-        tmrPoll.Interval = fastEc ? 1000 : 2000;
+        // Slow down background tray polling to 3s to reduce EC/IPC wakeups & maximize battery C-state residency
+        tmrPoll.Interval = fastEc ? 1000 : ((formVisible || overlayUp) ? 2000 : 3000);
 
         if (Sensors is not null)
         {
