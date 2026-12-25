@@ -2052,7 +2052,7 @@ internal sealed partial class MainForm : Form
         layout.Controls.Add(gpuCard, 0, 0);
 
         // =====================================================================
-        // CARD 2: INTERACTIVE SYSTEM TUNING MATRIX [1]-[29] (tune.ps1)
+        // CARD 2: INTERACTIVE SYSTEM TUNING MATRIX [1]-[31] (tune.ps1)
         // =====================================================================
         BufferedPanel tuneCard = CreateCardShell(
             ModernTheme.CyberRuby,
@@ -2078,7 +2078,7 @@ internal sealed partial class MainForm : Form
 
         Label tuneTitle = new()
         {
-            Text = "SYSTEM TUNING MATRIX [1]-[29]  •  POWER, LATENCY, DEBLOAT & GAMING",
+            Text = "SYSTEM TUNING MATRIX [1]-[31]  •  POWER, LATENCY, DEBLOAT & GAMING",
             Dock = DockStyle.Fill,
             Font = new Font("Segoe UI", 8.2F, FontStyle.Bold),
             ForeColor = ModernTheme.CyberRuby,
@@ -2107,7 +2107,7 @@ internal sealed partial class MainForm : Form
         _cboTuneGroup.SelectedIndex = 0;
         ttMain.SetToolTip(_cboTuneGroup,
             "Choose which tuning group to verify or apply:\n" +
-            "ALL • core [1]-[9] • baseline [4.1]-[4.5] • advanced [10]-[18] • debloat [20]-[27] • gaming [28]-[29].");
+            "ALL • core [1]-[9] • baseline [4.1]-[4.5] • advanced [10]-[18] • debloat [20]-[27],[30] • gaming [28]-[29],[31].");
 
         _chkTuneWhatIf = new DarkCheckBox
         {
