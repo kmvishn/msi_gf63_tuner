@@ -158,9 +158,10 @@ internal sealed partial class MainForm : Form
 
     private PowerLineStatus _lastPowerLine = SystemInformation.PowerStatus.PowerLineStatus;
     private bool _updatingTaskOption;
-    private bool _hotkeyRegistered;
+    private bool _hotkeyRegistered, _gamingHotkeyRegistered;
 
     private const int HotKeyOverlayId = 0x4F4C;
+    private const int HotKeyGamingId = 0x474D;
     private const uint ModAlt = 0x0001;
     private const uint ModControl = 0x0002;
     private const uint ModNoRepeat = 0x4000;
@@ -252,6 +253,12 @@ internal sealed partial class MainForm : Form
     private Button _btnGamingMode;
     private DateTime _lastGamingPollUtc = DateTime.MinValue;
     private string _autoMatchedGameExe;
+
+    // --- v3.2 Dynamic Tray Icon, Mic, Brightness, NVMe & Update Checker ---
+    private readonly DynamicTrayIconRenderer _trayIconRenderer = new();
+    private NvmeHealthSnapshot _nvmeHealth;
+    private DateTime _lastNvmeUtc = DateTime.MinValue;
+    private ToolStripMenuItem _tmiTrayMic, _tmiTrayBrightness, _tmiTrayGameRules;
     #endregion
     #endregion
 
@@ -510,6 +517,11 @@ internal sealed partial class MainForm : Form
             _ = UnregisterHotKey(Handle, HotKeyOverlayId);
             _hotkeyRegistered = false;
         }
+        if (_gamingHotkeyRegistered && IsHandleCreated)
+        {
+            _ = UnregisterHotKey(Handle, HotKeyGamingId);
+            _gamingHotkeyRegistered = false;
+        }
         SystemEvents.PowerModeChanged -= OnPowerModeChanged;
         if (_netEventsHooked)
         {
@@ -529,6 +541,7 @@ internal sealed partial class MainForm : Form
         Sensors?.Dispose();
         GamingSuiteControls.SetKeepAwake(false);
         _bgCalm.RestoreAll();
+        _trayIconRenderer.Dispose();
         // Disable Full Blast if it was enabled while the program
         // was running and the user wants it disabled on exit:
         if (chkFullBlast.Checked && CommonConfig.GetDisableFBOnExit())
@@ -610,6 +623,12 @@ internal sealed partial class MainForm : Form
                         {
                             string tip = $"MSI GF63 Tuner: CPU {cpuTemp}°C | GPU {shownGpuTemp}°C";
                             if (tip.Length < 64) { notifyIcon.Text = tip; }
+                            Color modeAccent = _gamingSnap.Active
+                                ? Color.FromArgb(0xFF, 0x2E, 0x5B)
+                                : (_ecoModeActive
+                                    ? Color.FromArgb(0x3E, 0xE6, 0xA0)
+                                    : Color.FromArgb(0xFF, 0xA8, 0x3A));
+                            notifyIcon.Icon = _trayIconRenderer.GetOrRender(cpuTemp, modeAccent);
                         }
                     }
                     break;
@@ -1735,7 +1754,41 @@ internal sealed partial class MainForm : Form
         btnGetModel.FlatAppearance.MouseOverBackColor = Theme.SurfaceHover;
         btnGetModel.FlatAppearance.MouseDownBackColor = ModernTheme.MsiRedPressed;
         btnGetModel.Cursor = Cursors.Hand;
-        idGrid.Controls.Add(btnGetModel, 1, 6);
+
+        FlowLayoutPanel flwInfoBtns = new()
+        {
+            AutoSize = true,
+            Anchor = AnchorStyles.Left,
+            FlowDirection = FlowDirection.LeftToRight,
+            WrapContents = false,
+            Margin = new Padding(0),
+            BackColor = Color.Transparent,
+        };
+        Button btnCheckUpdates = ModernTheme.CreateButton("CHECK UPDATES", false, S(130), S(28));
+        btnCheckUpdates.Font = new Font("Segoe UI", 8.2F, FontStyle.Bold);
+        btnCheckUpdates.Margin = new Padding(S(8), 0, 0, 0);
+        ttMain.SetToolTip(btnCheckUpdates, "On-demand check against GitHub Releases (no background telemetry).");
+        btnCheckUpdates.Click += async (s, e) =>
+        {
+            btnCheckUpdates.Enabled = false;
+            btnCheckUpdates.Text = "CHECKING...";
+            Version curVer = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version ?? new Version(3, 2, 0);
+            UpdateCheckResult res = await UpdateChecker.CheckLatestAsync(curVer);
+            if (!IsDisposed)
+            {
+                btnCheckUpdates.Enabled = true;
+                btnCheckUpdates.Text = res.UpdateAvailable ? $"GET {res.LatestTag}" : "CHECK UPDATES";
+                ProfileOsdToast.ShowToast(res.Message);
+                if (res.UpdateAvailable && !string.IsNullOrEmpty(res.ReleaseUrl))
+                {
+                    try { Process.Start(new ProcessStartInfo(res.ReleaseUrl) { UseShellExecute = true }); }
+                    catch { }
+                }
+            }
+        };
+        flwInfoBtns.Controls.Add(btnGetModel);
+        flwInfoBtns.Controls.Add(btnCheckUpdates);
+        idGrid.Controls.Add(flwInfoBtns, 1, 6);
 
         idCard.Controls.Add(idGrid);
         infoLayout.Controls.Add(idCard, 0, 0);
@@ -3042,6 +3095,15 @@ internal sealed partial class MainForm : Form
             {
                 RefreshDeviceControlsAsync();
             }
+        }
+        if ((DateTime.UtcNow - _lastNvmeUtc).TotalSeconds >= 60)
+        {
+            _lastNvmeUtc = DateTime.UtcNow;
+            _ = Task.Run(() =>
+            {
+                NvmeHealthSnapshot snap = NvmeHealthReader.Query();
+                if (!IsDisposed) _nvmeHealth = snap;
+            });
         }
         if ((DateTime.UtcNow - _lastGamingPollUtc).TotalSeconds >= 2)
         {
@@ -4984,17 +5046,24 @@ internal sealed partial class MainForm : Form
             GamingSuiteControls.SaveSettings(_gamingSettings);
         };
 
-        Button btnHealth = ModernTheme.CreateButton("HEALTH", false, S(68), S(24));
+        Button btnRules = ModernTheme.CreateButton("GAMES...", false, S(68), S(24));
+        btnRules.Font = new Font("Consolas", 7.1F, FontStyle.Bold);
+        btnRules.Margin = new Padding(0, S(1), S(6), 0);
+        ttMain.SetToolTip(btnRules, "Manage watched game executables for Auto-Game mode.");
+        btnRules.Click += (s, e) => GameRulesDialog.Show(this, _gamingSettings);
+
+        Button btnHealth = ModernTheme.CreateButton("HEALTH", false, S(62), S(24));
         btnHealth.Font = new Font("Consolas", 7.3F, FontStyle.Bold);
         btnHealth.Margin = new Padding(0, S(1), 0, 0);
         ttMain.SetToolTip(btnHealth,
-            "Open CapFrameX-style System Readiness check + rolling Thermal Guardian timeline\n" +
+            "Open CapFrameX-style System Readiness check + NVMe SSD health + Thermal Timeline\n" +
             "with 1-click Copy Markdown Report.");
         btnHealth.Click += (s, e) => ShowSystemReadinessPopup(btnHealth);
 
         flwSuite.Controls.Add(_btnGamingMode);
         flwSuite.Controls.Add(chkBgCalm);
         flwSuite.Controls.Add(chkAutoGame);
+        flwSuite.Controls.Add(btnRules);
         flwSuite.Controls.Add(btnHealth);
 
         Label lblCpuCaption = MakePowerCaption("Hybrid CPU (EPP / Boost):");
@@ -5050,14 +5119,31 @@ internal sealed partial class MainForm : Form
                 ModControl | ModAlt | ModNoRepeat,
                 (uint)Keys.O);
         }
+        if (!_gamingHotkeyRegistered)
+        {
+            _gamingHotkeyRegistered = RegisterHotKey(
+                Handle,
+                HotKeyGamingId,
+                ModControl | ModAlt | ModNoRepeat,
+                (uint)Keys.G);
+        }
     }
 
     protected override void WndProc(ref Message m)
     {
-        if (m.Msg == WmHotkey && m.WParam.ToInt32() == HotKeyOverlayId && tsiOverlay != null)
+        if (m.Msg == WmHotkey)
         {
-            tsiOverlay.Checked = !tsiOverlay.Checked;
-            return;
+            int hkId = m.WParam.ToInt32();
+            if (hkId == HotKeyOverlayId && tsiOverlay != null)
+            {
+                tsiOverlay.Checked = !tsiOverlay.Checked;
+                return;
+            }
+            if (hkId == HotKeyGamingId)
+            {
+                ToggleGamingMode(!_gamingSnap.Active);
+                return;
+            }
         }
         base.WndProc(ref m);
     }
@@ -5664,12 +5750,22 @@ internal sealed partial class MainForm : Form
             }
             if (_fpsPeakLabel != null)
             {
+                GpuReading dgpu = s.Gpus?.FirstOrDefault(a => a.Discrete);
+                var bn = BottleneckAnalyzer.Classify(
+                    fpsSample,
+                    s.CpuLoadPercent,
+                    dgpu?.LoadPercent,
+                    dgpu?.VramUsedMB,
+                    dgpu?.VramTotalMB,
+                    _lastCpuTempC,
+                    _lastGpuTempC);
+                string bnTag = string.IsNullOrEmpty(bn.Tag) ? string.Empty : $" • {bn.Tag}";
                 string lowPart = fps1Low > 0 ? $" • 1% {fps1Low}" : string.Empty;
                 _fpsPeakLabel.Text = fpsSample > 0
-                    ? $"{fpsSample} FPS{lowPart} • PK {peak}"
+                    ? $"{fpsSample} FPS{lowPart} • PK {peak}{bnTag}"
                     : (s.EtwFpsActive ? $"STANDBY • PK {peak}" : "ETW UNAVAIL");
                 _fpsPeakLabel.ForeColor = fpsSample > 0
-                    ? Color.FromArgb(0xFF, 0x2E, 0x5B)
+                    ? (bn.Tag is "THERM" or "VRAM!" ? bn.Color : Color.FromArgb(0xFF, 0x2E, 0x5B))
                     : (s.EtwFpsActive ? Color.FromArgb(0x88, 0x70, 0x7A) : Color.FromArgb(0xFF, 0x4D, 0x2A));
             }
             _fpsGraphPanel?.Invalidate();
@@ -6556,14 +6652,27 @@ internal sealed partial class MainForm : Form
         tmiTrayProfiles = new ToolStripMenuItem("Fan Profile");
         cmsTray.Items.Add(tmiTrayProfiles);
 
-        _tmiTrayGaming = new ToolStripMenuItem("Gaming Mode (1-Click)", null, (s, e) => ToggleGamingMode(!_gamingSnap.Active));
+        _tmiTrayGaming = new ToolStripMenuItem("Gaming Mode (Ctrl+Alt+G)", null, (s, e) => ToggleGamingMode(!_gamingSnap.Active));
         cmsTray.Items.Add(_tmiTrayGaming);
+
+        _tmiTrayGameRules = new ToolStripMenuItem("Game Rules...", null, (s, e) => GameRulesDialog.Show(this, _gamingSettings));
+        cmsTray.Items.Add(_tmiTrayGameRules);
 
         _tmiTrayDgpu = new ToolStripMenuItem("dGPU: ...", null, (s, e) => OnToggleDgpuClicked(this, EventArgs.Empty));
         cmsTray.Items.Add(_tmiTrayDgpu);
 
         _tmiTrayHz = new ToolStripMenuItem("Refresh Rate");
         cmsTray.Items.Add(_tmiTrayHz);
+
+        _tmiTrayBrightness = new ToolStripMenuItem("Brightness");
+        cmsTray.Items.Add(_tmiTrayBrightness);
+
+        _tmiTrayMic = new ToolStripMenuItem("Microphone: ...", null, (s, e) =>
+        {
+            DeviceToggleResult res = MicMuteController.ToggleMute();
+            ProfileOsdToast.ShowToast(res.Message);
+        });
+        cmsTray.Items.Add(_tmiTrayMic);
 
         _tmiTrayBattery = new ToolStripMenuItem("Battery Limit");
         cmsTray.Items.Add(_tmiTrayBattery);
@@ -6641,7 +6750,32 @@ internal sealed partial class MainForm : Form
         if (_tmiTrayGaming is not null)
         {
             _tmiTrayGaming.Checked = _gamingSnap.Active;
-            _tmiTrayGaming.Text = _gamingSnap.Active ? "Exit Gaming Mode (Restore)" : "Gaming Mode (1-Click)";
+            _tmiTrayGaming.Text = _gamingSnap.Active ? "Exit Gaming Mode (Ctrl+Alt+G)" : "Gaming Mode (Ctrl+Alt+G)";
+        }
+        if (_tmiTrayMic is not null)
+        {
+            bool? muted = MicMuteController.GetMuted();
+            _tmiTrayMic.Enabled = muted.HasValue;
+            _tmiTrayMic.Checked = muted == true;
+            _tmiTrayMic.Text = !muted.HasValue ? "Microphone: N/A" : (muted.Value ? "Microphone: MUTED (click to unmute)" : "Microphone: LIVE (click to mute)");
+        }
+        if (_tmiTrayBrightness is not null)
+        {
+            _tmiTrayBrightness.DropDownItems.Clear();
+            int curBr = BrightnessControls.GetBrightness();
+            foreach (int pct in new[] { 25, 50, 75, 100 })
+            {
+                int target = pct;
+                ToolStripMenuItem item = new($"{pct}%", null, (s, e) =>
+                {
+                    DeviceToggleResult res = BrightnessControls.SetBrightness(target);
+                    ProfileOsdToast.ShowToast(res.Message);
+                })
+                {
+                    Checked = curBr >= 0 && Math.Abs(curBr - pct) <= 6,
+                };
+                _tmiTrayBrightness.DropDownItems.Add(item);
+            }
         }
 
         if (_tmiTrayDgpu is not null)
@@ -6900,6 +7034,14 @@ internal sealed partial class MainForm : Form
 
         pop.Items.Add(new ToolStripSeparator());
         pop.Items.Add(new ToolStripMenuItem($"Bg Calm: {_bgCalm.CalmedCount} calmed | E-core 0x{_bgCalm.ECoreMask.ToInt64():X}") { Enabled = false });
+        if (_nvmeHealth is { Valid: true })
+        {
+            pop.Items.Add(new ToolStripMenuItem($"NVMe SSD: {_nvmeHealth.TempC}°C • Wear {_nvmeHealth.WearPercent}% ({_nvmeHealth.FriendlyName})") { Enabled = false });
+        }
+        int curBrNow = BrightnessControls.GetBrightness();
+        bool? micMutedNow = MicMuteController.GetMuted();
+        string extraLine = $"Panel: {(curBrNow >= 0 ? $"{curBrNow}%" : "n/a")} | Mic: {(!micMutedNow.HasValue ? "n/a" : (micMutedNow.Value ? "MUTED" : "LIVE"))}";
+        pop.Items.Add(new ToolStripMenuItem(extraLine) { Enabled = false });
         pop.Items.Add(new ToolStripMenuItem($"Thermal Timeline: {_thermalTimeline.Count} samples") { Enabled = false });
         pop.Items.Add(new ToolStripSeparator());
         pop.Items.Add(new ToolStripMenuItem("Copy Markdown Report", null, (s, ev) =>
