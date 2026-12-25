@@ -14,6 +14,7 @@
 // You should have received a copy of the GNU General Public License along with
 // YAMDCC. If not, see <https://www.gnu.org/licenses/>.
 
+using Microsoft.Win32;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -23,8 +24,10 @@ using System.Linq;
 using System.Management;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
+using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
+using YAMDCC.Common;
 
 namespace YAMDCC.ConfigEditor;
 
@@ -55,6 +58,14 @@ internal sealed class DeviceToggleResult
     public bool Success { get; set; }
     public bool RebootRequired { get; set; }
     public string Message { get; set; } = "";
+}
+
+internal sealed class DgpuWakeProcess
+{
+    public int Pid { get; set; }
+    public string Name { get; set; } = "";
+    public string ExePath { get; set; } = "";
+    public double MemoryMB { get; set; }
 }
 
 /// <summary>
@@ -226,6 +237,16 @@ internal static class DeviceControls
 {
     private const int CmProbDisabled = 22;
     private const int PnpTimeoutMs = 15000;
+    private const string GpuPrefsKeyPath = @"Software\Microsoft\DirectX\UserGpuPreferences";
+    private static readonly string EcoBackupPath = Path.Combine(Paths.Data, "dgpu_eco_backup.tsv");
+
+    private static readonly HashSet<string> SystemProcs = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "System", "Idle", "csrss", "smss", "wininit", "winlogon", "services", "lsass", "dwm",
+    };
+
+    private static readonly Regex GpuPrefRegex = new(@"GpuPreference=\d+", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    private static readonly Regex ProcMemNameRegex = new(@"^pid_(\d+)_(luid_0x[0-9a-fA-F]+_0x[0-9a-fA-F]+)", RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
     private static readonly Regex PciDevRegex = new(@"DEV_([0-9A-Fa-f]{4})", RegexOptions.Compiled);
     private static readonly string[] KnownDiscreteDevIds = ["5693"]; // Intel Arc A370M
@@ -328,6 +349,291 @@ internal static class DeviceControls
             ErrorCode = match.ErrorCode,
             EnabledDisplayCount = enabledCount,
         };
+    }
+
+    public static bool IsEcoModeActive() => File.Exists(EcoBackupPath);
+
+    /// <summary>
+    /// Lists user-mode processes currently holding VRAM on the discrete GPU
+    /// LUID so the HUD can pinpoint what prevents true D3cold sleep.
+    /// </summary>
+    public static List<DgpuWakeProcess> FindDiscreteGpuProcesses(string discreteLuid)
+    {
+        List<DgpuWakeProcess> list = [];
+        if (string.IsNullOrWhiteSpace(discreteLuid))
+        {
+            return list;
+        }
+
+        int selfPid;
+        using (Process self = Process.GetCurrentProcess())
+        {
+            selfPid = self.Id;
+        }
+
+        Dictionary<int, double> memByPid = [];
+        try
+        {
+            using ManagementObjectSearcher searcher = new(
+                "SELECT Name, DedicatedUsage, SharedUsage FROM Win32_PerfFormattedData_GPUPerformanceCounters_GPUProcessMemory");
+            using ManagementObjectCollection results = searcher.Get();
+            foreach (ManagementBaseObject obj in results)
+            {
+                using (obj)
+                {
+                    string inst = obj["Name"] as string ?? "";
+                    Match m = ProcMemNameRegex.Match(inst);
+                    if (!m.Success || !string.Equals(m.Groups[2].Value, discreteLuid, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+                    if (!int.TryParse(m.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int pid) ||
+                        pid <= 4 || pid == selfPid)
+                    {
+                        continue;
+                    }
+
+                    ulong ded = obj["DedicatedUsage"] is null ? 0UL : Convert.ToUInt64(obj["DedicatedUsage"], CultureInfo.InvariantCulture);
+                    ulong shr = obj["SharedUsage"] is null ? 0UL : Convert.ToUInt64(obj["SharedUsage"], CultureInfo.InvariantCulture);
+                    double mb = (ded + shr) / 1048576.0;
+                    memByPid[pid] = memByPid.TryGetValue(pid, out double existing) ? existing + mb : mb;
+                }
+            }
+        }
+        catch { return list; }
+
+        foreach (KeyValuePair<int, double> kv in memByPid.OrderByDescending(k => k.Value))
+        {
+            try
+            {
+                using Process proc = Process.GetProcessById(kv.Key);
+                string name = proc.ProcessName ?? "";
+                if (SystemProcs.Contains(name))
+                {
+                    continue;
+                }
+                string exe = "";
+                try { exe = proc.MainModule?.FileName ?? ""; } catch { }
+                list.Add(new DgpuWakeProcess
+                {
+                    Pid = kv.Key,
+                    Name = name,
+                    ExePath = exe,
+                    MemoryMB = kv.Value,
+                });
+            }
+            catch { }
+        }
+        return list;
+    }
+
+    /// <summary>
+    /// Enables ECO mode: ensures the Arc/dGPU driver stays enabled (so it can
+    /// execute ACPI _OFF into true D3cold / white LED), then pins all
+    /// dGPU-preferring apps and current wake culprits to the iGPU while backing
+    /// up their original <c>UserGpuPreferences</c> values.
+    /// </summary>
+    public static Task<DeviceToggleResult> EnableEcoModeAsync(
+        string discreteLuid,
+        GpuDeviceState currentGpu,
+        IEnumerable<uint> knownDiscreteDeviceIds = null)
+    {
+        return Task.Run(() =>
+        {
+            // Ensure the driver is enabled so runtime PM can enter true D3cold (white LED).
+            if (currentGpu is { Found: true, IsEnabled: false })
+            {
+                DeviceToggleResult enRes = RunPnpUtilToggle(currentGpu.InstanceId, enable: true);
+                if (!enRes.Success)
+                {
+                    return enRes;
+                }
+            }
+
+            List<DgpuWakeProcess> waking = FindDiscreteGpuProcesses(discreteLuid);
+            HashSet<string> targets = new(StringComparer.OrdinalIgnoreCase);
+
+            foreach (DgpuWakeProcess wp in waking)
+            {
+                if (!string.IsNullOrWhiteSpace(wp.ExePath))
+                {
+                    targets.Add(wp.ExePath);
+                }
+            }
+
+            int pinned = 0;
+            try
+            {
+                using RegistryKey key = Registry.CurrentUser.CreateSubKey(GpuPrefsKeyPath, writable: true);
+                if (key is null)
+                {
+                    return new DeviceToggleResult { Success = false, Message = "Registry access failed" };
+                }
+
+                // Also catch any apps explicitly pinned to High Performance (GpuPreference=2).
+                foreach (string valName in key.GetValueNames())
+                {
+                    if (string.IsNullOrWhiteSpace(valName)) continue;
+                    string val = key.GetValue(valName) as string ?? "";
+                    if (val.IndexOf("GpuPreference=2", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        targets.Add(valName);
+                    }
+                }
+
+                // Load existing backup if already present so repeated calls never clobber originals.
+                Dictionary<string, string> backup = LoadEcoBackup();
+                bool backupModified = !File.Exists(EcoBackupPath);
+
+                foreach (string exePath in targets)
+                {
+                    object raw = key.GetValue(exePath);
+                    string existing = raw as string;
+                    bool existed = raw is not null;
+
+                    if (!backup.ContainsKey(exePath))
+                    {
+                        backup[exePath] = existed ? existing ?? "" : null;
+                        backupModified = true;
+                    }
+
+                    string next = SetGpuPreferenceToIgpu(existing);
+                    if (!string.Equals(existing, next, StringComparison.Ordinal))
+                    {
+                        key.SetValue(exePath, next, RegistryValueKind.String);
+                        pinned++;
+                    }
+                }
+
+                if (backupModified)
+                {
+                    SaveEcoBackup(backup);
+                }
+            }
+            catch (Exception ex)
+            {
+                return new DeviceToggleResult { Success = false, Message = ex.Message };
+            }
+
+            string msg = waking.Count > 0
+                ? $"ECO • close {waking[0].Name}"
+                : (pinned > 0 ? $"ECO • {pinned} pinned" : "ECO • D3 LOCK");
+            return new DeviceToggleResult { Success = true, Message = msg };
+        });
+    }
+
+    /// <summary>
+    /// Restores backed-up <c>UserGpuPreferences</c> entries and exits ECO mode.
+    /// </summary>
+    public static Task<DeviceToggleResult> DisableEcoModeAsync()
+    {
+        return Task.Run(() =>
+        {
+            int restored = 0;
+            try
+            {
+                Dictionary<string, string> backup = LoadEcoBackup();
+                using RegistryKey key = Registry.CurrentUser.CreateSubKey(GpuPrefsKeyPath, writable: true);
+                if (key is not null)
+                {
+                    foreach (KeyValuePair<string, string> kv in backup)
+                    {
+                        if (kv.Value is null)
+                        {
+                            key.DeleteValue(kv.Key, throwOnMissingValue: false);
+                        }
+                        else
+                        {
+                            key.SetValue(kv.Key, kv.Value, RegistryValueKind.String);
+                        }
+                        restored++;
+                    }
+                }
+
+                if (File.Exists(EcoBackupPath))
+                {
+                    File.Delete(EcoBackupPath);
+                }
+            }
+            catch (Exception ex)
+            {
+                return new DeviceToggleResult { Success = false, Message = ex.Message };
+            }
+
+            return new DeviceToggleResult
+            {
+                Success = true,
+                Message = restored > 0 ? $"GAMING • {restored} restored" : "GAMING",
+            };
+        });
+    }
+
+    private static string SetGpuPreferenceToIgpu(string existing)
+    {
+        if (string.IsNullOrWhiteSpace(existing))
+        {
+            return "GpuPreference=1;";
+        }
+        if (GpuPrefRegex.IsMatch(existing))
+        {
+            string replaced = GpuPrefRegex.Replace(existing, "GpuPreference=1");
+            return replaced.EndsWith(";", StringComparison.Ordinal) ? replaced : replaced + ";";
+        }
+        string trimmed = existing.Trim();
+        if (!trimmed.EndsWith(";", StringComparison.Ordinal))
+        {
+            trimmed += ";";
+        }
+        return trimmed + "GpuPreference=1;";
+    }
+
+    private static Dictionary<string, string> LoadEcoBackup()
+    {
+        Dictionary<string, string> map = new(StringComparer.OrdinalIgnoreCase);
+        if (!File.Exists(EcoBackupPath))
+        {
+            return map;
+        }
+        try
+        {
+            foreach (string line in File.ReadAllLines(EcoBackupPath, Encoding.UTF8))
+            {
+                string[] parts = line.Split('\t');
+                if (parts.Length < 2 || string.IsNullOrWhiteSpace(parts[1]))
+                {
+                    continue;
+                }
+                string path = parts[1];
+                string val = parts[0] == "1" ? (parts.Length >= 3 ? parts[2] : "") : null;
+                map[path] = val;
+            }
+        }
+        catch { }
+        return map;
+    }
+
+    private static void SaveEcoBackup(Dictionary<string, string> map)
+    {
+        string dir = Path.GetDirectoryName(EcoBackupPath);
+        if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
+        {
+            Directory.CreateDirectory(dir);
+        }
+        List<string> lines = new(map.Count);
+        foreach (KeyValuePair<string, string> kv in map)
+        {
+            string safePath = kv.Key.Replace("\t", "").Replace("\r", "").Replace("\n", "");
+            if (kv.Value is null)
+            {
+                lines.Add($"0\t{safePath}\t");
+            }
+            else
+            {
+                string safeVal = kv.Value.Replace("\t", "").Replace("\r", "").Replace("\n", "");
+                lines.Add($"1\t{safePath}\t{safeVal}");
+            }
+        }
+        File.WriteAllLines(EcoBackupPath, lines, Encoding.UTF8);
     }
 
     public static Task<DeviceToggleResult> SetDiscreteGpuEnabledAsync(

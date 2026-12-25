@@ -90,6 +90,8 @@ internal sealed partial class MainForm : Form
     private static readonly Pen s_netTxLinePen = new(Color.FromArgb(0xFF, 0x8A, 0x5C), 1.4f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
     private static readonly SolidBrush s_netRxFillBrush = new(Color.FromArgb(36, 0x00, 0xE5, 0xFF));
     private GpuDeviceState _dgpuState;
+    private bool _ecoModeActive;
+    private List<DgpuWakeProcess> _dgpuWakeProcs = [];
     private bool _devRefreshInFlight, _devToggleInFlight, _netEventsHooked, _pingInFlight;
     private DateTime _lastDevRefreshUtc = DateTime.MinValue;
     private DateTime _lastPingUtc = DateTime.MinValue;
@@ -3901,7 +3903,7 @@ internal sealed partial class MainForm : Form
 
         _btnDgpuToggle = new Button
         {
-            Text = "DISABLE",
+            Text = "ECO",
             Dock = DockStyle.Fill,
             Margin = new Padding(S(2), 0, 0, S(1)),
             Enabled = false,
@@ -5457,6 +5459,9 @@ internal sealed partial class MainForm : Form
         _lblDevCtrlMsg.ForeColor = color;
     }
 
+    private string GetDiscreteLuid() =>
+        Sensors?.Adapters?.FirstOrDefault(a => a.Discrete)?.Luid ?? "";
+
     private async void RefreshDeviceControlsAsync(bool force = false)
     {
         if (_devRefreshInFlight || _devToggleInFlight || IsDisposed)
@@ -5471,16 +5476,27 @@ internal sealed partial class MainForm : Form
         _devRefreshInFlight = true;
         _lastDevRefreshUtc = DateTime.UtcNow;
         uint[] knownIds = GetKnownDiscreteDeviceIds()?.ToArray();
+        string dgpuLuid = GetDiscreteLuid();
 
         try
         {
-            GpuDeviceState gpu = await Task.Run(() => DeviceControls.QueryDiscreteGpu(knownIds));
+            var res = await Task.Run(() =>
+            {
+                GpuDeviceState gpu = DeviceControls.QueryDiscreteGpu(knownIds);
+                bool eco = DeviceControls.IsEcoModeActive();
+                List<DgpuWakeProcess> wake = gpu.Found && gpu.IsEnabled && !string.IsNullOrEmpty(dgpuLuid)
+                    ? DeviceControls.FindDiscreteGpuProcesses(dgpuLuid)
+                    : [];
+                return (gpu, eco, wake);
+            });
             if (IsDisposed)
             {
                 return;
             }
 
-            _dgpuState = gpu;
+            _dgpuState = res.gpu;
+            _ecoModeActive = res.eco;
+            _dgpuWakeProcs = res.wake;
             ApplyDeviceControlsUi();
         }
         catch
@@ -5504,10 +5520,12 @@ internal sealed partial class MainForm : Form
         }
 
         Color colMuted = Color.FromArgb(0x88, 0x70, 0x7A);
+        Color colOk = Color.FromArgb(0x3E, 0xE6, 0xA0);
+        Color colWarn = Color.FromArgb(0xFF, 0xA8, 0x3A);
 
         if (Sensors is not null)
         {
-            Sensors.DiscreteGpuDisabled = _dgpuState is { Found: true, IsEnabled: false };
+            Sensors.DiscreteGpuDisabled = _ecoModeActive || (_dgpuState is { Found: true, IsEnabled: false });
         }
 
         if (_dgpuState is null || !_dgpuState.Found)
@@ -5520,24 +5538,18 @@ internal sealed partial class MainForm : Form
                 Color.FromArgb(0x34, 0x20, 0x28),
                 colMuted,
                 Color.FromArgb(0x18, 0x12, 0x1B));
-            ttMain.SetToolTip(_btnDgpuToggle, "No discrete GPU available to toggle.");
+            ttMain.SetToolTip(_btnDgpuToggle, "No discrete GPU available to control.");
+            return;
         }
-        else if (_dgpuState.IsEnabled)
+
+        string wakeTip = _dgpuWakeProcs.Count > 0
+            ? "\n\nHolding dGPU awake:\n" + string.Join("\n",
+                _dgpuWakeProcs.Select(p => $"• {p.Name} (PID {p.Pid}, {p.MemoryMB:F0} MB)"))
+            : "\n\nNo user apps holding dGPU (ready for D3cold / white LED).";
+
+        if (_ecoModeActive)
         {
-            _btnDgpuToggle.Text = "DISABLE";
-            _btnDgpuToggle.Enabled = !_devToggleInFlight;
-            StyleHudToggleBtn(
-                _btnDgpuToggle,
-                Color.FromArgb(0x22, 0x0B, 0x12),
-                Color.FromArgb(0xFF, 0x2E, 0x5B),
-                Color.FromArgb(0xFF, 0x6E, 0x8A),
-                Color.FromArgb(0x36, 0x10, 0x1C));
-            ttMain.SetToolTip(_btnDgpuToggle,
-                $"Disable {_dgpuState.Name} (requires another active GPU).\nID: {_dgpuState.InstanceId}");
-        }
-        else
-        {
-            _btnDgpuToggle.Text = "ENABLE";
+            _btnDgpuToggle.Text = "GAMING";
             _btnDgpuToggle.Enabled = !_devToggleInFlight;
             StyleHudToggleBtn(
                 _btnDgpuToggle,
@@ -5546,14 +5558,63 @@ internal sealed partial class MainForm : Form
                 Color.FromArgb(0x52, 0xF2, 0xB0),
                 Color.FromArgb(0x10, 0x33, 0x26));
             ttMain.SetToolTip(_btnDgpuToggle,
-                $"Re-enable {_dgpuState.Name}.\nID: {_dgpuState.InstanceId}");
-            SyncDisabledDgpuLabels();
-        }
+                $"ECO mode ACTIVE — apps pinned to Iris Xe, tuner polling paused so {_dgpuState.ShortName} stays in D3cold.\nClick to restore dGPU preferences for gaming.{wakeTip}");
 
-        if (!_devToggleInFlight && _lblDevCtrlMsg is not null &&
-            _lblDevCtrlMsg.Text is "SCANNING..." or "UPDATING...")
+            if (!_devToggleInFlight)
+            {
+                if (_dgpuWakeProcs.Count > 0)
+                {
+                    SetDevCtrlStatus($"CLOSE {_dgpuWakeProcs[0].Name}", colWarn);
+                }
+                else
+                {
+                    SetDevCtrlStatus("ECO • D3", colOk);
+                }
+            }
+        }
+        else if (!_dgpuState.IsEnabled)
         {
-            SetDevCtrlStatus("", colMuted);
+            // Legacy Code 22 disabled state: clicking ECO re-enables driver + pins apps for true D3cold.
+            _btnDgpuToggle.Text = "ECO";
+            _btnDgpuToggle.Enabled = !_devToggleInFlight;
+            StyleHudToggleBtn(
+                _btnDgpuToggle,
+                Color.FromArgb(0x1E, 0x17, 0x0A),
+                Color.FromArgb(0xFF, 0xA8, 0x3A),
+                Color.FromArgb(0xFF, 0xC6, 0x6E),
+                Color.FromArgb(0x2E, 0x23, 0x0F));
+            ttMain.SetToolTip(_btnDgpuToggle,
+                $"{_dgpuState.Name} is driver-disabled (Code 22 / D3hot).\nClick ECO to re-enable the driver & pin apps to Iris Xe for true D3cold (white LED).");
+            SyncDisabledDgpuLabels();
+            if (!_devToggleInFlight)
+            {
+                SetDevCtrlStatus("CODE 22", colWarn);
+            }
+        }
+        else
+        {
+            _btnDgpuToggle.Text = "ECO";
+            _btnDgpuToggle.Enabled = !_devToggleInFlight;
+            StyleHudToggleBtn(
+                _btnDgpuToggle,
+                Color.FromArgb(0x22, 0x0B, 0x12),
+                Color.FromArgb(0xFF, 0x2E, 0x5B),
+                Color.FromArgb(0xFF, 0x6E, 0x8A),
+                Color.FromArgb(0x36, 0x10, 0x1C));
+            ttMain.SetToolTip(_btnDgpuToggle,
+                $"Click ECO to lock dGPU apps to Iris Xe & pause tuner polling so {_dgpuState.ShortName} sleeps in D3cold (white LED).{wakeTip}");
+
+            if (!_devToggleInFlight)
+            {
+                if (_dgpuWakeProcs.Count > 0)
+                {
+                    SetDevCtrlStatus($"WAKE: {_dgpuWakeProcs[0].Name}", colWarn);
+                }
+                else
+                {
+                    SetDevCtrlStatus("D3 IDLE", colMuted);
+                }
+            }
         }
     }
 
@@ -5593,17 +5654,16 @@ internal sealed partial class MainForm : Form
             return;
         }
 
-        bool targetEnable = !_dgpuState.IsEnabled;
+        bool enterEco = !_ecoModeActive;
         _devToggleInFlight = true;
         _btnDgpuToggle.Enabled = false;
-        SetDevCtrlStatus(targetEnable ? "ENABLING..." : "DISABLING...", Color.FromArgb(0xFF, 0xA8, 0x3A));
+        SetDevCtrlStatus(enterEco ? "LOCKING..." : "RESTORING...", Color.FromArgb(0xFF, 0xA8, 0x3A));
 
         try
         {
-            DeviceToggleResult res = await DeviceControls.SetDiscreteGpuEnabledAsync(
-                _dgpuState.InstanceId,
-                targetEnable,
-                GetKnownDiscreteDeviceIds());
+            DeviceToggleResult res = enterEco
+                ? await DeviceControls.EnableEcoModeAsync(GetDiscreteLuid(), _dgpuState, GetKnownDiscreteDeviceIds())
+                : await DeviceControls.DisableEcoModeAsync();
 
             if (IsDisposed)
             {
@@ -5612,22 +5672,14 @@ internal sealed partial class MainForm : Form
 
             if (res.Success)
             {
-                bool needsRestartForGauge = targetEnable &&
-                    (Sensors?.Adapters?.Any(a => a.Discrete) != true);
-                if (res.RebootRequired)
+                _ecoModeActive = enterEco;
+                if (Sensors is not null)
                 {
-                    SetDevCtrlStatus("REBOOT REQ", Color.FromArgb(0xFF, 0xA8, 0x3A));
+                    Sensors.DiscreteGpuDisabled = enterEco;
                 }
-                else if (needsRestartForGauge)
-                {
-                    SetDevCtrlStatus("ON • RESTART HUD", Color.FromArgb(0x3E, 0xE6, 0xA0));
-                }
-                else
-                {
-                    SetDevCtrlStatus(targetEnable ? "dGPU ON" : "dGPU OFF",
-                        targetEnable ? Color.FromArgb(0x3E, 0xE6, 0xA0) : Color.FromArgb(0xFF, 0x6E, 0x8A));
-                }
-                await Task.Delay(700);
+                SetDevCtrlStatus(res.Message,
+                    enterEco ? Color.FromArgb(0x3E, 0xE6, 0xA0) : Color.FromArgb(0xFF, 0x6E, 0x8A));
+                await Task.Delay(500);
             }
             else
             {
