@@ -31,6 +31,7 @@ internal sealed class GamingModeSnapshot
 {
     public bool Active { get; set; }
     public bool WasEcoMode { get; set; }
+    public bool PriorIsAc { get; set; } = true;
     public int PriorHz { get; set; } = 144;
     public int PriorPCoreEpp { get; set; } = 45;
     public int PriorECoreEpp { get; set; } = 45;

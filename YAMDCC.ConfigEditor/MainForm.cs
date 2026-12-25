@@ -6796,6 +6796,7 @@ internal sealed partial class MainForm : Form
 
             _gamingSnap.Active = true;
             _gamingSnap.WasEcoMode = _ecoModeActive;
+            _gamingSnap.PriorIsAc = curCpu.IsAc;
             _gamingSnap.PriorHz = DisplayPowerControls.GetCurrentRefreshRateHz();
             _gamingSnap.PriorPCoreEpp = curCpu.PCoreEpp;
             _gamingSnap.PriorECoreEpp = curCpu.ECoreEpp;
@@ -6845,6 +6846,7 @@ internal sealed partial class MainForm : Form
                 _gamingSnap.PriorPCoreEpp,
                 _gamingSnap.PriorECoreEpp,
                 _gamingSnap.PriorBoostMode,
+                isAcOverride: _gamingSnap.PriorIsAc,
                 overlayOverride: _gamingSnap.PriorOverlay);
 
             if (_gamingSnap.PriorFanProfIdx >= 0 && _gamingSnap.PriorFanProfIdx < cboProfSel.Items.Count)
