@@ -5493,13 +5493,13 @@ internal sealed partial class MainForm : Form
             hudPage.Controls.Add(_blueprintView);
             _blueprintView.BringToFront();
 
-            // Lightweight 20 FPS impeller tick — runs ONLY when visible & on Tab 01 (~0.1% CPU)
-            _tmrBlueprintAnim = new Timer { Interval = 50 };
+            // Lightweight ~14 FPS impeller tick — runs ONLY when visible & on Tab 01 (< 0.5% CPU)
+            _tmrBlueprintAnim = new Timer { Interval = 72 };
             _tmrBlueprintAnim.Tick += (s, e) =>
             {
                 if (Visible && WindowState != FormWindowState.Minimized && tcMain?.SelectedTab == TabMonitoring)
                 {
-                    _blueprintView?.AdvanceRotor(0.05f);
+                    _blueprintView?.AdvanceRotor(0.072f);
                 }
             };
             _tmrBlueprintAnim.Start();
