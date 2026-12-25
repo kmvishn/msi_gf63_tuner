@@ -204,8 +204,6 @@ public sealed class SystemSensors : IDisposable
 
     private List<GpuReading> _adapters = [];
     private readonly HashSet<uint> _skipDiscreteIds = [];
-    private readonly Dictionary<uint, long> _dgpuIdleSince = [];
-    private const double DgpuIdleGuardSec = 10.0;
     private readonly EtwFpsMonitor _etwFps = new();
     private readonly LevelZeroSensors _ze = new();
     private readonly IgclSensors _igcl = new();
@@ -479,36 +477,35 @@ public sealed class SystemSensors : IDisposable
             s.Gpus.Add(g);
         }
 
+        int discreteCount = 0;
         _skipDiscreteIds.Clear();
-        long nowStamp = Stopwatch.GetTimestamp();
         foreach (GpuReading g in s.Gpus)
         {
             if (!g.Discrete || g.DeviceId == 0)
             {
                 continue;
             }
-            if (DiscreteGpuDisabled)
+            discreteCount++;
+            if (DiscreteGpuDisabled || g.LoadPercent <= 0.1)
             {
-                _skipDiscreteIds.Add(g.DeviceId);
-                continue;
-            }
-            if (g.LoadPercent > 0.1)
-            {
-                _dgpuIdleSince.Remove(g.DeviceId);
-            }
-            else if (!_dgpuIdleSince.TryGetValue(g.DeviceId, out long idleStart))
-            {
-                _dgpuIdleSince[g.DeviceId] = nowStamp;
-            }
-            else if ((nowStamp - idleStart) / (double)Stopwatch.Frequency >= DgpuIdleGuardSec)
-            {
+                // Skip Level Zero / IGCL while disabled or idle so zeInit()/ctlInit()
+                // never opens a persistent wake handle on DEV_5693 that holds PEG10 in D0.
                 _skipDiscreteIds.Add(g.DeviceId);
             }
         }
 
-        ISet<uint> skip = _skipDiscreteIds.Count > 0 ? _skipDiscreteIds : null;
-        EnrichFromLevelZero(s, skip);
-        EnrichFromIgcl(s, skip);
+        bool shouldPollIntelApis = discreteCount == 0 || _skipDiscreteIds.Count < discreteCount;
+        if (shouldPollIntelApis)
+        {
+            ISet<uint> skip = _skipDiscreteIds.Count > 0 ? _skipDiscreteIds : null;
+            EnrichFromLevelZero(s, skip);
+            EnrichFromIgcl(s, skip);
+        }
+        else
+        {
+            s.LevelZeroActive = false;
+            s.IgclActive = false;
+        }
         s.EtwFpsActive = _etwFps.Available;
         var fps = _etwFps.ReadFps();
         s.Fps = fps?.Avg;

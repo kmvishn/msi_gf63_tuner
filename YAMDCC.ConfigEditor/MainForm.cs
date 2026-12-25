@@ -3262,6 +3262,11 @@ internal sealed partial class MainForm : Form
         // =====================================================================
         // LEFT COLUMN: CPU & PER-GPU INSTRUMENT MODULES (NO SCROLL FOR <= 3 CARDS)
         // =====================================================================
+        _ecoModeActive = DeviceControls.IsEcoModeActive();
+        if (Sensors is not null)
+        {
+            Sensors.DiscreteGpuDisabled = _ecoModeActive;
+        }
         IReadOnlyList<GpuReading> adapters = Sensors?.Adapters ?? [];
         bool hasDiscreteAdapter = adapters.Any(a => a.Discrete);
         GpuDeviceState fallbackDgpu = hasDiscreteAdapter ? null : DeviceControls.QueryDiscreteGpu();
@@ -5257,6 +5262,7 @@ internal sealed partial class MainForm : Form
 
             string wattsStr = g.Watts.HasValue ? $"{g.Watts.Value:F1} W"
                 : g.PowerOnCpuPackage ? "shared CPU"
+                : g.Discrete ? "parked / idle"
                 : (s.LevelZeroActive || s.IgclActive) ? (Sensors.HasPowerBaseline ? "parked / idle" : "--")
                 : "--";
             UpdateLabelIfChanged(l.Watts, ref prev.Watts, wattsStr);
