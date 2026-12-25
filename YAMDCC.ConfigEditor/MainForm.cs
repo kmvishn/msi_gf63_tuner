@@ -210,6 +210,12 @@ internal sealed partial class MainForm : Form
     private static readonly Pen s_fanArcPen = new(Color.FromArgb(0xFF, 0x00, 0x3C), 2.6f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
     private static readonly Pen s_fanHubBorderPen = new(Color.FromArgb(0x70, 0x24, 0x3A), 1.4f);
 
+    // --- Sci-fi Command Deck rail ---
+    private CommandRailControl _cmdRail;
+    private bool _cachedMpoOff;
+    private int _cachedRailHz;
+    private DateTime _lastRailMetaPoll = DateTime.MinValue;
+
     // --- System Tuner tab state ---
     private TabPage _tabTune;
     private Label _lblGpuPinBadge, _lblGpuPinDetail, _lblTuneSummary;
@@ -636,6 +642,22 @@ internal sealed partial class MainForm : Form
                                     ? Color.FromArgb(0xE8, 0xEE, 0xF5)
                                     : Color.FromArgb(0xFF, 0x8A, 0x2A));
                             notifyIcon.Icon = _trayIconRenderer.GetOrRender(cpuTemp, modeAccent, dotColor);
+                        }
+                        if (_cmdRail != null)
+                        {
+                            if ((DateTime.UtcNow - _lastRailMetaPoll).TotalSeconds >= 5)
+                            {
+                                _lastRailMetaPoll = DateTime.UtcNow;
+                                _cachedMpoOff = AudioDisplayControls.IsMpoDisabled();
+                                _cachedRailHz = DisplayPowerControls.GetCurrentRefreshRateHz();
+                            }
+                            bool dgpuOn = _dgpuPowerChain != null && !_dgpuPowerChain.AllInD3;
+                            string dgpuLbl = _dgpuPowerChain?.AllInD3 == true ? "D3 COLD" : "D0 ON";
+                            string modeShort = _gamingSnap.Active
+                                ? "GAME"
+                                : (cboPerfMode?.SelectedItem?.ToString() ?? "BAL").ToUpperInvariant();
+                            if (modeShort.Length > 7) modeShort = modeShort.Substring(0, 7);
+                            _cmdRail.UpdateTelemetry(cpuTemp, shownGpuTemp, dgpuOn, dgpuLbl, _cachedRailHz, _cachedMpoOff, modeShort);
                         }
                     }
                     break;
@@ -1157,7 +1179,7 @@ internal sealed partial class MainForm : Form
 
         if (lblHeaderSubtitle != null)
         {
-            lblHeaderSubtitle.Text = "THIN GF63 12HW • MS-16R7 ACPI MATRIX  ● ONLINE";
+            lblHeaderSubtitle.Text = "MS-16R7 // COMMAND DECK v4.0  ● ONLINE";
             lblHeaderSubtitle.ForeColor = cyberPulse;
         }
 
@@ -1266,6 +1288,82 @@ internal sealed partial class MainForm : Form
         {
             chkFullBlast.AutoSize = true;
             chkFullBlast.Text = "⚡ COOLER BOOST (100% FAN)";
+            chkFullBlast.Font = new Font("Consolas", 8.8F, FontStyle.Bold);
+        }
+
+        // Replace native top tab bar with the sci-fi left Command Rail
+        if (tblMain != null && tcMain != null && _cmdRail == null)
+        {
+            int S(int px) => (int)Math.Round(px * uiScale);
+
+            tcMain.Appearance = TabAppearance.FlatButtons;
+            tcMain.ItemSize = new Size(0, 1);
+            tcMain.SizeMode = TabSizeMode.Fixed;
+            tcMain.Padding = new Point(0, 0);
+            tcMain.Margin = new Padding(0);
+
+            _cmdRail = new CommandRailControl
+            {
+                Dock = DockStyle.Fill,
+                Margin = new Padding(0),
+            };
+            _cmdRail.SetScale(uiScale);
+
+            List<CommandRailControl.NavItem> nav = [];
+            if (TabMonitoring != null)
+                nav.Add(new("01", "SENSOR HUD", "CPU • GPU • NET", TabMonitoring, Color.FromArgb(0xFF, 0x00, 0x3C)));
+            if (TabFanControl != null)
+                nav.Add(new("02", "FAN MATRIX", "CURVE • TURBINE", TabFanControl, Color.FromArgb(0xFF, 0x4D, 0x2A)));
+            if (tcMain.TabPages["tabExtra"] is TabPage tpExtra)
+                nav.Add(new("03", "HARDWARE", "PWR • HZ • GAMING", tpExtra, Color.FromArgb(0xFF, 0x9F, 0x1C)));
+            if (_tabTune != null)
+                nav.Add(new("04", "SYS TUNER", "dGPU • TWEAKS", _tabTune, Color.FromArgb(0x00, 0xE5, 0xFF)));
+            if (tabInfo != null)
+                nav.Add(new("05", "TELEMETRY", "HWID • UPDATES", tabInfo, Color.FromArgb(0x3E, 0xE6, 0xA0)));
+
+            _cmdRail.SetItems(nav);
+            _cmdRail.SelectPage(tcMain.SelectedTab);
+            _cmdRail.ItemSelected += (s, item) =>
+            {
+                if (item?.TargetPage != null && tcMain.SelectedTab != item.TargetPage)
+                {
+                    tcMain.SelectedTab = item.TargetPage;
+                }
+            };
+            tcMain.SelectedIndexChanged += (s, e) => _cmdRail?.SelectPage(tcMain.SelectedTab);
+
+            TableLayoutPanel deckShell = new()
+            {
+                Dock = DockStyle.Fill,
+                ColumnCount = 2,
+                RowCount = 1,
+                Margin = new Padding(0),
+                Padding = new Padding(0),
+                BackColor = cyberVoid,
+            };
+            deckShell.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(194)));
+            deckShell.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            deckShell.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+
+            tblMain.SuspendLayout();
+            tblMain.Controls.Remove(tcMain);
+            deckShell.Controls.Add(_cmdRail, 0, 0);
+            deckShell.Controls.Add(tcMain, 1, 0);
+            tblMain.Controls.Add(deckShell, 0, 1);
+            tblMain.ResumeLayout(true);
+
+            // Seed initial rail telemetry immediately
+            _cachedMpoOff = AudioDisplayControls.IsMpoDisabled();
+            _cachedRailHz = DisplayPowerControls.GetCurrentRefreshRateHz();
+            _lastRailMetaPoll = DateTime.UtcNow;
+            _cmdRail.UpdateTelemetry(
+                _lastCpuTempC,
+                _lastGpuTempC,
+                _dgpuPowerChain != null && !_dgpuPowerChain.AllInD3,
+                _dgpuPowerChain?.AllInD3 == true ? "D3 COLD" : "D0 ON",
+                _cachedRailHz,
+                _cachedMpoOff,
+                _gamingSnap.Active ? "GAME" : "BAL");
         }
     }
 
@@ -1280,7 +1378,7 @@ internal sealed partial class MainForm : Form
 
         page.Controls.Clear();
         page.BackColor = ModernTheme.BackgroundDeep;
-        page.Padding = new Padding(S(8), S(6), S(8), S(6));
+        page.Padding = new Padding(S(14), S(12), S(14), S(12));
 
         TableLayoutPanel fanLayout = new()
         {
@@ -1669,7 +1767,7 @@ internal sealed partial class MainForm : Form
 
         page.Controls.Clear();
         page.BackColor = ModernTheme.BackgroundDeep;
-        page.Padding = new Padding(S(10), S(8), S(10), S(8));
+        page.Padding = new Padding(S(14), S(12), S(14), S(12));
 
         TableLayoutPanel infoLayout = new()
         {
@@ -3352,7 +3450,7 @@ internal sealed partial class MainForm : Form
 
         TabPage page = TabMonitoring;
         page.Controls.Clear();
-        page.Padding = new Padding(S(8), S(6), S(8), S(6));
+        page.Padding = new Padding(S(14), S(12), S(14), S(12));
         page.BackColor = Color.FromArgb(0x05, 0x05, 0x08);
 
         // Unified Red & Black Cyberpunk HUD palette
@@ -4472,39 +4570,55 @@ internal sealed partial class MainForm : Form
 
         page.Controls.Clear();
         page.BackColor = ModernTheme.BackgroundDeep;
-        page.Padding = new Padding(S(8), S(6), S(8), S(6));
+        page.Padding = new Padding(S(14), S(12), S(14), S(12));
 
+        // 2-row spacious Bento grid:
+        //   Row 0 (40%): [ Battery Health Master (52%) | Keyboard & Hardware Input (48%) ]
+        //   Row 1 (60%): [ System Power & Gaming Command Deck (100%) ]
         TableLayoutPanel mainLayout = new()
         {
             Dock = DockStyle.Fill,
             ColumnCount = 1,
-            RowCount = 3,
+            RowCount = 2,
             Padding = new Padding(0),
             Margin = new Padding(0),
             BackColor = ModernTheme.BackgroundDeep,
         };
         mainLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        mainLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 29F));
-        mainLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 25F));
-        mainLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 46F));
+        mainLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 39F));
+        mainLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 61F));
 
-        Padding cardPad = new(S(14), S(8), S(14), S(8));
+        TableLayoutPanel topRow = new()
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 2,
+            RowCount = 1,
+            Padding = new Padding(0),
+            Margin = new Padding(0, 0, 0, S(12)),
+            BackColor = Color.Transparent,
+        };
+        topRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 54F));
+        topRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 46F));
+        topRow.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+
+        Padding cardPad = new(S(18), S(12), S(18), S(12));
         Color cardSurface = Color.FromArgb(0x0D, 0x0B, 0x10);
 
         // =====================================================================
-        // CARD 1: BATTERY HEALTH MASTER
+        // CARD 1: BATTERY HEALTH MASTER (top-left)
         // =====================================================================
         TableLayoutPanel batGrid = new()
         {
             ColumnCount = 1,
-            RowCount = 2,
+            RowCount = 3,
             Padding = new Padding(0),
             Margin = new Padding(0),
             BackColor = Color.Transparent,
         };
         batGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        batGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 48F));
-        batGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 52F));
+        batGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 36F));
+        batGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 26F));
+        batGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 38F));
 
         FlowLayoutPanel flwBatControls = new()
         {
@@ -4515,14 +4629,14 @@ internal sealed partial class MainForm : Form
             BackColor = Color.Transparent,
         };
 
-        chkChgLim.Text = "Limit Peak Charge to:";
-        chkChgLim.Font = new Font("Segoe UI", 9F, FontStyle.Bold);
-        chkChgLim.Margin = new Padding(0, S(5), S(8), 0);
+        chkChgLim.Text = "Charge Cap:";
+        chkChgLim.Font = new Font("Segoe UI", 9.2F, FontStyle.Bold);
+        chkChgLim.Margin = new Padding(0, S(6), S(8), 0);
         chkChgLim.AutoSize = true;
         chkChgLim.BackColor = cardSurface;
         Theme.ApplyTo(chkChgLim);
 
-        numChgLim.Margin = new Padding(0, S(3), S(4), 0);
+        numChgLim.Margin = new Padding(0, S(5), S(4), 0);
         numChgLim.Width = S(62);
         numChgLim.Font = new Font("Consolas", 10F, FontStyle.Bold);
         numChgLim.TextAlign = HorizontalAlignment.Center;
@@ -4534,23 +4648,47 @@ internal sealed partial class MainForm : Form
             Font = new Font("Segoe UI", 9F, FontStyle.Bold),
             ForeColor = ModernTheme.TextPrimary,
             AutoSize = true,
-            Margin = new Padding(0, S(6), S(12), 0),
+            Margin = new Padding(0, S(8), S(10), 0),
         };
 
         flwBatControls.Controls.Add(chkChgLim);
         flwBatControls.Controls.Add(numChgLim);
         flwBatControls.Controls.Add(lblBatPct);
+        batGrid.Controls.Add(flwBatControls, 0, 0);
+
+        // Segmented LED battery cap bar + health badge
+        TableLayoutPanel batBarRow = new()
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 2,
+            RowCount = 1,
+            Margin = new Padding(0),
+            BackColor = Color.Transparent,
+        };
+        batBarRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 44F));
+        batBarRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 56F));
+
+        SegmentedLedBar batLedBar = new()
+        {
+            Dock = DockStyle.Fill,
+            Segments = 16,
+            Value = (float)(numChgLim.Value / 100m),
+            Margin = new Padding(0, S(10), S(12), S(10)),
+        };
+        numChgLim.ValueChanged += (s, e) => batLedBar.Value = (float)(numChgLim.Value / 100m);
 
         _lblHwBatHealth = new Label
         {
             Text = FormatBatteryHealthBadge(_batHealth),
-            AutoSize = true,
-            Font = new Font("Consolas", 8.2F, FontStyle.Bold),
+            Dock = DockStyle.Fill,
+            TextAlign = ContentAlignment.MiddleLeft,
+            Font = new Font("Consolas", 8.0F, FontStyle.Bold),
             ForeColor = Color.FromArgb(0x3E, 0xE6, 0xA0),
-            Margin = new Padding(S(14), S(6), 0, 0),
+            Margin = new Padding(0),
         };
-        flwBatControls.Controls.Add(_lblHwBatHealth);
-        batGrid.Controls.Add(flwBatControls, 0, 0);
+        batBarRow.Controls.Add(batLedBar, 0, 0);
+        batBarRow.Controls.Add(_lblHwBatHealth, 1, 0);
+        batGrid.Controls.Add(batBarRow, 0, 1);
 
         FlowLayoutPanel flwBatPresets = new()
         {
@@ -4561,77 +4699,71 @@ internal sealed partial class MainForm : Form
             BackColor = Color.Transparent,
         };
 
-        Button btnBat60 = ModernTheme.CreateButton("60% (Max Lifespan)", false, S(148), S(28));
-        btnBat60.Margin = new Padding(0, S(2), S(8), 0);
+        Button btnBat60 = ModernTheme.CreateButton("60% LIFESPAN", false, S(122), S(30));
+        btnBat60.Font = new Font("Consolas", 7.8F, FontStyle.Bold);
+        btnBat60.Margin = new Padding(0, S(4), S(8), 0);
         btnBat60.Click += (s, e) => { chkChgLim.Checked = true; numChgLim.Value = 60; };
 
-        Button btnBat80 = ModernTheme.CreateButton("80% (Balanced • Rec)", true, S(176), S(28));
-        btnBat80.Margin = new Padding(0, S(2), S(8), 0);
+        Button btnBat80 = ModernTheme.CreateButton("80% BALANCED", true, S(126), S(30));
+        btnBat80.Font = new Font("Consolas", 7.8F, FontStyle.Bold);
+        btnBat80.Margin = new Padding(0, S(4), S(8), 0);
         btnBat80.Click += (s, e) => { chkChgLim.Checked = true; numChgLim.Value = 80; };
 
-        Button btnBat100 = ModernTheme.CreateButton("100% (Full Capacity)", false, S(150), S(28));
-        btnBat100.Margin = new Padding(0, S(2), 0, 0);
+        Button btnBat100 = ModernTheme.CreateButton("100% FULL", false, S(104), S(30));
+        btnBat100.Font = new Font("Consolas", 7.8F, FontStyle.Bold);
+        btnBat100.Margin = new Padding(0, S(4), 0, 0);
         btnBat100.Click += (s, e) => { chkChgLim.Checked = false; numChgLim.Value = 100; };
 
         flwBatPresets.Controls.Add(btnBat60);
         flwBatPresets.Controls.Add(btnBat80);
         flwBatPresets.Controls.Add(btnBat100);
-        batGrid.Controls.Add(flwBatPresets, 0, 1);
+        batGrid.Controls.Add(flwBatPresets, 0, 2);
 
         ModernTheme.CyberPanel batCard = ModernTheme.CreateCyberCard(
-            "BATTERY HEALTH MASTER",
-            "EC caps battery charging at selected threshold to reduce lithium-ion wear",
+            "01 // BATTERY HEALTH MASTER",
+            "EC charge threshold limits lithium-ion wear",
             Color.FromArgb(0xFF, 0x62, 0x42),
             batGrid,
             cardPad);
         batCard.Dock = DockStyle.Fill;
-        batCard.Margin = new Padding(0, 0, 0, S(6));
-        mainLayout.Controls.Add(batCard, 0, 0);
+        batCard.Margin = new Padding(0, 0, S(12), 0);
+        topRow.Controls.Add(batCard, 0, 0);
 
         // =====================================================================
-        // CARD 2: KEYBOARD & HARDWARE INPUT
+        // CARD 2: KEYBOARD & HARDWARE INPUT (top-right)
         // =====================================================================
         TableLayoutPanel inputGrid = new()
         {
-            ColumnCount = 2,
-            RowCount = 2,
+            ColumnCount = 1,
+            RowCount = 3,
             Padding = new Padding(0),
             Margin = new Padding(0),
             BackColor = Color.Transparent,
         };
-        inputGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(195)));
         inputGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        inputGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 48F));
-        inputGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 52F));
+        inputGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 38F));
+        inputGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 24F));
+        inputGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 38F));
 
-        Label lblSwapDesc = new()
-        {
-            Text = "Hardware Key Mapping:",
-            Font = new Font("Segoe UI", 8.5F, FontStyle.Bold),
-            ForeColor = ModernTheme.TextPrimary,
-            Dock = DockStyle.Fill,
-            TextAlign = ContentAlignment.MiddleLeft,
-        };
-
-        chkWinFnSwap.Text = "Swap Fn and Windows Keys (Hardware EC level)";
-        chkWinFnSwap.Font = new Font("Segoe UI", 8.5F, FontStyle.Regular);
+        chkWinFnSwap.Text = "Swap Fn / Windows Keys (EC)";
+        chkWinFnSwap.Font = new Font("Segoe UI", 9.0F, FontStyle.Regular);
         chkWinFnSwap.AutoSize = true;
         chkWinFnSwap.Anchor = AnchorStyles.Left;
-        chkWinFnSwap.Margin = new Padding(0);
+        chkWinFnSwap.Margin = new Padding(0, S(4), 0, 0);
         chkWinFnSwap.BackColor = cardSurface;
         Theme.ApplyTo(chkWinFnSwap);
-
-        inputGrid.Controls.Add(lblSwapDesc, 0, 0);
-        inputGrid.Controls.Add(chkWinFnSwap, 1, 0);
+        inputGrid.Controls.Add(chkWinFnSwap, 0, 0);
 
         Label lblKbDesc = new()
         {
-            Text = "Keyboard Backlight:",
-            Font = new Font("Segoe UI", 8.5F, FontStyle.Bold),
-            ForeColor = ModernTheme.TextPrimary,
+            Text = "KEYBOARD BACKLIGHT LEVEL",
+            Font = new Font("Consolas", 7.6F, FontStyle.Bold),
+            ForeColor = ModernTheme.TextMuted,
             Dock = DockStyle.Fill,
-            TextAlign = ContentAlignment.MiddleLeft,
+            TextAlign = ContentAlignment.BottomLeft,
+            Margin = new Padding(0, 0, 0, S(2)),
         };
+        inputGrid.Controls.Add(lblKbDesc, 0, 1);
 
         FlowLayoutPanel flwLight = new()
         {
@@ -4643,38 +4775,37 @@ internal sealed partial class MainForm : Form
             BackColor = Color.Transparent,
         };
 
-        tbKeyLight.Width = S(180);
-        tbKeyLight.Height = S(24);
-        tbKeyLight.Margin = new Padding(0, 0, S(8), 0);
+        tbKeyLight.Width = S(210);
+        tbKeyLight.Height = S(26);
+        tbKeyLight.Margin = new Padding(0, S(2), S(8), 0);
         tbKeyLight.TickStyle = TickStyle.None;
         tbKeyLight.BackColor = cardSurface;
 
-        lblKeyLightLow.Text = "Off";
-        lblKeyLightLow.Font = new Font("Consolas", 8.5F, FontStyle.Bold);
+        lblKeyLightLow.Text = "OFF";
+        lblKeyLightLow.Font = new Font("Consolas", 8.0F, FontStyle.Bold);
         lblKeyLightLow.ForeColor = ModernTheme.TextMuted;
-        lblKeyLightLow.Margin = new Padding(0, S(4), S(6), 0);
+        lblKeyLightLow.Margin = new Padding(0, S(6), S(8), 0);
 
-        lblKeyLightHigh.Text = "Max";
-        lblKeyLightHigh.Font = new Font("Consolas", 8.5F, FontStyle.Bold);
+        lblKeyLightHigh.Text = "MAX";
+        lblKeyLightHigh.Font = new Font("Consolas", 8.0F, FontStyle.Bold);
         lblKeyLightHigh.ForeColor = ModernTheme.TextMuted;
-        lblKeyLightHigh.Margin = new Padding(S(6), S(4), 0, 0);
+        lblKeyLightHigh.Margin = new Padding(S(2), S(6), 0, 0);
 
         flwLight.Controls.Add(lblKeyLightLow);
         flwLight.Controls.Add(tbKeyLight);
         flwLight.Controls.Add(lblKeyLightHigh);
-
-        inputGrid.Controls.Add(lblKbDesc, 0, 1);
-        inputGrid.Controls.Add(flwLight, 1, 1);
+        inputGrid.Controls.Add(flwLight, 0, 2);
 
         ModernTheme.CyberPanel inputCard = ModernTheme.CreateCyberCard(
-            "KEYBOARD & HARDWARE INPUT",
-            "Hardware EC Fn/Win swap • Per-key backlight control (if supported)",
+            "02 // KEYBOARD & INPUT",
+            "Hardware EC Fn/Win remap & backlight",
             ModernTheme.MsiRed,
             inputGrid,
             cardPad);
         inputCard.Dock = DockStyle.Fill;
-        inputCard.Margin = new Padding(0, 0, 0, S(6));
-        mainLayout.Controls.Add(inputCard, 0, 1);
+        inputCard.Margin = new Padding(0);
+        topRow.Controls.Add(inputCard, 1, 0);
+        mainLayout.Controls.Add(topRow, 0, 0);
 
         // =====================================================================
         // CARD 3: SYSTEM POWER, DISPLAY REFRESH, HYBRID CPU & MPO
@@ -4687,7 +4818,7 @@ internal sealed partial class MainForm : Form
             Margin = new Padding(0),
             BackColor = Color.Transparent,
         };
-        powerGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(195)));
+        powerGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(215)));
         powerGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
         for (int r = 0; r < 5; r++)
         {
@@ -5146,14 +5277,14 @@ internal sealed partial class MainForm : Form
         powerGrid.Controls.Add(flwSuite, 1, 4);
 
         ModernTheme.CyberPanel powerCard = ModernTheme.CreateCyberCard(
-            "SYSTEM POWER",
+            "03 // SYSTEM POWER & GAMING DECK",
             "EC profile • 60/144 Hz • P/E-core EPP & Boost • MPO • Gaming Mode & Health",
             ModernTheme.CyberEmber,
             powerGrid,
             cardPad);
         powerCard.Dock = DockStyle.Fill;
         powerCard.Margin = new Padding(0);
-        mainLayout.Controls.Add(powerCard, 0, 2);
+        mainLayout.Controls.Add(powerCard, 0, 1);
 
         page.Controls.Add(mainLayout);
     }

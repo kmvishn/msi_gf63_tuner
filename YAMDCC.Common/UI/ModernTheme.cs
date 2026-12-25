@@ -219,22 +219,26 @@ public static class ModernTheme
 
                 int r = Width - 1;
                 int b = Height - 1;
+                int cutBl = Math.Max(4, cut - 2);
                 GraphicsPath path = new();
                 path.AddLine(0, 0, r - cut, 0);
                 path.AddLine(r - cut, 0, r, cut);
                 path.AddLine(r, cut, r, b);
-                path.AddLine(r, b, 0, b);
+                path.AddLine(r, b, cutBl, b);
+                path.AddLine(cutBl, b, 0, b - cutBl);
                 path.CloseFigure();
                 _cachedPath = path;
 
                 _cachedBgBrush = new LinearGradientBrush(
                     new Rectangle(0, 0, Width, Height),
-                    Color.FromArgb(0x12, 0x10, 0x16),
-                    Color.FromArgb(0x08, 0x07, 0x0B),
+                    Color.FromArgb(0x14, 0x10, 0x19),
+                    Color.FromArgb(0x09, 0x08, 0x0D),
                     LinearGradientMode.Vertical);
             }
 
             g.FillPath(_cachedBgBrush, _cachedPath);
+            // Faint top edge inner specular highlight for armored cockpit depth
+            g.DrawLine(s_cyberTopSpecPen, 2, 1, Math.Max(2, Width - cut - 4), 1);
             g.DrawPath(s_cyberBorderPen, _cachedPath);
             DrawCyberCardAccents(g, Width - 1, Height - 1, accent, cut, arm);
         }
@@ -253,21 +257,42 @@ public static class ModernTheme
     }
 
     private static readonly Pen s_cyberBorderPen = new(BorderDefault, 1f);
+    private static readonly Pen s_cyberTopSpecPen = new(Color.FromArgb(26, 255, 255, 255), 1f);
+    private static readonly SolidBrush s_dotGridBrush = new(Color.FromArgb(22, 0xFF, 0x20, 0x4E));
     private static readonly Dictionary<int, Pen> s_cyberAccentPens = [];
+
+    /// <summary>Draws a faint sci-fi micro-dot grid backdrop across a surface.</summary>
+    public static void DrawDotGrid(Graphics g, Rectangle rect, int step = 22)
+    {
+        if (step < 8 || rect.Width <= 0 || rect.Height <= 0) return;
+        for (int y = rect.Top + (step / 2); y < rect.Bottom; y += step)
+        {
+            for (int x = rect.Left + (step / 2); x < rect.Right; x += step)
+            {
+                g.FillRectangle(s_dotGridBrush, x, y, 1, 1);
+            }
+        }
+    }
 
     private static void DrawCyberCardAccents(Graphics g, int r, int b, Color accent, int cut, int arm)
     {
         int key = accent.ToArgb();
         if (!s_cyberAccentPens.TryGetValue(key, out Pen hudPen))
         {
-            hudPen = new Pen(accent, 1.6f);
+            hudPen = new Pen(accent, 1.8f);
             s_cyberAccentPens[key] = hudPen;
         }
-        g.DrawLine(hudPen, 0, 0, arm, 0);
+        int cutBl = Math.Max(4, cut - 2);
+        // Top-left tactical bracket
+        g.DrawLine(hudPen, 0, 0, arm + 6, 0);
         g.DrawLine(hudPen, 0, 0, 0, arm);
+        // Top-right chamfer laser highlight
         g.DrawLine(hudPen, r - cut, 0, r, cut);
-        g.DrawLine(hudPen, r - arm / 2, b, r, b);
-        g.DrawLine(hudPen, r, b - arm / 2, r, b);
+        // Bottom-left chamfer accent
+        g.DrawLine(hudPen, 0, b - cutBl, cutBl, b);
+        // Bottom-right corner bracket
+        g.DrawLine(hudPen, r - arm / 2 - 2, b, r, b);
+        g.DrawLine(hudPen, r, b - arm / 2 - 2, r, b);
     }
 
     /// <summary>Draw a chamfered Red &amp; Black cyberpunk card silhouette.</summary>

@@ -38,12 +38,16 @@ public class DarkCheckBox : CheckBox
         LineJoin = LineJoin.Round,
     };
 
+    private static readonly SolidBrush s_knobOn = new(Color.White);
+    private static readonly SolidBrush s_knobOff = new(Color.FromArgb(0xB8, 0xAC, 0xB4));
+    private static readonly SolidBrush s_knobDisabled = new(Color.FromArgb(0x66, 0x5E, 0x64));
+    private static readonly Pen s_glowOnPen = new(Color.FromArgb(75, 0xFF, 0x00, 0x3C), 2.5f);
+
     private bool IsHovered;
     private Color _cachedBackColor = Color.Empty;
     private SolidBrush _cachedBackBrush;
     private Rectangle _cachedBoxRect;
     private GraphicsPath _cachedBoxPath;
-    private readonly PointF[] _checkPoints = new PointF[3];
 
     public DarkCheckBox()
     {
@@ -66,7 +70,7 @@ public class DarkCheckBox : CheckBox
             Font,
             Size.Empty,
             TextFormatFlags.Left | TextFormatFlags.SingleLine);
-        return new Size(25 + textSize.Width + 8, Math.Max(20, textSize.Height + 4));
+        return new Size(46 + textSize.Width + 10, Math.Max(24, textSize.Height + 6));
     }
 
     protected override void Dispose(bool disposing)
@@ -129,54 +133,57 @@ public class DarkCheckBox : CheckBox
         }
         g.FillRectangle(_cachedBackBrush, ClientRectangle);
 
-        const int boxSize = 16;
-        int boxY = (Height - boxSize) / 2;
-        Rectangle boxRect = new(1, boxY, boxSize, boxSize);
+        const int trackW = 36;
+        const int trackH = 18;
+        int trackY = (Height - trackH) / 2;
+        Rectangle trackRect = new(2, trackY, trackW, trackH);
 
-        if (_cachedBoxPath == null || _cachedBoxRect != boxRect)
+        if (_cachedBoxPath == null || _cachedBoxRect != trackRect)
         {
             _cachedBoxPath?.Dispose();
-            _cachedBoxRect = boxRect;
-            _cachedBoxPath = GetRoundedRect(boxRect, 3);
+            _cachedBoxRect = trackRect;
+            _cachedBoxPath = GetRoundedRect(trackRect, trackH / 2);
         }
 
-        SolidBrush boxFill;
-        Pen boxBorder;
+        SolidBrush trackFill;
+        Pen trackBorder;
+        Brush knobBrush;
 
         if (!Enabled)
         {
-            boxBorder = s_disabledBorderPen;
-            boxFill = Checked ? s_disabledCheckedFill : s_disabledUncheckedFill;
+            trackBorder = s_disabledBorderPen;
+            trackFill = Checked ? s_disabledCheckedFill : s_disabledUncheckedFill;
+            knobBrush = s_knobDisabled;
         }
         else if (Checked)
         {
-            // Vivid Neon Red fill when enabled
-            boxFill = IsHovered ? s_checkedHoverFill : s_checkedFill;
-            boxBorder = IsHovered ? s_checkedHoverBorderPen : s_checkedBorderPen;
+            trackFill = IsHovered ? s_checkedHoverFill : s_checkedFill;
+            trackBorder = IsHovered ? s_checkedHoverBorderPen : s_checkedBorderPen;
+            knobBrush = s_knobOn;
         }
         else
         {
-            // Recessed dark charcoal fill when unchecked
-            boxFill = IsHovered ? s_uncheckedHoverFill : s_uncheckedFill;
-            boxBorder = IsHovered ? s_uncheckedHoverBorderPen : s_uncheckedBorderPen;
+            trackFill = IsHovered ? s_uncheckedHoverFill : s_uncheckedFill;
+            trackBorder = IsHovered ? s_uncheckedHoverBorderPen : s_uncheckedBorderPen;
+            knobBrush = IsHovered ? s_knobOn : s_knobOff;
         }
 
-        // Draw box with subtle 3px rounded corners
-        g.FillPath(boxFill, _cachedBoxPath);
-        g.DrawPath(boxBorder, _cachedBoxPath);
-
-        // Draw crisp checkmark when Checked
-        if (Checked)
+        if (Enabled && Checked)
         {
-            _checkPoints[0] = new PointF(boxRect.Left + 3.5f, boxRect.Top + 8.5f);
-            _checkPoints[1] = new PointF(boxRect.Left + 6.5f, boxRect.Top + 12.0f);
-            _checkPoints[2] = new PointF(boxRect.Left + 12.5f, boxRect.Top + 4.5f);
-            g.DrawLines(Enabled ? s_checkPen : s_checkDisabledPen, _checkPoints);
+            g.DrawPath(s_glowOnPen, _cachedBoxPath);
         }
+
+        g.FillPath(trackFill, _cachedBoxPath);
+        g.DrawPath(trackBorder, _cachedBoxPath);
+
+        const int knobD = 12;
+        int knobX = Checked ? trackRect.Right - knobD - 3 : trackRect.Left + 3;
+        int knobY = trackRect.Top + ((trackH - knobD) / 2);
+        g.FillEllipse(knobBrush, knobX, knobY, knobD, knobD);
 
         // Draw label text
-        int textX = boxRect.Right + 8;
-        Rectangle textRect = new(textX, 0, Width - textX, Height);
+        int textX = trackRect.Right + 10;
+        Rectangle textRect = new(textX, 0, Math.Max(0, Width - textX), Height);
 
         Color textColor;
         if (!Enabled)
