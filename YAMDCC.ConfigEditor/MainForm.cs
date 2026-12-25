@@ -23,6 +23,8 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Globalization;
 using System.IO;
+using System.Linq;
+using System.Net.NetworkInformation;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -71,9 +73,28 @@ internal sealed partial class MainForm : Form
     private SystemSensors Sensors;
 
     private Label lblCpuLoad, lblCpuClock, lblCpuPkgW, lblCpuCoreW, lblRamUsed, lblSysPower;
-    private Label lblFps, lblSensorSrc;
     private BufferedPanel _cpuGaugePanel, _ramGaugePanel, _fanGaugePanel, _batGaugePanel, _fpsGraphPanel;
     private Label _ramLoadLabel, _batLoadLabel, _batStateLabel, _fanBoostLabel, _fpsPeakLabel;
+    private Label _lblDevCtrlMsg, _lblNetRx, _lblNetTx, _lblNetLink, _lblNetPing;
+    private BufferedPanel _netGraphPanel;
+    private Button _btnDgpuToggle;
+    private readonly NetTelemetryReader _netTelemetry = new();
+    private readonly List<double> _netRxHistory = [];
+    private readonly List<double> _netTxHistory = [];
+    private const int MaxNetHistory = 60;
+    private PointF[] _netRxPtsBuf = new PointF[MaxNetHistory];
+    private PointF[] _netTxPtsBuf = new PointF[MaxNetHistory];
+    private PointF[] _netRxPolyBuf = new PointF[MaxNetHistory + 2];
+    private static readonly Pen s_netRxGlowPen = new(Color.FromArgb(45, 0x00, 0xE5, 0xFF), 3.5f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
+    private static readonly Pen s_netRxLinePen = new(Color.FromArgb(0x00, 0xE5, 0xFF), 1.6f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
+    private static readonly Pen s_netTxLinePen = new(Color.FromArgb(0xFF, 0x8A, 0x5C), 1.4f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
+    private static readonly SolidBrush s_netRxFillBrush = new(Color.FromArgb(36, 0x00, 0xE5, 0xFF));
+    private GpuDeviceState _dgpuState;
+    private bool _devRefreshInFlight, _devToggleInFlight, _netEventsHooked, _pingInFlight;
+    private DateTime _lastDevRefreshUtc = DateTime.MinValue;
+    private DateTime _lastPingUtc = DateTime.MinValue;
+    private long _lastPingMs = -1;
+    private string _prevNetRx = "", _prevNetTx = "", _prevNetLink = "", _prevNetTip = "", _prevNetPing = "";
     private int _cpuLoadPct, _ramLoadPct, _fanSpeedPct, _batLoadPct;
     private int _lastFanRpm, _maxFanRpm = 5700;
     private bool _hasFanRpm;
@@ -205,7 +226,8 @@ internal sealed partial class MainForm : Form
 
     // Cached previous values for diffing (avoid unnecessary UI updates)
     private string _prevCpuLoad = "", _prevCpuClock = "", _prevCpuPkgW = "", _prevCpuCoreW = "";
-    private string _prevRamUsed = "", _prevRamPct = "", _prevBatPct = "", _prevBatState = "", _prevSysPower = "", _prevFps = "", _prevSensorSrc = "";
+    private string _prevRamUsed = "", _prevRamPct = "", _prevBatPct = "", _prevBatState = "", _prevSysPower = "";
+    private string _prevSensorTip = "";
     private string _prevCpuTemp = "";
     private readonly Dictionary<string, int> _gpuLoadPct = [];
     private readonly Dictionary<string, (string Load, string Clock, string Vram, string Watts, string Temp)> _prevGpuValues = [];
@@ -464,6 +486,12 @@ internal sealed partial class MainForm : Form
             _hotkeyRegistered = false;
         }
         SystemEvents.PowerModeChanged -= OnPowerModeChanged;
+        if (_netEventsHooked)
+        {
+            NetworkChange.NetworkAvailabilityChanged -= OnNetworkStateChanged;
+            NetworkChange.NetworkAddressChanged -= OnNetworkStateChanged;
+            _netEventsHooked = false;
+        }
         _tmrFanAnim?.Stop();
         _tmrFanAnim?.Dispose();
         _fanShroudCache?.Dispose();
@@ -2966,6 +2994,11 @@ internal sealed partial class MainForm : Form
         // Harvest completed background snapshot promptly, then schedule next read (~2s cadence)
         UpdateSensorsFromBackground();
         TriggerBackgroundSensorRead();
+        bool overlayUp = Overlay is not null && !Overlay.IsDisposed && Overlay.Visible;
+        if (tcMain.SelectedTab == TabMonitoring || overlayUp)
+        {
+            UpdateNetworkTelemetryUi();
+        }
     }
 
     private void tmrSlowPoll_Tick(object sender, EventArgs e)
@@ -2973,6 +3006,11 @@ internal sealed partial class MainForm : Form
         // Slow poll (2s): Harvest and kick off next background sensor snapshot
         UpdateSensorsFromBackground();
         TriggerBackgroundSensorRead();
+        if (tcMain.SelectedTab == TabMonitoring &&
+            (DateTime.UtcNow - _lastDevRefreshUtc).TotalSeconds >= 10)
+        {
+            RefreshDeviceControlsAsync();
+        }
     }
 
     private void TriggerBackgroundSensorRead(bool force = false)
@@ -3178,7 +3216,7 @@ internal sealed partial class MainForm : Form
         _gpuLoadPct.Clear();
         _prevGpuValues.Clear();
         _prevCpuLoad = _prevCpuClock = _prevCpuPkgW = _prevCpuCoreW = "";
-        _prevRamUsed = _prevRamPct = _prevBatPct = _prevBatState = _prevSysPower = _prevFps = _prevSensorSrc = _prevCpuTemp = "";
+        _prevRamUsed = _prevRamPct = _prevBatPct = _prevBatState = _prevSysPower = _prevSensorTip = _prevCpuTemp = "";
         _cpuLoadPct = _ramLoadPct = _fanSpeedPct = _batLoadPct = 0;
 
         float scale = CurrentAutoScaleDimensions.Height / 96f;
@@ -3219,7 +3257,14 @@ internal sealed partial class MainForm : Form
         // LEFT COLUMN: CPU & PER-GPU INSTRUMENT MODULES (NO SCROLL FOR <= 3 CARDS)
         // =====================================================================
         IReadOnlyList<GpuReading> adapters = Sensors?.Adapters ?? [];
-        int cardCount = 1 + Math.Max(1, adapters.Count);
+        bool hasDiscreteAdapter = adapters.Any(a => a.Discrete);
+        GpuDeviceState fallbackDgpu = hasDiscreteAdapter ? null : DeviceControls.QueryDiscreteGpu();
+        if (fallbackDgpu is not null)
+        {
+            _dgpuState = fallbackDgpu;
+        }
+        bool showFallbackDgpuCard = !hasDiscreteAdapter && fallbackDgpu is { Found: true };
+        int cardCount = 1 + Math.Max(1, adapters.Count + (showFallbackDgpuCard ? 1 : 0));
         bool needsScroll = cardCount > 3;
 
         TableLayoutPanel leftStack = new()
@@ -3269,6 +3314,8 @@ internal sealed partial class MainForm : Form
             () => _cpuLoadPct,
             out lblCpuLoad,
             out _cpuGaugePanel,
+            null,
+            null,
             ("TEMP", lblTempC),
             ("CLOCK", lblCpuClock),
             ("PKG PWR", lblCpuPkgW),
@@ -3309,6 +3356,12 @@ internal sealed partial class MainForm : Form
                 }
 
                 _gpuLoadPct[luid] = 0;
+                Label dgpuHdrStatus = null;
+                Button dgpuHdrBtn = null;
+                if (g.Discrete)
+                {
+                    (dgpuHdrStatus, dgpuHdrBtn) = BuildDgpuHeaderControls(scale, cyberMuted);
+                }
                 BufferedPanel gpuModule = CreateInstrumentModule(
                     gpuTitle,
                     gpuTag,
@@ -3317,14 +3370,67 @@ internal sealed partial class MainForm : Form
                     () => _gpuLoadPct.TryGetValue(luid, out int pct) ? pct : 0,
                     out Label gpuLoad,
                     out BufferedPanel gpuGauge,
+                    dgpuHdrStatus,
+                    dgpuHdrBtn,
                     ("TEMP", gpuTemp),
                     ("CLOCK", gpuClk),
                     ("VRAM", gpuVram),
                     ("POWER", gpuPwr));
 
                 GpuLabels[luid] = (gpuLoad, gpuGauge, gpuClk, gpuVram, gpuPwr, gpuTemp);
-                AddLeftModule(gpuModule, isLast: i == adapters.Count - 1);
+                AddLeftModule(gpuModule, isLast: !showFallbackDgpuCard && i == adapters.Count - 1);
             }
+
+            if (showFallbackDgpuCard)
+            {
+                Label offStatus = CreateMetricValueLabel("DISABLED", cyberMuted);
+                Label offClk = CreateMetricValueLabel("off", cyberMuted);
+                Label offVram = CreateMetricValueLabel("--", cyberMuted);
+                Label offPwr = CreateMetricValueLabel("off", cyberMuted);
+                var (dgpuHdrStatus, dgpuHdrBtn) = BuildDgpuHeaderControls(scale, cyberMuted);
+                BufferedPanel offDgpuModule = CreateInstrumentModule(
+                    $"{fallbackDgpu.Name} (dGPU)",
+                    "dGPU",
+                    cyberEmber,
+                    scale,
+                    () => 0,
+                    out Label offLoad,
+                    out _,
+                    dgpuHdrStatus,
+                    dgpuHdrBtn,
+                    ("STATUS", offStatus),
+                    ("CLOCK", offClk),
+                    ("VRAM", offVram),
+                    ("POWER", offPwr));
+                offLoad.Text = "OFF";
+                offLoad.ForeColor = cyberMuted;
+                AddLeftModule(offDgpuModule, isLast: true);
+            }
+        }
+        else if (showFallbackDgpuCard)
+        {
+            Label offStatus = CreateMetricValueLabel("DISABLED", cyberMuted);
+            Label offClk = CreateMetricValueLabel("off", cyberMuted);
+            Label offVram = CreateMetricValueLabel("--", cyberMuted);
+            Label offPwr = CreateMetricValueLabel("off", cyberMuted);
+            var (dgpuHdrStatus, dgpuHdrBtn) = BuildDgpuHeaderControls(scale, cyberMuted);
+            BufferedPanel offDgpuModule = CreateInstrumentModule(
+                $"{fallbackDgpu.Name} (dGPU)",
+                "dGPU",
+                cyberEmber,
+                scale,
+                () => 0,
+                out Label offLoad,
+                out _,
+                dgpuHdrStatus,
+                dgpuHdrBtn,
+                ("STATUS", offStatus),
+                ("CLOCK", offClk),
+                ("VRAM", offVram),
+                ("POWER", offPwr));
+            offLoad.Text = "OFF";
+            offLoad.ForeColor = cyberMuted;
+            AddLeftModule(offDgpuModule, isLast: true);
         }
         else
         {
@@ -3337,6 +3443,8 @@ internal sealed partial class MainForm : Form
                 () => 0,
                 out _,
                 out _,
+                null,
+                null,
                 ("STATUS", noGpuTemp));
             AddLeftModule(noGpuModule, isLast: true);
         }
@@ -3360,7 +3468,7 @@ internal sealed partial class MainForm : Form
         }
 
         // =====================================================================
-        // RIGHT COLUMN: 3-UP CIRCULAR GAUGES (FAN / RAM / BATT), TELEMETRY & FPS GRAPH
+        // RIGHT COLUMN: 3-UP CIRCULAR GAUGES, NETWORK/dGPU & FPS TELEMETRY
         // =====================================================================
         TableLayoutPanel rightGrid = new()
         {
@@ -3373,8 +3481,8 @@ internal sealed partial class MainForm : Form
         };
         rightGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
         rightGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, S(132))); // FAN + RAM + BATTERY tiles
-        rightGrid.RowStyles.Add(new RowStyle(SizeType.AutoSize));         // TELEMETRY & SOURCES
-        rightGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));     // FPS GRAPH
+        rightGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, S(96)));  // NETWORK TELEMETRY + SPARKLINE + PING
+        rightGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));    // FPS GRAPH
 
         TableLayoutPanel tileRow = new()
         {
@@ -3518,13 +3626,107 @@ internal sealed partial class MainForm : Form
 
         rightGrid.Controls.Add(tileRow, 0, 0);
 
-        // TELEMETRY & SENSOR SOURCES PANEL
-        lblFps = CreateMetricValueLabel("--", cyberPulse);
-        lblSensorSrc = CreateMetricValueLabel("--", cyberSub, new Font("Segoe UI", 8.5F, FontStyle.Bold));
-        Panel telemetryPanel = CreateDetailPanel("TELEMETRY", cyberCrimson, scale,
-            ("FRAMERATE", lblFps),
-            ("SOURCES", lblSensorSrc));
-        rightGrid.Controls.Add(telemetryPanel, 0, 1);
+        // LIVE NETWORK TELEMETRY CARD (ABOVE FPS TELEMETRY)
+        BufferedPanel netCard = CreateCardShell(
+            cyberCrimson,
+            scale,
+            new Padding(S(10), S(5), S(10), S(5)),
+            new Padding(0, 0, 0, S(5)));
+        netCard.Dock = DockStyle.Fill;
+
+        TableLayoutPanel netLayout = new()
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 3,
+            RowCount = 3,
+            BackColor = Color.Transparent,
+            Padding = new Padding(0),
+            Margin = new Padding(0),
+        };
+        netLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 40F));
+        netLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 24F));
+        netLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 36F));
+        netLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, S(17)));
+        netLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, S(18)));
+        netLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+
+        Label netTitle = new()
+        {
+            Text = "NETWORK",
+            Dock = DockStyle.Fill,
+            Font = new Font("Segoe UI", 8F, FontStyle.Bold),
+            ForeColor = cyberCrimson,
+            TextAlign = ContentAlignment.MiddleLeft,
+            Margin = new Padding(0),
+        };
+        _lblNetPing = new Label
+        {
+            Text = "-- ms",
+            Dock = DockStyle.Fill,
+            Font = new Font("Consolas", 7.5F, FontStyle.Bold),
+            ForeColor = cyberMuted,
+            TextAlign = ContentAlignment.MiddleRight,
+            AutoEllipsis = true,
+            Margin = new Padding(0, 0, S(6), 0),
+        };
+        _lblNetLink = new Label
+        {
+            Text = "--",
+            Dock = DockStyle.Fill,
+            Font = new Font("Consolas", 7.5F, FontStyle.Bold),
+            ForeColor = cyberMuted,
+            TextAlign = ContentAlignment.MiddleRight,
+            AutoEllipsis = true,
+            Margin = new Padding(0),
+        };
+        _lblNetRx = new Label
+        {
+            Text = "↓ 0 KB/s",
+            Dock = DockStyle.Fill,
+            Font = new Font("Consolas", 8.5F, FontStyle.Bold),
+            ForeColor = Color.FromArgb(0x00, 0xE5, 0xFF),
+            TextAlign = ContentAlignment.MiddleLeft,
+            AutoEllipsis = true,
+            Margin = new Padding(0),
+        };
+        _lblNetTx = new Label
+        {
+            Text = "↑ 0 KB/s",
+            Dock = DockStyle.Fill,
+            Font = new Font("Consolas", 8.5F, FontStyle.Bold),
+            ForeColor = Color.FromArgb(0xFF, 0x8A, 0x5C),
+            TextAlign = ContentAlignment.MiddleRight,
+            AutoEllipsis = true,
+            Margin = new Padding(0),
+        };
+        _netGraphPanel = new BufferedPanel
+        {
+            Dock = DockStyle.Fill,
+            Margin = new Padding(0, S(3), 0, 0),
+            BackColor = Color.FromArgb(0x07, 0x06, 0x0A),
+        };
+        _netGraphPanel.Paint += (s, e) => DrawNetGraph(e.Graphics, _netGraphPanel.ClientRectangle, scale);
+
+        netLayout.Controls.Add(netTitle, 0, 0);
+        netLayout.Controls.Add(_lblNetPing, 1, 0);
+        netLayout.Controls.Add(_lblNetLink, 2, 0);
+        netLayout.Controls.Add(_lblNetRx, 0, 1);
+        netLayout.Controls.Add(_lblNetTx, 1, 1);
+        netLayout.SetColumnSpan(_lblNetTx, 2);
+        netLayout.Controls.Add(_netGraphPanel, 0, 2);
+        netLayout.SetColumnSpan(_netGraphPanel, 3);
+
+        netCard.Controls.Add(netLayout);
+        rightGrid.Controls.Add(netCard, 0, 1);
+
+        if (!_netEventsHooked)
+        {
+            NetworkChange.NetworkAvailabilityChanged += OnNetworkStateChanged;
+            NetworkChange.NetworkAddressChanged += OnNetworkStateChanged;
+            _netEventsHooked = true;
+        }
+        UpdateNetworkTelemetryUi();
+        RefreshDeviceControlsAsync(force: true);
 
         // LIVE FPS GRAPH CARD
         BufferedPanel fpsCard = CreateCardShell(cyberCrimson, scale, new Padding(S(10), S(6), S(10), S(6)), new Padding(0));
@@ -3682,6 +3884,43 @@ internal sealed partial class MainForm : Form
         return tile;
     }
 
+    private (Label Status, Button Action) BuildDgpuHeaderControls(float scale, Color cyberMuted)
+    {
+        int S(int px) => (int)Math.Round(px * scale);
+
+        _lblDevCtrlMsg = new Label
+        {
+            Text = "",
+            AutoSize = true,
+            Anchor = AnchorStyles.Right,
+            Font = new Font("Consolas", 7F, FontStyle.Bold),
+            ForeColor = cyberMuted,
+            TextAlign = ContentAlignment.MiddleRight,
+            Margin = new Padding(S(4), 0, S(4), 0),
+        };
+
+        _btnDgpuToggle = new Button
+        {
+            Text = "DISABLE",
+            Dock = DockStyle.Fill,
+            Margin = new Padding(S(2), 0, 0, S(1)),
+            Enabled = false,
+            Font = new Font("Consolas", 7.2F, FontStyle.Bold),
+            FlatStyle = FlatStyle.Flat,
+            UseVisualStyleBackColor = false,
+            Cursor = Cursors.Hand,
+        };
+        StyleHudToggleBtn(
+            _btnDgpuToggle,
+            Color.FromArgb(0x22, 0x0B, 0x12),
+            Color.FromArgb(0xFF, 0x2E, 0x5B),
+            Color.FromArgb(0xFF, 0x6E, 0x8A),
+            Color.FromArgb(0x36, 0x10, 0x1C));
+        _btnDgpuToggle.Click += OnToggleDgpuClicked;
+
+        return (_lblDevCtrlMsg, _btnDgpuToggle);
+    }
+
     // Helper: Create instrument module with cockpit circular arc gauge and key/value metrics
     private static BufferedPanel CreateInstrumentModule(
         string title,
@@ -3691,6 +3930,8 @@ internal sealed partial class MainForm : Form
         Func<int> getPercent,
         out Label gaugeLabel,
         out BufferedPanel gaugePanel,
+        Label headerStatus,
+        Button headerAction,
         params (string caption, Label valueLabel)[] metrics)
     {
         int S(int px) => (int)Math.Round(px * scale);
@@ -3712,10 +3953,10 @@ internal sealed partial class MainForm : Form
         };
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(84)));
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        grid.RowStyles.Add(new RowStyle(SizeType.Absolute, S(18)));
+        grid.RowStyles.Add(new RowStyle(SizeType.Absolute, headerAction is null ? S(18) : S(22)));
         grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
 
-        // Title
+        // Title (optionally with right-aligned action button in the header row)
         Label titleLabel = new()
         {
             Text = title,
@@ -3725,9 +3966,37 @@ internal sealed partial class MainForm : Form
             TextAlign = ContentAlignment.MiddleLeft,
             AutoEllipsis = true,
             Padding = new Padding(S(2), 0, 0, 0),
+            Margin = new Padding(0),
         };
-        grid.Controls.Add(titleLabel, 0, 0);
-        grid.SetColumnSpan(titleLabel, 2);
+        if (headerAction is not null)
+        {
+            TableLayoutPanel hdr = new()
+            {
+                Dock = DockStyle.Fill,
+                ColumnCount = 3,
+                RowCount = 1,
+                BackColor = Color.Transparent,
+                Padding = new Padding(0),
+                Margin = new Padding(0),
+            };
+            hdr.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            hdr.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            hdr.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(70)));
+            hdr.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+            hdr.Controls.Add(titleLabel, 0, 0);
+            if (headerStatus is not null)
+            {
+                hdr.Controls.Add(headerStatus, 1, 0);
+            }
+            hdr.Controls.Add(headerAction, 2, 0);
+            grid.Controls.Add(hdr, 0, 0);
+            grid.SetColumnSpan(hdr, 2);
+        }
+        else
+        {
+            grid.Controls.Add(titleLabel, 0, 0);
+            grid.SetColumnSpan(titleLabel, 2);
+        }
 
         // Circular Gauge (left side)
         gaugePanel = new BufferedPanel
@@ -4830,6 +5099,9 @@ internal sealed partial class MainForm : Form
             int fanRpm = ParseLeadingInt(lblRPM1.Text);
             Overlay.FanPercent = fanPct;
             Overlay.FanRpm = fanRpm;
+            Overlay.NetRxText = _prevNetRx;
+            Overlay.NetTxText = _prevNetTx;
+            Overlay.NetPingText = _lastPingMs >= 0 ? $"{_lastPingMs} ms" : "";
             Overlay.Update(s);
         }
 
@@ -4888,7 +5160,6 @@ internal sealed partial class MainForm : Form
         // FPS + 1% Low + sparkline history
         int fpsSample = s.Fps.HasValue && s.Fps.Value > 0 ? (int)Math.Round(s.Fps.Value) : 0;
         int fps1Low = s.Fps1Low.HasValue && s.Fps1Low.Value > 0 ? (int)Math.Round(s.Fps1Low.Value) : 0;
-        UpdateLabelIfChanged(lblFps, ref _prevFps, fpsSample > 0 ? $"{fpsSample} FPS" : "--");
         if (fpsSample > 0 || _fpsHistory.Exists(v => v > 0))
         {
             _fpsHistory.Add(fpsSample);
@@ -4904,25 +5175,33 @@ internal sealed partial class MainForm : Form
             if (_fpsPeakLabel != null)
             {
                 string lowPart = fps1Low > 0 ? $" • 1% {fps1Low}" : string.Empty;
-                _fpsPeakLabel.Text = fpsSample > 0 ? $"{fpsSample} FPS{lowPart} • PK {peak}" : $"STANDBY • PK {peak}";
-                _fpsPeakLabel.ForeColor = fpsSample > 0 ? Color.FromArgb(0xFF, 0x2E, 0x5B) : Color.FromArgb(0x88, 0x70, 0x7A);
+                _fpsPeakLabel.Text = fpsSample > 0
+                    ? $"{fpsSample} FPS{lowPart} • PK {peak}"
+                    : (s.EtwFpsActive ? $"STANDBY • PK {peak}" : "ETW UNAVAIL");
+                _fpsPeakLabel.ForeColor = fpsSample > 0
+                    ? Color.FromArgb(0xFF, 0x2E, 0x5B)
+                    : (s.EtwFpsActive ? Color.FromArgb(0x88, 0x70, 0x7A) : Color.FromArgb(0xFF, 0x4D, 0x2A));
             }
             _fpsGraphPanel?.Invalidate();
         }
-
-        // Sensor sources (compact readout + full tooltip)
-        string compactSrc = "Win" +
-            (s.LevelZeroActive ? " +LZ" : "") +
-            (s.IgclActive ? " +IGCL" : "") +
-            (s.EtwFpsActive ? " +ETW" : "");
-        if (_prevSensorSrc != compactSrc)
+        else if (_fpsPeakLabel != null)
         {
-            UpdateLabelIfChanged(lblSensorSrc, ref _prevSensorSrc, compactSrc);
-            List<string> fullSrc = ["Windows counters"];
-            if (s.LevelZeroActive) { fullSrc.Add("Intel Level Zero"); }
-            if (s.IgclActive) { fullSrc.Add("Intel IGCL"); }
-            if (s.EtwFpsActive) { fullSrc.Add("ETW Present (FPS)"); }
-            ttMain.SetToolTip(lblSensorSrc, string.Join(" + ", fullSrc) + " (no kernel driver)");
+            _fpsPeakLabel.Text = s.EtwFpsActive ? "STANDBY • ETW ON" : "ETW UNAVAIL";
+            _fpsPeakLabel.ForeColor = s.EtwFpsActive
+                ? Color.FromArgb(0x88, 0x70, 0x7A)
+                : Color.FromArgb(0xFF, 0x4D, 0x2A);
+        }
+
+        // Sensor sources tooltip attached to FPS header
+        string sensorTip = "Sources: Windows counters" +
+            (s.LevelZeroActive ? " + Intel Level Zero" : "") +
+            (s.IgclActive ? " + Intel IGCL" : "") +
+            (s.EtwFpsActive ? " + ETW Present (FPS)" : " (ETW inactive)") +
+            " (no kernel driver)";
+        if (_prevSensorTip != sensorTip && _fpsPeakLabel != null)
+        {
+            _prevSensorTip = sensorTip;
+            ttMain.SetToolTip(_fpsPeakLabel, sensorTip);
         }
 
         // CPU Temperature
@@ -4979,7 +5258,390 @@ internal sealed partial class MainForm : Form
             _prevGpuValues[g.Luid] = prev;
         }
 
+        if (_dgpuState is { Found: true, IsEnabled: false })
+        {
+            SyncDisabledDgpuLabels();
+        }
+
         _lastSnapshot = s;
+    }
+
+    private static void StyleHudToggleBtn(Button btn, Color back, Color border, Color fore, Color hover)
+    {
+        btn.FlatStyle = FlatStyle.Flat;
+        btn.UseVisualStyleBackColor = false;
+        btn.BackColor = back;
+        btn.ForeColor = fore;
+        btn.FlatAppearance.BorderSize = 1;
+        btn.FlatAppearance.BorderColor = border;
+        btn.FlatAppearance.MouseOverBackColor = hover;
+        btn.FlatAppearance.MouseDownBackColor = border;
+    }
+
+    private IEnumerable<uint> GetKnownDiscreteDeviceIds() =>
+        Sensors?.Adapters?.Where(a => a.Discrete).Select(a => a.DeviceId);
+
+    private void OnNetworkStateChanged(object sender, EventArgs e)
+    {
+        if (IsDisposed || !IsHandleCreated)
+        {
+            return;
+        }
+        try
+        {
+            BeginInvoke(new Action(() =>
+            {
+                if (!IsDisposed && tcMain.SelectedTab == TabMonitoring)
+                {
+                    UpdateNetworkTelemetryUi();
+                }
+            }));
+        }
+        catch { }
+    }
+
+    private void UpdateNetworkTelemetryUi()
+    {
+        if (_lblNetRx is null || _lblNetTx is null || _lblNetLink is null || IsDisposed)
+        {
+            return;
+        }
+
+        NetTelemetrySnapshot snap = _netTelemetry.Read();
+        string rxText = $"↓ {NetTelemetryReader.FormatRate(snap.RxBytesPerSec)}";
+        string txText = $"↑ {NetTelemetryReader.FormatRate(snap.TxBytesPerSec)}";
+        string linkText;
+        Color linkColor;
+
+        if (!snap.Connected)
+        {
+            linkText = "OFFLINE";
+            linkColor = Color.FromArgb(0xFF, 0x4D, 0x2A);
+            _lastPingMs = -1;
+        }
+        else
+        {
+            string spd = DeviceControls.FormatLinkSpeed(snap.LinkSpeedMbps);
+            linkText = string.IsNullOrEmpty(spd) ? $"{snap.Kind} • UP" : $"{snap.Kind} • {spd}";
+            linkColor = Color.FromArgb(0x3E, 0xE6, 0xA0);
+            MaybeRefreshPingAsync();
+        }
+
+        _netRxHistory.Add(snap.RxBytesPerSec);
+        _netTxHistory.Add(snap.TxBytesPerSec);
+        if (_netRxHistory.Count > MaxNetHistory) _netRxHistory.RemoveAt(0);
+        if (_netTxHistory.Count > MaxNetHistory) _netTxHistory.RemoveAt(0);
+        if (tcMain.SelectedTab == TabMonitoring)
+        {
+            _netGraphPanel?.Invalidate();
+        }
+
+        string pingText = _lastPingMs >= 0 ? $"{_lastPingMs} ms" : "-- ms";
+        Color pingColor = _lastPingMs < 0 ? Color.FromArgb(0x88, 0x70, 0x7A)
+            : _lastPingMs < 50 ? Color.FromArgb(0x3E, 0xE6, 0xA0)
+            : _lastPingMs < 120 ? Color.FromArgb(0xFF, 0xA8, 0x3A)
+            : Color.FromArgb(0xFF, 0x4D, 0x2A);
+
+        UpdateLabelIfChanged(_lblNetRx, ref _prevNetRx, rxText);
+        UpdateLabelIfChanged(_lblNetTx, ref _prevNetTx, txText);
+        if (_prevNetPing != pingText && _lblNetPing is not null)
+        {
+            _prevNetPing = pingText;
+            _lblNetPing.Text = pingText;
+            _lblNetPing.ForeColor = pingColor;
+        }
+        if (_prevNetLink != linkText)
+        {
+            _prevNetLink = linkText;
+            _lblNetLink.Text = linkText;
+            _lblNetLink.ForeColor = linkColor;
+        }
+        if (_prevNetTip != snap.Tooltip)
+        {
+            _prevNetTip = snap.Tooltip;
+            ttMain.SetToolTip(_lblNetRx, snap.Tooltip);
+            ttMain.SetToolTip(_lblNetTx, snap.Tooltip);
+            ttMain.SetToolTip(_lblNetLink, snap.Tooltip);
+            if (_lblNetPing is not null)
+            {
+                ttMain.SetToolTip(_lblNetPing, "ICMP ping latency to 1.1.1.1");
+            }
+        }
+    }
+
+    private async void MaybeRefreshPingAsync()
+    {
+        if (_pingInFlight || IsDisposed || (DateTime.UtcNow - _lastPingUtc).TotalSeconds < 4)
+        {
+            return;
+        }
+
+        _pingInFlight = true;
+        _lastPingUtc = DateTime.UtcNow;
+        try
+        {
+            using Ping pinger = new();
+            PingReply reply = await pinger.SendPingAsync("1.1.1.1", 1000);
+            _lastPingMs = reply.Status == IPStatus.Success ? reply.RoundtripTime : -1;
+        }
+        catch
+        {
+            _lastPingMs = -1;
+        }
+        finally
+        {
+            _pingInFlight = false;
+        }
+    }
+
+    private void DrawNetGraph(Graphics g, Rectangle rect, float scale)
+    {
+        if (rect.Width <= 12 || rect.Height <= 10) return;
+
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.DrawRectangle(s_fpsBorderPen, rect.X, rect.Y, rect.Width - 1, rect.Height - 1);
+
+        int pad = Math.Max(2, (int)Math.Round(3 * scale));
+        int ox = rect.X + pad;
+        int oy = rect.Y + pad;
+        int w = rect.Width - pad * 2;
+        int h = rect.Height - pad * 2;
+        if (w <= 4 || h <= 4) return;
+
+        int midY = oy + h / 2;
+        g.DrawLine(s_fpsGridPen, ox, midY, ox + w, midY);
+
+        int count = _netRxHistory.Count;
+        if (count < 2) return;
+
+        double maxBps = 64 * 1024; // 64 KB/s floor so idle noise stays flat
+        for (int i = 0; i < count; i++)
+        {
+            if (_netRxHistory[i] > maxBps) maxBps = _netRxHistory[i];
+            if (_netTxHistory[i] > maxBps) maxBps = _netTxHistory[i];
+        }
+
+        if (_netRxPtsBuf.Length != count)
+        {
+            _netRxPtsBuf = new PointF[count];
+            _netTxPtsBuf = new PointF[count];
+            _netRxPolyBuf = new PointF[count + 2];
+        }
+
+        for (int i = 0; i < count; i++)
+        {
+            float px = ox + (float)i * w / (count - 1);
+            float rxY = oy + h - (float)Math.Min(1.0, _netRxHistory[i] / maxBps) * h;
+            float txY = oy + h - (float)Math.Min(1.0, _netTxHistory[i] / maxBps) * h;
+            _netRxPtsBuf[i] = new PointF(px, rxY);
+            _netTxPtsBuf[i] = new PointF(px, txY);
+        }
+
+        Array.Copy(_netRxPtsBuf, _netRxPolyBuf, count);
+        _netRxPolyBuf[count] = new PointF(_netRxPtsBuf[count - 1].X, oy + h);
+        _netRxPolyBuf[count + 1] = new PointF(_netRxPtsBuf[0].X, oy + h);
+
+        g.FillPolygon(s_netRxFillBrush, _netRxPolyBuf);
+        g.DrawLines(s_netRxGlowPen, _netRxPtsBuf);
+        g.DrawLines(s_netRxLinePen, _netRxPtsBuf);
+        g.DrawLines(s_netTxLinePen, _netTxPtsBuf);
+    }
+
+    private void SetDevCtrlStatus(string text, Color color)
+    {
+        if (_lblDevCtrlMsg is null || _lblDevCtrlMsg.IsDisposed)
+        {
+            return;
+        }
+        _lblDevCtrlMsg.Text = text;
+        _lblDevCtrlMsg.ForeColor = color;
+    }
+
+    private async void RefreshDeviceControlsAsync(bool force = false)
+    {
+        if (_devRefreshInFlight || _devToggleInFlight || IsDisposed)
+        {
+            return;
+        }
+        if (!force && (DateTime.UtcNow - _lastDevRefreshUtc).TotalSeconds < 5)
+        {
+            return;
+        }
+
+        _devRefreshInFlight = true;
+        _lastDevRefreshUtc = DateTime.UtcNow;
+        uint[] knownIds = GetKnownDiscreteDeviceIds()?.ToArray();
+
+        try
+        {
+            GpuDeviceState gpu = await Task.Run(() => DeviceControls.QueryDiscreteGpu(knownIds));
+            if (IsDisposed)
+            {
+                return;
+            }
+
+            _dgpuState = gpu;
+            ApplyDeviceControlsUi();
+        }
+        catch
+        {
+            if (!IsDisposed)
+            {
+                SetDevCtrlStatus("QUERY ERR", Color.FromArgb(0xFF, 0x4D, 0x2A));
+            }
+        }
+        finally
+        {
+            _devRefreshInFlight = false;
+        }
+    }
+
+    private void ApplyDeviceControlsUi()
+    {
+        if (_btnDgpuToggle is null)
+        {
+            return;
+        }
+
+        Color colMuted = Color.FromArgb(0x88, 0x70, 0x7A);
+
+        if (Sensors is not null)
+        {
+            Sensors.DiscreteGpuDisabled = _dgpuState is { Found: true, IsEnabled: false };
+        }
+
+        if (_dgpuState is null || !_dgpuState.Found)
+        {
+            _btnDgpuToggle.Text = "N/A";
+            _btnDgpuToggle.Enabled = false;
+            StyleHudToggleBtn(
+                _btnDgpuToggle,
+                Color.FromArgb(0x12, 0x0E, 0x14),
+                Color.FromArgb(0x34, 0x20, 0x28),
+                colMuted,
+                Color.FromArgb(0x18, 0x12, 0x1B));
+            ttMain.SetToolTip(_btnDgpuToggle, "No discrete GPU available to toggle.");
+        }
+        else if (_dgpuState.IsEnabled)
+        {
+            _btnDgpuToggle.Text = "DISABLE";
+            _btnDgpuToggle.Enabled = !_devToggleInFlight;
+            StyleHudToggleBtn(
+                _btnDgpuToggle,
+                Color.FromArgb(0x22, 0x0B, 0x12),
+                Color.FromArgb(0xFF, 0x2E, 0x5B),
+                Color.FromArgb(0xFF, 0x6E, 0x8A),
+                Color.FromArgb(0x36, 0x10, 0x1C));
+            ttMain.SetToolTip(_btnDgpuToggle,
+                $"Disable {_dgpuState.Name} (requires another active GPU).\nID: {_dgpuState.InstanceId}");
+        }
+        else
+        {
+            _btnDgpuToggle.Text = "ENABLE";
+            _btnDgpuToggle.Enabled = !_devToggleInFlight;
+            StyleHudToggleBtn(
+                _btnDgpuToggle,
+                Color.FromArgb(0x09, 0x1F, 0x17),
+                Color.FromArgb(0x22, 0xD3, 0x8B),
+                Color.FromArgb(0x52, 0xF2, 0xB0),
+                Color.FromArgb(0x10, 0x33, 0x26));
+            ttMain.SetToolTip(_btnDgpuToggle,
+                $"Re-enable {_dgpuState.Name}.\nID: {_dgpuState.InstanceId}");
+            SyncDisabledDgpuLabels();
+        }
+
+        if (!_devToggleInFlight && _lblDevCtrlMsg is not null &&
+            _lblDevCtrlMsg.Text is "SCANNING..." or "UPDATING...")
+        {
+            SetDevCtrlStatus("", colMuted);
+        }
+    }
+
+    private void SyncDisabledDgpuLabels()
+    {
+        if (Sensors?.Adapters is null)
+        {
+            return;
+        }
+        foreach (GpuReading a in Sensors.Adapters)
+        {
+            if (!a.Discrete || !GpuLabels.TryGetValue(a.Luid, out var l))
+            {
+                continue;
+            }
+            if (!_prevGpuValues.TryGetValue(a.Luid, out var prev))
+            {
+                prev = ("", "", "", "", "");
+            }
+            UpdateLabelIfChanged(l.Load, ref prev.Load, "0%");
+            if (!_gpuLoadPct.TryGetValue(a.Luid, out int oldPct) || oldPct != 0)
+            {
+                _gpuLoadPct[a.Luid] = 0;
+                l.Gauge?.Invalidate();
+            }
+            UpdateLabelIfChanged(l.Clock, ref prev.Clock, "disabled");
+            UpdateLabelIfChanged(l.Vram, ref prev.Vram, "--");
+            UpdateLabelIfChanged(l.Watts, ref prev.Watts, "off");
+            _prevGpuValues[a.Luid] = prev;
+        }
+    }
+
+    private async void OnToggleDgpuClicked(object sender, EventArgs e)
+    {
+        if (_devToggleInFlight || _dgpuState is null || !_dgpuState.Found)
+        {
+            return;
+        }
+
+        bool targetEnable = !_dgpuState.IsEnabled;
+        _devToggleInFlight = true;
+        _btnDgpuToggle.Enabled = false;
+        SetDevCtrlStatus(targetEnable ? "ENABLING..." : "DISABLING...", Color.FromArgb(0xFF, 0xA8, 0x3A));
+
+        try
+        {
+            DeviceToggleResult res = await DeviceControls.SetDiscreteGpuEnabledAsync(
+                _dgpuState.InstanceId,
+                targetEnable,
+                GetKnownDiscreteDeviceIds());
+
+            if (IsDisposed)
+            {
+                return;
+            }
+
+            if (res.Success)
+            {
+                bool needsRestartForGauge = targetEnable &&
+                    (Sensors?.Adapters?.Any(a => a.Discrete) != true);
+                if (res.RebootRequired)
+                {
+                    SetDevCtrlStatus("REBOOT REQ", Color.FromArgb(0xFF, 0xA8, 0x3A));
+                }
+                else if (needsRestartForGauge)
+                {
+                    SetDevCtrlStatus("ON • RESTART HUD", Color.FromArgb(0x3E, 0xE6, 0xA0));
+                }
+                else
+                {
+                    SetDevCtrlStatus(targetEnable ? "dGPU ON" : "dGPU OFF",
+                        targetEnable ? Color.FromArgb(0x3E, 0xE6, 0xA0) : Color.FromArgb(0xFF, 0x6E, 0x8A));
+                }
+                await Task.Delay(700);
+            }
+            else
+            {
+                SetDevCtrlStatus(res.Message, Color.FromArgb(0xFF, 0x4D, 0x2A));
+            }
+        }
+        finally
+        {
+            _devToggleInFlight = false;
+            if (!IsDisposed)
+            {
+                RefreshDeviceControlsAsync(force: true);
+            }
+        }
     }
 
     /// <summary>
@@ -5148,6 +5810,10 @@ internal sealed partial class MainForm : Form
             if (needSensors)
             {
                 TriggerBackgroundSensorRead(force: true);
+                if (formVisible && tcMain.SelectedTab == TabMonitoring)
+                {
+                    RefreshDeviceControlsAsync();
+                }
                 tmrSlowPoll.Start();
             }
             else

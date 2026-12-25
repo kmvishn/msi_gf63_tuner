@@ -16,6 +16,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 
 namespace YAMDCC.Common.Monitoring;
@@ -70,6 +71,7 @@ public sealed class LevelZeroSensors
     private const int FreqDomainGpu = 0;
     private const int FreqDomainMemory = 1;
     private const ulong MinEnergyWindowUs = 200_000;
+    private const double MaxWattsHoldSec = 5.0;
 
     #region interop
     [DllImport(Lib)] private static extern int zeInit(uint flags);
@@ -159,7 +161,7 @@ public sealed class LevelZeroSensors
     private readonly List<CachedDevice> _cachedDevices = [];
     private readonly List<ZeGpu> _result = [];
     private readonly Dictionary<uint, (ulong Energy, ulong Time)> _lastEnergy = [];
-    private readonly Dictionary<uint, double> _lastWatts = [];
+    private readonly Dictionary<uint, (double Watts, long Stamp)> _lastWatts = [];
 
     /// <summary>
     /// <see langword="true"/> if the last <see cref="Read"/> returned data.
@@ -170,7 +172,8 @@ public sealed class LevelZeroSensors
     /// Reads every Intel GPU Level Zero can see. Returns an empty list when the
     /// runtime is missing, rather than throwing.
     /// </summary>
-    public List<ZeGpu> Read()
+    /// <param name="skipDeviceIds">Optional PCI device IDs to skip (e.g. parked/disabled dGPU).</param>
+    public List<ZeGpu> Read(ISet<uint> skipDeviceIds = null)
     {
         _result.Clear();
         if (_unavailable)
@@ -196,7 +199,12 @@ public sealed class LevelZeroSensors
 
             for (int i = 0; i < _cachedDevices.Count; i++)
             {
-                ZeGpu gpu = ReadDevice(_cachedDevices[i]);
+                CachedDevice dev = _cachedDevices[i];
+                if (skipDeviceIds is not null && skipDeviceIds.Contains(dev.DeviceId))
+                {
+                    continue;
+                }
+                ZeGpu gpu = ReadDevice(dev);
                 if (gpu is not null)
                 {
                     _result.Add(gpu);
@@ -412,13 +420,13 @@ public sealed class LevelZeroSensors
                     _lastEnergy[deviceId] = (ec.Energy, ec.Timestamp);
                     _lastWatts.Remove(deviceId);
                 }
-                return _lastWatts.TryGetValue(deviceId, out double held) ? held : null;
+                return GetHeldWatts(deviceId);
             }
 
             ulong dT = ec.Timestamp - prev.Time;
             if (dT < MinEnergyWindowUs)
             {
-                return _lastWatts.TryGetValue(deviceId, out double held) ? held : null;
+                return GetHeldWatts(deviceId);
             }
 
             ulong dE = ec.Energy - prev.Energy;
@@ -431,12 +439,27 @@ public sealed class LevelZeroSensors
                 return null;
             }
 
-            _lastWatts[deviceId] = watts;
+            _lastWatts[deviceId] = (watts, Stopwatch.GetTimestamp());
             return watts;
         }
         catch
         {
             return null;
         }
+    }
+
+    private double? GetHeldWatts(uint deviceId)
+    {
+        if (!_lastWatts.TryGetValue(deviceId, out var held))
+        {
+            return null;
+        }
+        double ageSec = (Stopwatch.GetTimestamp() - held.Stamp) / (double)Stopwatch.Frequency;
+        if (ageSec <= MaxWattsHoldSec)
+        {
+            return held.Watts;
+        }
+        _lastWatts.Remove(deviceId);
+        return null;
     }
 }

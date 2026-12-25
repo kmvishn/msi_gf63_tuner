@@ -71,6 +71,10 @@ internal sealed class OverlayForm : Form
     private static readonly Color ColCpu = Color.FromArgb(0x00, 0xE5, 0xFF);
     private static readonly Color ColRam = Color.FromArgb(0x39, 0xFF, 0x88);
     private static readonly Color ColFan = Color.FromArgb(0xFF, 0x6B, 0x4A);
+    private static readonly Color ColNet = Color.FromArgb(0xFF, 0x2E, 0x5B);
+    private static readonly Color ColNetRx = Color.FromArgb(0x00, 0xE5, 0xFF);
+    private static readonly Color ColNetTx = Color.FromArgb(0xFF, 0x8A, 0x5C);
+    private static readonly Color ColNetPing = Color.FromArgb(0x3E, 0xE6, 0xA0);
     private static readonly Color ColFpsLabel = Color.FromArgb(0xFF, 0x2E, 0x5B);
     private static readonly Color ColFpsLow = Color.FromArgb(0x00, 0xE5, 0xFF);
     private static readonly Color ColValue = Color.FromArgb(0xF5, 0xF5, 0xF8);
@@ -102,7 +106,7 @@ internal sealed class OverlayForm : Form
 
         _corner = corner;
         float scale = DeviceDpi / 96f;
-        Size = new Size((int)Math.Ceiling(456 * scale), (int)Math.Ceiling(140 * scale));
+        Size = new Size((int)Math.Ceiling(456 * scale), (int)Math.Ceiling(160 * scale));
         ApplyCornerPosition();
     }
 
@@ -234,6 +238,9 @@ internal sealed class OverlayForm : Form
         ]);
         y += rowHeight;
 
+        DrawNetRow(g, padX, y, scale);
+        y += rowHeight;
+
         g.DrawLine(s_dividerPen, padX, y - 1, Width - padX, y - 1);
         y += (int)Math.Round(3 * scale);
 
@@ -285,11 +292,40 @@ internal sealed class OverlayForm : Form
     private static (string Text, string Unit)? Cell(double? value, string unit, string format) =>
         value.HasValue ? (value.Value.ToString(format, CultureInfo.InvariantCulture), unit) : null;
 
+    private void DrawNetRow(Graphics g, int padX, int y, float scale)
+    {
+        int labelWidth = (int)Math.Round(48 * scale);
+        TextRenderer.DrawText(g, "NET", _labelFont, new Point(padX, y), ColNet,
+            TextFormatFlags.NoPadding);
+
+        int x = padX + labelWidth;
+        string rx = string.IsNullOrEmpty(NetRxText) ? "↓ --" : NetRxText;
+        string tx = string.IsNullOrEmpty(NetTxText) ? "↑ --" : NetTxText;
+        TextRenderer.DrawText(g, rx, _valueFont, new Point(x, y), ColNetRx, TextFormatFlags.NoPadding);
+        TextRenderer.DrawText(g, tx, _valueFont, new Point(x + (int)Math.Round(110 * scale), y), ColNetTx,
+            TextFormatFlags.NoPadding);
+
+        if (!string.IsNullOrEmpty(NetPingText))
+        {
+            TextRenderer.DrawText(g, NetPingText, _valueFont, new Point(x + (int)Math.Round(220 * scale), y),
+                ColNetPing, TextFormatFlags.NoPadding);
+        }
+    }
+
     /// <summary>Fan duty, supplied by the owner from the service's readings.</summary>
     public int FanPercent { get; set; }
 
     /// <summary>Fan speed in RPM, supplied by the owner.</summary>
     public int FanRpm { get; set; }
+
+    /// <summary>Formatted live download rate (e.g. "↓ 1.2 MB/s").</summary>
+    public string NetRxText { get; set; }
+
+    /// <summary>Formatted live upload rate (e.g. "↑ 48 KB/s").</summary>
+    public string NetTxText { get; set; }
+
+    /// <summary>Formatted latency readout (e.g. "14 ms").</summary>
+    public string NetPingText { get; set; }
 
     private void DrawRow(Graphics g, int padX, int y, string label, Color labelColour,
         (string Text, string Unit)?[] cells)

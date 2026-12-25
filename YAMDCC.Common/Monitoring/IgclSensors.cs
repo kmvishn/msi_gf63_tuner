@@ -16,6 +16,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -113,6 +114,7 @@ public sealed class IgclSensors : IDisposable
 
     private const int ItemSize = 24;
     private const double MinEnergyWindowSec = 0.2;
+    private const double MaxWattsHoldSec = 5.0;
 
     // ctl_power_telemetry_t begins with uint32 Size and uint8 Version, then
     // pads to the first 8-byte aligned telemetry item.
@@ -140,7 +142,7 @@ public sealed class IgclSensors : IDisposable
 
     // previous (energy joules, timestamp seconds) per device, for the delta
     private readonly Dictionary<int, (double Energy, double Time)> _last = [];
-    private readonly Dictionary<int, double> _lastWatts = [];
+    private readonly Dictionary<int, (double Watts, long Stamp)> _lastWatts = [];
     private readonly List<IgclGpu> _result = [];
 
     /// <summary><see langword="true"/> if the last read returned data.</summary>
@@ -321,7 +323,8 @@ public sealed class IgclSensors : IDisposable
     /// Reads telemetry for every Intel GPU IGCL can see. Adapters that report
     /// nothing (a parked discrete GPU does) are skipped.
     /// </summary>
-    public List<IgclGpu> Read()
+    /// <param name="skipDeviceIds">Optional PCI device IDs to skip (e.g. parked/disabled dGPU).</param>
+    public List<IgclGpu> Read(ISet<uint> skipDeviceIds = null)
     {
         _result.Clear();
         if (_disposed || !Init() || _telemetryBuf == IntPtr.Zero)
@@ -334,6 +337,12 @@ public sealed class IgclSensors : IDisposable
         {
             for (int i = 0; i < _devices.Length; i++)
             {
+                uint devId = i < _deviceIds.Length ? _deviceIds[i].DeviceId : 0;
+                if (skipDeviceIds is not null && devId != 0 && skipDeviceIds.Contains(devId))
+                {
+                    continue;
+                }
+
                 ZeroMemory(_telemetryBuf, (UIntPtr)TelemetryBufSize);
                 Marshal.WriteInt32(_telemetryBuf, 0, TelemetryBufSize);
                 Marshal.WriteByte(_telemetryBuf, 4, 1);
@@ -369,10 +378,7 @@ public sealed class IgclSensors : IDisposable
                         }
                         else if (dT < MinEnergyWindowSec)
                         {
-                            if (_lastWatts.TryGetValue(i, out double held))
-                            {
-                                gpu.Watts = held;
-                            }
+                            gpu.Watts = GetHeldWatts(i);
                         }
                         else
                         {
@@ -381,7 +387,7 @@ public sealed class IgclSensors : IDisposable
                             if (w is >= 0 and < 400)
                             {
                                 gpu.Watts = w;
-                                _lastWatts[i] = w;
+                                _lastWatts[i] = (w, Stopwatch.GetTimestamp());
                             }
                         }
                     }
@@ -403,6 +409,21 @@ public sealed class IgclSensors : IDisposable
 
         Available = _result.Count > 0;
         return _result;
+    }
+
+    private double? GetHeldWatts(int deviceIndex)
+    {
+        if (!_lastWatts.TryGetValue(deviceIndex, out var held))
+        {
+            return null;
+        }
+        double ageSec = (Stopwatch.GetTimestamp() - held.Stamp) / (double)Stopwatch.Frequency;
+        if (ageSec <= MaxWattsHoldSec)
+        {
+            return held.Watts;
+        }
+        _lastWatts.Remove(deviceIndex);
+        return null;
     }
 
     public void Dispose()

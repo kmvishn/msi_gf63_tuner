@@ -612,6 +612,36 @@ internal sealed class EtwFpsMonitor : IDisposable
                 }
             }
 
+            // Fallback for multi-process apps (Chrome/Brave/Edge/Electron GPU
+            // subprocesses) or when viewing the tuner alongside an active app:
+            // pick the busiest non-shell DXGI/D3D9-presenting PID in the window.
+            uint bestPid = 0;
+            int bestCount = 0;
+            (double Avg, double? Low1Percent)? bestFps = null;
+            foreach (KeyValuePair<uint, PidRing> kv in _presentsByPid)
+            {
+                uint candPid = kv.Key;
+                if (candPid == _selfPid || kv.Value.Count < 2 || kv.Value.Last < minTick || IsShellProcessCached(candPid))
+                {
+                    continue;
+                }
+
+                var candFps = kv.Value.ComputeFps(minTick);
+                if (candFps.HasValue && kv.Value.Count > bestCount)
+                {
+                    bestPid = candPid;
+                    bestCount = kv.Value.Count;
+                    bestFps = candFps;
+                }
+            }
+
+            if (bestFps.HasValue)
+            {
+                _lastActivePid = bestPid;
+                _lastActiveTick = now;
+                return bestFps;
+            }
+
             return null;
         }
     }

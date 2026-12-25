@@ -203,10 +203,19 @@ public sealed class SystemSensors : IDisposable
     private uint _pdhBufSize;
 
     private List<GpuReading> _adapters = [];
+    private readonly HashSet<uint> _skipDiscreteIds = [];
+    private readonly Dictionary<uint, long> _dgpuIdleSince = [];
+    private const double DgpuIdleGuardSec = 10.0;
     private readonly EtwFpsMonitor _etwFps = new();
     private readonly LevelZeroSensors _ze = new();
     private readonly IgclSensors _igcl = new();
     private bool _disposed;
+
+    /// <summary>
+    /// When <see langword="true"/>, skips Level Zero / IGCL polling for discrete
+    /// GPUs so a disabled dGPU is never probed or woken.
+    /// </summary>
+    public bool DiscreteGpuDisabled { get; set; }
 
     private const uint PdhFmtDouble = 0x00000200;
     private const int PdhMoreData = unchecked((int)0x800007D2);
@@ -470,8 +479,36 @@ public sealed class SystemSensors : IDisposable
             s.Gpus.Add(g);
         }
 
-        EnrichFromLevelZero(s);
-        EnrichFromIgcl(s);
+        _skipDiscreteIds.Clear();
+        long nowStamp = Stopwatch.GetTimestamp();
+        foreach (GpuReading g in s.Gpus)
+        {
+            if (!g.Discrete || g.DeviceId == 0)
+            {
+                continue;
+            }
+            if (DiscreteGpuDisabled)
+            {
+                _skipDiscreteIds.Add(g.DeviceId);
+                continue;
+            }
+            if (g.LoadPercent > 0.1)
+            {
+                _dgpuIdleSince.Remove(g.DeviceId);
+            }
+            else if (!_dgpuIdleSince.TryGetValue(g.DeviceId, out long idleStart))
+            {
+                _dgpuIdleSince[g.DeviceId] = nowStamp;
+            }
+            else if ((nowStamp - idleStart) / (double)Stopwatch.Frequency >= DgpuIdleGuardSec)
+            {
+                _skipDiscreteIds.Add(g.DeviceId);
+            }
+        }
+
+        ISet<uint> skip = _skipDiscreteIds.Count > 0 ? _skipDiscreteIds : null;
+        EnrichFromLevelZero(s, skip);
+        EnrichFromIgcl(s, skip);
         s.EtwFpsActive = _etwFps.Available;
         var fps = _etwFps.ReadFps();
         s.Fps = fps?.Avg;
@@ -483,9 +520,9 @@ public sealed class SystemSensors : IDisposable
     /// Overlays Intel Level Zero's readings: GPU clocks and discrete-GPU
     /// temperature, neither of which Windows exposes, with no extra software.
     /// </summary>
-    private void EnrichFromLevelZero(SensorSnapshot s)
+    private void EnrichFromLevelZero(SensorSnapshot s, ISet<uint> skipDeviceIds)
     {
-        List<ZeGpu> gpus = _ze.Read();
+        List<ZeGpu> gpus = _ze.Read(skipDeviceIds);
         s.LevelZeroActive = _ze.Available;
         if (!_ze.Available)
         {
@@ -519,9 +556,9 @@ public sealed class SystemSensors : IDisposable
     /// Overlays Intel Control Library telemetry: discrete GPU power (when
     /// Level Zero does not supply it), voltage, and fallback clocks/temps.
     /// </summary>
-    private void EnrichFromIgcl(SensorSnapshot s)
+    private void EnrichFromIgcl(SensorSnapshot s, ISet<uint> skipDeviceIds)
     {
-        List<IgclGpu> gpus = _igcl.Read();
+        List<IgclGpu> gpus = _igcl.Read(skipDeviceIds);
         s.IgclActive = _igcl.Available;
         if (!_igcl.Available)
         {
