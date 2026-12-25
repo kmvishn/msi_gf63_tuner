@@ -168,17 +168,14 @@ $commonXml = @"
 <?xml version="1.0" encoding="utf-8"?>
 <CommonConfig xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" Ver="1">
 	<LogLevel>Info</LogLevel>
-	<UseWMI2>true</UseWMI2>
 	<DisableFBOnExit>true</DisableFBOnExit>
-	<AutoUpdateAsked>true</AutoUpdateAsked>
-	<PreRelease>false</PreRelease>
 </CommonConfig>
 "@
 Set-Content -Path $commonCfgDst -Value $commonXml -Encoding UTF8 -Force
-Write-Host "  [OK] Enforced driverless WMI2 mode (zero kernel drivers)" -ForegroundColor Green
+Write-Host "  [OK] Configured driverless GlobalConfig.xml (zero kernel drivers)" -ForegroundColor Green
 
 # 7. Create/Refresh Desktop and Start Menu shortcuts
-Write-Host "[6/7] Updating Desktop and Start Menu shortcuts..." -ForegroundColor Cyan
+Write-Host "[6/8] Updating Desktop and Start Menu shortcuts..." -ForegroundColor Cyan
 $wshShell = New-Object -ComObject WScript.Shell
 $iconTarget = if (Test-Path (Join-Path $target "fan.ico")) { "$target\fan.ico,0" } else { "$target\msi_gf63_tuner.exe,0" }
 
@@ -230,8 +227,44 @@ try {
     Write-Host "  [OK] Flushed Windows Shell icon cache" -ForegroundColor Green
 } catch {}
 
+# 7b. Create/Update logon Scheduled Task (\MSI GF63 Tuner), preserving --minimized if enabled
+Write-Host "[7/8] Updating logon scheduled task (\MSI GF63 Tuner)..." -ForegroundColor Cyan
+try {
+    $taskName = "MSI GF63 Tuner"
+    $taskArgs = ""
+    $existing = Get-ScheduledTask -TaskName $taskName -TaskPath "\" -ErrorAction SilentlyContinue
+    if ($existing -and $existing.Actions) {
+        $prevArgs = ($existing.Actions | Select-Object -First 1).Arguments
+        if ($prevArgs -and $prevArgs -match '(^|\s)--minimized(\s|$)') {
+            $taskArgs = "--minimized"
+        }
+    }
+    $actionParams = @{
+        Execute          = "$target\msi_gf63_tuner.exe"
+        WorkingDirectory = $target
+    }
+    if ($taskArgs) { $actionParams.Argument = $taskArgs }
+    $taskAction = New-ScheduledTaskAction @actionParams
+    $taskTrigger = New-ScheduledTaskTrigger -AtLogOn
+    $taskPrincipal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Highest
+    $taskSettings = New-ScheduledTaskSettingsSet `
+        -AllowStartIfOnBatteries `
+        -DontStopIfGoingOnBatteries `
+        -StartWhenAvailable `
+        -ExecutionTimeLimit ([TimeSpan]::Zero) `
+        -MultipleInstances IgnoreNew
+    Register-ScheduledTask -TaskName $taskName -TaskPath "\" `
+        -Action $taskAction -Trigger $taskTrigger -Principal $taskPrincipal -Settings $taskSettings `
+        -Description "MSI GF63 Tuner (Thin 12HW / MS-16R7) - Driverless EC & Telemetry Suite" `
+        -Force | Out-Null
+    $modeNote = if ($taskArgs) { " ($taskArgs)" } else { "" }
+    Write-Host "  [OK] Scheduled task updated: \$taskName -> $target\msi_gf63_tuner.exe$modeNote" -ForegroundColor Green
+} catch {
+    Write-Host "  [WARN] Could not update scheduled task: $_" -ForegroundColor DarkYellow
+}
+
 # 8. Launch Tuner
-Write-Host "[7/7] Launching MSI GF63 Tuner..." -ForegroundColor Cyan
+Write-Host "[8/8] Launching MSI GF63 Tuner..." -ForegroundColor Cyan
 Start-Process "$target\msi_gf63_tuner.exe"
 
 Write-Host "==========================================================" -ForegroundColor Green
