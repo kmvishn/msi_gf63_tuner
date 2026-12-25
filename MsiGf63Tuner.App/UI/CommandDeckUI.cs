@@ -326,9 +326,15 @@ internal sealed class CommandRailControl : Control
             g.DrawString("LINK OK", s_fCap, s_bLive, lx + S(10), y);
             y += S(18);
 
-            Color tempCol = _cpuTemp >= 85
-                ? Color.FromArgb(0xFF, 0x2E, 0x5B)
-                : (_cpuTemp >= 70 ? Color.FromArgb(0xFF, 0x4D, 0x2A) : Color.FromArgb(0xFF, 0x00, 0x3C));
+            Color tempCol = _cpuTemp <= 0
+                ? Color.FromArgb(0xC8, 0xD0, 0xDC)
+                : _cpuTemp < 50
+                    ? Color.FromArgb(0x38, 0xB6, 0xFF) // Cool blue
+                    : _cpuTemp < 70
+                        ? Color.FromArgb(0xE8, 0xEC, 0xF2) // Nominal white
+                        : _cpuTemp < 85
+                            ? Color.FromArgb(0xFF, 0x8C, 0x2A) // Warm orange
+                            : Color.FromArgb(0xFF, 0x00, 0x3C); // Hot red
             string cpuTxt = _cpuTemp > 0 ? $"{_cpuTemp.ToString(CultureInfo.InvariantCulture)}°C" : "--°C";
             g.DrawString("CPU CORE", s_fCap, s_bCap, lx, y + S(1));
             using (SolidBrush tb = new(tempCol))

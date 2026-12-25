@@ -659,12 +659,14 @@ internal sealed partial class MainForm : Form
                             string tip = $"MSI GF63 Tuner: CPU {cpuTemp}°C | GPU {shownGpuTemp}°C";
                             if (tip.Length < 64) { notifyIcon.Text = tip; }
                             Color modeAccent = _gamingSnap.Active
-                                ? Color.FromArgb(0xFF, 0x2E, 0x5B)
-                                : cpuTemp >= 80
-                                    ? Color.FromArgb(0xFF, 0x5A, 0x36)
-                                    : cpuTemp >= 65
-                                        ? Color.FromArgb(0xFF, 0xB0, 0x3A)
-                                        : Color.FromArgb(0x2E, 0xE6, 0xA0);
+                                ? Color.FromArgb(0xFF, 0x00, 0x3C)
+                                : cpuTemp >= 85
+                                    ? Color.FromArgb(0xFF, 0x00, 0x3C) // Hot red
+                                    : cpuTemp >= 70
+                                        ? Color.FromArgb(0xFF, 0x8C, 0x2A) // Warm orange
+                                        : cpuTemp >= 50
+                                            ? Color.FromArgb(0xE8, 0xEC, 0xF2) // Nominal white
+                                            : Color.FromArgb(0x38, 0xB6, 0xFF); // Cool blue
                             Color dotColor = _gamingSnap.Active
                                 ? Color.FromArgb(0xFF, 0x2E, 0x5B)
                                 : (_dgpuPowerChain?.AllInD3 == true

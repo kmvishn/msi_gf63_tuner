@@ -14,7 +14,7 @@ Matte obsidian & neon crimson precision deck rendered in pure native GDI+ with e
 ![v6.2.0 Live Chassis Blueprint Deck](Media/v6-telemetry-deck.png)
 
 ### Dynamic System Tray Icon States (Color-Coded Live CPU Temp + dGPU Bar)
-Zero-allocation cached `32×32` tray badge: cool crisp white (`<50°C`), nominal neon crimson (`50–69°C`), warm ember (`70–84°C`), and signal red (`≥85°C`).
+Zero-allocation cached `32×32` tray badge: cool blue (`<50°C`), nominal white (`50–69°C`), warm orange (`70–84°C`), and hot red (`≥85°C`).
 
 ![v6.2.0 Dynamic Tray Icon States](Media/v6-tray-states.png)
 

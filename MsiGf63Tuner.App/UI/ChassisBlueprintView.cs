@@ -328,7 +328,11 @@ internal sealed class ChassisBlueprintView : Control
         g.ScaleTransform(_lastScale, _lastScale);
 
         BlueprintState st = _state;
-        Color cpuCol = st.CpuTempC <= 0 ? s_sub : st.CpuTempC < 70 ? s_crimson : st.CpuTempC < 85 ? s_ember : Color.FromArgb(0xFF, 0x2E, 0x5B);
+        Color cpuCol = st.CpuTempC <= 0 ? s_sub
+            : st.CpuTempC < 50 ? Color.FromArgb(0x38, 0xB6, 0xFF) // Cool blue
+            : st.CpuTempC < 70 ? s_text                          // Nominal white
+            : st.CpuTempC < 85 ? Color.FromArgb(0xFF, 0x8C, 0x2A) // Warm orange
+            : s_crimson;                                          // Hot red
         Color gpuCol = st.DgpuActive ? s_amber : s_slate;
         bool locked = st.EcoLocked;
 

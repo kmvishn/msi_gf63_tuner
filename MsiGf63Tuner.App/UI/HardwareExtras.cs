@@ -101,16 +101,16 @@ internal sealed class DynamicTrayIconRenderer : IDisposable
             return _lastIcon;
         }
 
-        // Unified Precision Industrial MSI palette (matches Command Deck — zero green)
+        // Unified temperature color ramp (Cool Blue → Nominal White → Warm Orange → Hot Red)
         Color digitColor = clamped <= 0
             ? Color.FromArgb(0xC8, 0xD0, 0xDC)
             : clamped < 50
-                ? Color.FromArgb(0xE8, 0xEC, 0xF2) // Cool crisp white
+                ? Color.FromArgb(0x38, 0xB6, 0xFF) // Cool blue
                 : clamped < 70
-                    ? Color.FromArgb(0xFF, 0x1E, 0x56) // Nominal neon crimson
+                    ? Color.FromArgb(0xE8, 0xEC, 0xF2) // Nominal white
                     : clamped < 85
-                        ? Color.FromArgb(0xFF, 0x6B, 0x2A) // Warm ember
-                        : Color.FromArgb(0xFF, 0x00, 0x3C); // Hot signal red
+                        ? Color.FromArgb(0xFF, 0x8C, 0x2A) // Warm orange
+                        : Color.FromArgb(0xFF, 0x00, 0x3C); // Hot red
 
         Color barCol = statusDotColor != Color.Empty ? statusDotColor : digitColor;
 
