@@ -44,8 +44,6 @@ namespace MsiGf63Tuner.Common.Dialogs
         /// </summary>
         private void InitializeComponent()
         {
-            System.Windows.Forms.PictureBox picLogo;
-            System.ComponentModel.ComponentResourceManager resources = new System.ComponentModel.ComponentResourceManager(typeof(VersionDialog));
             System.Windows.Forms.Label lblTitle;
             System.Windows.Forms.Label lblSubtitle;
             System.Windows.Forms.TableLayoutPanel tblMain;
@@ -58,7 +56,7 @@ namespace MsiGf63Tuner.Common.Dialogs
             this.lblRevision = new System.Windows.Forms.Label();
             this.lblDesc = new System.Windows.Forms.Label();
             this.lblCopyright = new System.Windows.Forms.Label();
-            picLogo = new System.Windows.Forms.PictureBox();
+            this.picLogo = new System.Windows.Forms.PictureBox();
             lblTitle = new System.Windows.Forms.Label();
             lblSubtitle = new System.Windows.Forms.Label();
             tblMain = new System.Windows.Forms.TableLayoutPanel();
@@ -75,8 +73,7 @@ namespace MsiGf63Tuner.Common.Dialogs
             // picLogo
             // 
             picLogo.Anchor = System.Windows.Forms.AnchorStyles.Top;
-            picLogo.BackgroundImage = ((System.Drawing.Image)(resources.GetObject("picLogo.BackgroundImage")));
-            picLogo.BackgroundImageLayout = System.Windows.Forms.ImageLayout.Stretch;
+            picLogo.BackgroundImageLayout = System.Windows.Forms.ImageLayout.Zoom;
             picLogo.Location = new System.Drawing.Point(6, 6);
             picLogo.Name = "picLogo";
             tblMain.SetRowSpan(picLogo, 6);
@@ -253,6 +250,7 @@ namespace MsiGf63Tuner.Common.Dialogs
 
         #endregion
 
+        private System.Windows.Forms.PictureBox picLogo;
         private System.Windows.Forms.Label lblVersion;
         private System.Windows.Forms.Label lblRevision;
         private System.Windows.Forms.Label lblDesc;

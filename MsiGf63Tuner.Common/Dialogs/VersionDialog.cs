@@ -16,6 +16,9 @@
 
 using System;
 using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Reflection;
 using System.Windows.Forms;
 using MsiGf63Tuner.Common.UI;
 
@@ -23,9 +26,31 @@ namespace MsiGf63Tuner.Common.Dialogs;
 
 public sealed partial class VersionDialog : Form
 {
+    private Bitmap _logoBmp;
+
     public VersionDialog()
     {
         InitializeComponent();
+
+        // Load our own dragon-shield app icon (128x128) instead of legacy embedded bitmap
+        try
+        {
+            using Stream s = Assembly.GetEntryAssembly()?.GetManifestResourceStream("MsiGf63Tuner.App.fan.ico");
+            if (s is not null)
+            {
+                using Icon ico = new(s, 128, 128);
+                _logoBmp = ico.ToBitmap();
+                picLogo.BackgroundImage = _logoBmp;
+            }
+        }
+        catch { }
+
+        FormClosed += (_, _) =>
+        {
+            picLogo.BackgroundImage = null;
+            _logoBmp?.Dispose();
+            _logoBmp = null;
+        };
 
         // dark "MSI Dragon" theme (black + red)
         Theme.Apply(this);
