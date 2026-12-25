@@ -3,7 +3,7 @@
         <Message Importance="high" Text="ILRepacker starting: OutputPath=$(OutputPath), TargetDir=$(TargetDir), TargetPath=$(TargetPath)" />
         <ItemGroup>
             <InputAssemblies Include="$(TargetDir)$(TargetName)$(TargetExt)"/>
-            <InputAssemblies Include="$(TargetDir)*.dll" Exclude="$(TargetDir)$(TargetName)$(TargetExt);$(TargetDir)WebView2Loader.dll;$(TargetDir)runtimes\**"/>
+            <InputAssemblies Include="$(TargetDir)*.dll" Exclude="$(TargetDir)$(TargetName)$(TargetExt)"/>
         </ItemGroup>
         <Message Importance="high" Text="InputAssemblies: @(InputAssemblies)" />
 

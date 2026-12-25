@@ -65,12 +65,12 @@ internal sealed class CommandRailControl : Control
     private readonly int[] _cpuHist = new int[28];
     private int _histIdx;
 
-    private static readonly Color s_bgTop = Color.FromArgb(0x0A, 0x07, 0x0E);
-    private static readonly Color s_bgBot = Color.FromArgb(0x05, 0x04, 0x08);
-    private static readonly Color s_railBorder = Color.FromArgb(0x2D, 0x15, 0x20);
-    private static readonly Color s_itemHover = Color.FromArgb(0x16, 0x10, 0x1C);
-    private static readonly Color s_itemActiveTop = Color.FromArgb(0x28, 0x0D, 0x17);
-    private static readonly Color s_itemActiveBot = Color.FromArgb(0x14, 0x08, 0x0E);
+    private static readonly Color s_bgTop = Color.FromArgb(0x09, 0x0A, 0x0D);
+    private static readonly Color s_bgBot = Color.FromArgb(0x07, 0x08, 0x0A);
+    private static readonly Color s_railBorder = Color.FromArgb(20, 255, 255, 255);
+    private static readonly Color s_itemHover = Color.FromArgb(0x13, 0x15, 0x1C);
+    private static readonly Color s_itemActiveTop = Color.FromArgb(0x16, 0x14, 0x1B);
+    private static readonly Color s_itemActiveBot = Color.FromArgb(0x11, 0x12, 0x18);
 
     public event EventHandler<NavItem> ItemSelected;
 
@@ -337,21 +337,21 @@ internal sealed class CommandRailControl : Control
             int rx = deck.Right - S(10);
             int y = deck.Top + S(8);
 
-            // Header with live dot
-            using (SolidBrush dot = new(Color.FromArgb(0x3E, 0xE6, 0xA0)))
+            // Header with live neon crimson dot
+            using (SolidBrush dot = new(Color.FromArgb(0xFF, 0x1E, 0x56)))
             {
                 g.FillEllipse(dot, lx, y + S(2), S(6), S(6));
             }
-            using (SolidBrush lb = new(Color.FromArgb(0x3E, 0xE6, 0xA0)))
+            using (SolidBrush lb = new(Color.FromArgb(0xFF, 0x1E, 0x56)))
             {
-                g.DrawString("LIVE TELEMETRY", fCap, lb, lx + S(10), y);
+                g.DrawString("LINK OK", fCap, lb, lx + S(10), y);
             }
             y += S(18);
 
-            // CPU Temp readout + sparkline
+            // CPU Temp readout + sparkline (neon crimson unified palette — zero green)
             Color tempCol = _cpuTemp >= 85
-                ? Color.FromArgb(0xFF, 0x38, 0x55)
-                : (_cpuTemp >= 70 ? Color.FromArgb(0xFF, 0xB0, 0x20) : Color.FromArgb(0x3E, 0xE6, 0xA0));
+                ? Color.FromArgb(0xFF, 0x2E, 0x5B)
+                : (_cpuTemp >= 70 ? Color.FromArgb(0xFF, 0x4D, 0x2A) : Color.FromArgb(0xFF, 0x00, 0x3C));
             string cpuTxt = _cpuTemp > 0 ? $"{_cpuTemp.ToString(CultureInfo.InvariantCulture)}°C" : "--°C";
             g.DrawString("CPU CORE", fCap, bCap, lx, y + S(1));
             using (SolidBrush tb = new(tempCol))
@@ -390,9 +390,9 @@ internal sealed class CommandRailControl : Control
                 y += S(18);
             }
 
-            DrawRow("dGPU", _dgpuState, _dgpuActive ? Color.FromArgb(0xFF, 0x9F, 0x1C) : Color.FromArgb(0x3E, 0xE6, 0xA0));
-            DrawRow("PANEL", _hzText, _hzText.StartsWith("144", StringComparison.Ordinal) ? Color.FromArgb(0x3E, 0xE6, 0xA0) : Color.FromArgb(0xC6, 0xB8, 0xC0));
-            DrawRow("MPO", _mpoText, _mpoText == "OFF" ? Color.FromArgb(0x3E, 0xE6, 0xA0) : Color.FromArgb(0xFF, 0x9F, 0x1C));
+            DrawRow("dGPU", _dgpuState, _dgpuActive ? Color.FromArgb(0xEA, 0xB3, 0x08) : Color.FromArgb(0xFF, 0x1E, 0x56));
+            DrawRow("PANEL", _hzText, _hzText.StartsWith("144", StringComparison.Ordinal) ? Color.FromArgb(0xEE, 0xF0, 0xF4) : Color.FromArgb(0x8A, 0x94, 0xA6));
+            DrawRow("MPO", _mpoText, _mpoText == "OFF" ? Color.FromArgb(0xFF, 0x1E, 0x56) : Color.FromArgb(0xEA, 0xB3, 0x08));
             DrawRow("MODE", _modeText, ModernTheme.MsiRedGlow);
         }
     }
@@ -452,9 +452,9 @@ internal sealed class CommandRailControl : Control
             if (i < lit)
             {
                 float ratio = (float)i / Math.Max(1, segments - 1);
-                Color c = ratio < 0.5f
-                    ? Color.FromArgb(0x3E, 0xE6, 0xA0)
-                    : (ratio < 0.78f ? Color.FromArgb(0xFF, 0xB0, 0x20) : Color.FromArgb(0xFF, 0x1E, 0x4C));
+                Color c = ratio < 0.65f
+                    ? Color.FromArgb(0xFF, 0x00, 0x3C)
+                    : (ratio < 0.85f ? Color.FromArgb(0xFF, 0x38, 0x64) : Color.FromArgb(0xFF, 0x6B, 0x8A));
                 using SolidBrush onBrush = new(c);
                 g.FillRectangle(onBrush, seg);
             }

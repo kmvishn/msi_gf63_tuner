@@ -42,10 +42,7 @@ try {
     Write-Host "[3/3] Refreshing release_pkg and standalone archive..." -ForegroundColor Cyan
     $pkgDir = Join-Path $root "release_pkg"
     Copy-Item $exe (Join-Path $pkgDir "msi_gf63_tuner.exe") -Force
-    $loaderSrc = Join-Path $outDir "runtimes\win-x64\native\WebView2Loader.dll"
-    if (Test-Path $loaderSrc) {
-        Copy-Item $loaderSrc (Join-Path $pkgDir "WebView2Loader.dll") -Force
-    }
+    Remove-Item (Join-Path $pkgDir "WebView2Loader.dll") -Force -ErrorAction SilentlyContinue
     if (Test-Path $cfg) {
         Copy-Item $cfg (Join-Path $pkgDir "msi_gf63_tuner.exe.config") -Force
     }

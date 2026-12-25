@@ -18,13 +18,9 @@
     <ItemGroup>
         <Reference Include="System.Management" />
         <Reference Include="System.ServiceProcess" />
-        <Reference Include="System.Web.Extensions" />
     </ItemGroup>
     <ItemGroup>
         <EmbeddedResource Include="fan.ico" />
-        <EmbeddedResource Include="WebUI\command-deck.html">
-            <LogicalName>YAMDCC.ConfigEditor.command-deck.html</LogicalName>
-        </EmbeddedResource>
     </ItemGroup>
     <ItemGroup>
         <ProjectReference Include="..\YAMDCC.Common\YAMDCC.Common.csproj" />
@@ -50,6 +46,5 @@
         <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
         <PrivateAssets>all</PrivateAssets>
       </PackageReference>
-      <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4443.33" />
     </ItemGroup>
 </Project>

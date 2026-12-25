@@ -211,11 +211,36 @@ internal sealed partial class MainForm : Form
     private static readonly Pen s_fanArcPen = new(Color.FromArgb(0xFF, 0x00, 0x3C), 2.6f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
     private static readonly Pen s_fanHubBorderPen = new(Color.FromArgb(0x70, 0x24, 0x3A), 1.4f);
 
-    // --- Sci-fi Command Deck rail ---
+    // --- Sci-fi Command Deck rail & native MS-16R7 blueprint ---
     private CommandRailControl _cmdRail;
+    private ChassisBlueprintView _blueprintView;
+    private Timer _tmrBlueprintAnim;
+    private int _cpuPeakTempC;
     private bool _cachedMpoOff;
     private int _cachedRailHz;
     private DateTime _lastRailMetaPoll = DateTime.MinValue;
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+
+    [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+
+    private static void EnableDoubleBufferRecursive(Control root)
+    {
+        if (root == null) return;
+        System.Reflection.PropertyInfo pi = typeof(Control).GetProperty(
+            "DoubleBuffered",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        if (pi != null && root is TableLayoutPanel or FlowLayoutPanel or Panel or ListView)
+        {
+            try { pi.SetValue(root, true, null); } catch { }
+        }
+        foreach (Control c in root.Controls)
+        {
+            EnableDoubleBufferRecursive(c);
+        }
+    }
 
     // --- System Tuner tab state ---
     private TabPage _tabTune;
@@ -318,7 +343,7 @@ internal sealed partial class MainForm : Form
         UnifyProfileControls();
         AddOverlayMenuItem();
         SetupCyberHud();
-        InitWebCommandDeck();
+        InstallNativeBlueprintAndAntiFlicker();
 
         // Set the window and taskbar icon directly from embedded red dragon icon
         Icon = LoadEmbeddedAppIcon();
@@ -661,7 +686,7 @@ internal sealed partial class MainForm : Form
                             if (modeShort.Length > 7) modeShort = modeShort.Substring(0, 7);
                             _cmdRail.UpdateTelemetry(cpuTemp, shownGpuTemp, dgpuOn, dgpuLbl, _cachedRailHz, _cachedMpoOff, modeShort);
                         }
-                        PushWebDeckState();
+                        PushBlueprintState();
                     }
                     break;
                 }
@@ -1330,15 +1355,15 @@ internal sealed partial class MainForm : Form
 
             List<CommandRailControl.NavItem> nav = [];
             if (TabMonitoring != null)
-                nav.Add(new("01", "SENSOR HUD", "CPU • GPU • NET", TabMonitoring, Color.FromArgb(0xFF, 0x00, 0x3C)));
+                nav.Add(new("01", "TELEMETRY", "CHASSIS • iGPU • dGPU", TabMonitoring, Color.FromArgb(0xFF, 0x00, 0x3C)));
             if (TabFanControl != null)
-                nav.Add(new("02", "FAN MATRIX", "CURVE • TURBINE", TabFanControl, Color.FromArgb(0xFF, 0x4D, 0x2A)));
+                nav.Add(new("02", "THERMAL", "CURVE • TURBINE", TabFanControl, Color.FromArgb(0xFF, 0x1E, 0x56)));
             if (tcMain.TabPages["tabExtra"] is TabPage tpExtra)
-                nav.Add(new("03", "HARDWARE", "PWR • HZ • GAMING", tpExtra, Color.FromArgb(0xFF, 0x9F, 0x1C)));
+                nav.Add(new("03", "HARDWARE", "POWER • DISPLAY", tpExtra, Color.FromArgb(0xFF, 0x00, 0x3C)));
             if (_tabTune != null)
-                nav.Add(new("04", "SYS TUNER", "dGPU • TWEAKS", _tabTune, Color.FromArgb(0x00, 0xE5, 0xFF)));
+                nav.Add(new("04", "TUNER", "dGPU • [1]–[31]", _tabTune, Color.FromArgb(0xFF, 0x1E, 0x56)));
             if (tabInfo != null)
-                nav.Add(new("05", "TELEMETRY", "HWID • UPDATES", tabInfo, Color.FromArgb(0x3E, 0xE6, 0xA0)));
+                nav.Add(new("05", "SYSTEM", "SPEC • UPDATES", tabInfo, Color.FromArgb(0xFF, 0x00, 0x3C)));
 
             _cmdRail.SetItems(nav);
             _cmdRail.SelectPage(tcMain.SelectedTab);
@@ -1346,7 +1371,18 @@ internal sealed partial class MainForm : Form
             {
                 if (item?.TargetPage != null && tcMain.SelectedTab != item.TargetPage)
                 {
-                    tcMain.SelectedTab = item.TargetPage;
+                    // Atomic WM_SETREDRAW lock eliminates WinForms tab-switch tearing & flashes
+                    _ = SendMessage(tcMain.Handle, 0x0B /* WM_SETREDRAW */, IntPtr.Zero, IntPtr.Zero);
+                    try
+                    {
+                        tcMain.SelectedTab = item.TargetPage;
+                    }
+                    finally
+                    {
+                        _ = SendMessage(tcMain.Handle, 0x0B /* WM_SETREDRAW */, (IntPtr)1, IntPtr.Zero);
+                        tcMain.Invalidate(true);
+                        tcMain.Update();
+                    }
                 }
             };
             tcMain.SelectedIndexChanged += (s, e) => _cmdRail?.SelectPage(tcMain.SelectedTab);
@@ -5420,6 +5456,139 @@ internal sealed partial class MainForm : Form
         page.Controls.Add(mainLayout);
     }
 
+    private void InstallNativeBlueprintAndAntiFlicker()
+    {
+        // Recursively enable DoubleBuffered on all nested WinForms containers to eliminate tearing
+        EnableDoubleBufferRecursive(this);
+
+        TabPage hudPage = TabMonitoring;
+        if (hudPage != null && _blueprintView == null)
+        {
+            _blueprintView = new ChassisBlueprintView
+            {
+                Dock = DockStyle.Fill,
+                Margin = new Padding(0),
+            };
+            _blueprintView.TurbineClicked += (s, e) =>
+            {
+                if (TabFanControl != null && tcMain != null)
+                {
+                    tcMain.SelectedTab = TabFanControl;
+                }
+            };
+            _blueprintView.DgpuToggleClicked += async (s, e) =>
+            {
+                bool lockEco = !DeviceControls.IsEcoModeActive();
+                DeviceToggleResult res = lockEco
+                    ? await DeviceControls.EnableEcoModeAsync(GetDiscreteLuid(), _dgpuState, GetKnownDiscreteDeviceIds())
+                    : await DeviceControls.DisableEcoModeAsync();
+                if (IsDisposed) return;
+                _ecoModeActive = DeviceControls.IsEcoModeActive();
+                PushBlueprintState();
+                _ = res;
+            };
+
+            hudPage.Padding = new Padding(0);
+            hudPage.BackColor = Color.FromArgb(0x07, 0x08, 0x0A);
+            hudPage.Controls.Add(_blueprintView);
+            _blueprintView.BringToFront();
+
+            // Lightweight 20 FPS impeller tick — runs ONLY when visible & on Tab 01 (~0.1% CPU)
+            _tmrBlueprintAnim = new Timer { Interval = 50 };
+            _tmrBlueprintAnim.Tick += (s, e) =>
+            {
+                if (Visible && WindowState != FormWindowState.Minimized && tcMain?.SelectedTab == TabMonitoring)
+                {
+                    _blueprintView?.AdvanceRotor(0.05f);
+                }
+            };
+            _tmrBlueprintAnim.Start();
+            PushBlueprintState();
+        }
+    }
+
+    private void PushBlueprintState()
+    {
+        if (_blueprintView == null || _blueprintView.IsDisposed) return;
+        if (_lastCpuTempC > _cpuPeakTempC) _cpuPeakTempC = _lastCpuTempC;
+
+        PowerStatus ps = SystemInformation.PowerStatus;
+        int batPct = (ps.BatteryChargeStatus & BatteryChargeStatus.NoSystemBattery) == 0 &&
+            ps.BatteryLifePercent is >= 0f and <= 1f
+            ? (int)Math.Round(ps.BatteryLifePercent * 100f)
+            : 0;
+
+        bool dgpuActive = _dgpuPowerChain != null && !_dgpuPowerChain.AllInD3;
+        string modeLabel = _gamingSnap.Active
+            ? "GAME"
+            : (cboPerfMode?.SelectedItem?.ToString() ?? "BAL").ToUpperInvariant();
+        if (modeLabel.Length > 8) modeLabel = modeLabel.Substring(0, 8);
+
+        int igpuLoad = 0, dgpuLoad = 0;
+        string igpuPwr = "-- W", igpuVram = "SHARED MEM";
+        string dgpuVram = "--", dgpuPwr = "--";
+        if (_lastSnapshot?.Gpus != null)
+        {
+            foreach (GpuReading gr in _lastSnapshot.Gpus)
+            {
+                if (gr.Discrete)
+                {
+                    dgpuLoad = (int)Math.Round(gr.LoadPercent);
+                    if (gr.VramUsedMB > 0) dgpuVram = $"{gr.VramUsedMB:F0} MB";
+                    if (gr.Watts.HasValue) dgpuPwr = $"{gr.Watts.Value:F1} W";
+                }
+                else
+                {
+                    igpuLoad = (int)Math.Round(gr.LoadPercent);
+                    if (gr.Watts.HasValue) igpuPwr = $"{gr.Watts.Value:F1} W";
+                    if (gr.VramUsedMB > 0) igpuVram = $"VRAM {gr.VramUsedMB:F0} MB";
+                }
+            }
+        }
+
+        double? batW = _lastSnapshot?.BatteryWatts;
+        string batWattsText = batW.HasValue
+            ? $"{Math.Abs(batW.Value):F1} W {(batW.Value < 0 ? "DISCHG" : "CHG")}"
+            : (ps.PowerLineStatus == PowerLineStatus.Online ? "AC DIRECT" : "-- W");
+        string batEta = DisplayPowerControls.FormatRuntimeEta(ps, batW, _batHealth) ?? "";
+        string nvmeText = _nvmeHealth is { Valid: true }
+            ? $"{_nvmeHealth.TempC}°C · {_nvmeHealth.WearPercent}% wear"
+            : "512 GB · PCIe 3.0 x4";
+
+        _blueprintView.UpdateState(new ChassisBlueprintView.BlueprintState
+        {
+            CpuTempC = _lastCpuTempC,
+            CpuPeakC = _cpuPeakTempC,
+            CpuLoadPct = _cpuLoadPct,
+            CpuClk = lblCpuClock?.Text ?? "--",
+            CpuPwr = lblCpuPkgW?.Text ?? "--",
+            Mode = modeLabel,
+            IgpuLoadPct = igpuLoad,
+            IgpuPwr = igpuPwr,
+            IgpuVram = igpuVram,
+            DgpuActive = dgpuActive,
+            EcoLocked = _ecoModeActive,
+            DgpuTempC = _lastGpuTempC,
+            DgpuLoadPct = dgpuLoad,
+            DgpuVram = dgpuVram,
+            DgpuPwr = dgpuPwr,
+            FanRpm = _lastFanRpm,
+            FanDutyPct = _fanSpeedPct,
+            CoolerBoost = chkFullBlast?.Checked ?? false,
+            RamPct = _ramLoadPct,
+            RamText = lblRamUsed?.Text ?? "-- / 16.0 GB",
+            NetRx = (_prevNetRx ?? "↓ 0 KB/s").Replace("↓", "RX"),
+            NetTx = (_prevNetTx ?? "↑ 0 KB/s").Replace("↑", "TX"),
+            NetPing = _lastPingMs >= 0 ? $"{_lastPingMs} ms" : "-- ms",
+            NvmeText = nvmeText,
+            BatPct = batPct,
+            OnAc = ps.PowerLineStatus == PowerLineStatus.Online,
+            BatWatts = batWattsText,
+            BatEta = batEta,
+            BatHealth = FormatBatteryHealthBadge(_batHealth),
+        });
+    }
+
     private static string FormatBatteryHealthBadge(BatteryHealthSnapshot h)
     {
         if (h is not { Valid: true })
@@ -5435,6 +5604,17 @@ internal sealed partial class MainForm : Form
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
+        // Seamless Win11 DWM matte-obsidian caption bar (#08090C) — keeps native Snap Layouts & Aero resize
+        try
+        {
+            int useDark = 1;
+            _ = DwmSetWindowAttribute(Handle, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, ref useDark, sizeof(int));
+            int capCol = 0x000C0908; // BGR for #08090C
+            _ = DwmSetWindowAttribute(Handle, 35 /* DWMWA_CAPTION_COLOR */, ref capCol, sizeof(int));
+            int borderCol = 0x00242020;
+            _ = DwmSetWindowAttribute(Handle, 34 /* DWMWA_BORDER_COLOR */, ref borderCol, sizeof(int));
+        }
+        catch { }
         if (!_hotkeyRegistered)
         {
             _hotkeyRegistered = RegisterHotKey(

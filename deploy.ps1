@@ -134,10 +134,10 @@ if (Test-Path $cfgSrc) {
     Copy-Item -Path $cfgSrc -Destination (Join-Path $target "msi_gf63_tuner.exe.config") -Force
     Write-Host "  [OK] Installed msi_gf63_tuner.exe.config" -ForegroundColor Green
 }
-$loaderSrc = Join-Path $sourceBase "YAMDCC.ConfigEditor\bin\Release\net48\runtimes\win-x64\native\WebView2Loader.dll"
-if (Test-Path $loaderSrc) {
-    Copy-Item -Path $loaderSrc -Destination (Join-Path $target "WebView2Loader.dll") -Force
-    Write-Host "  [OK] Installed WebView2Loader.dll (GPU Command Deck)" -ForegroundColor Green
+$oldLoader = Join-Path $target "WebView2Loader.dll"
+if (Test-Path $oldLoader) {
+    Remove-Item $oldLoader -Force -ErrorAction SilentlyContinue
+    Write-Host "  [OK] Removed legacy WebView2Loader.dll" -ForegroundColor Green
 }
 
 if (Test-Path $icoSrc) {
