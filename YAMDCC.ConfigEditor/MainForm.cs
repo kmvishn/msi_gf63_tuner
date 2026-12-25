@@ -214,6 +214,9 @@ internal sealed partial class MainForm : Form
     private Timer _audioApplyTimer;
     private AudioStudioState _audioState;
     private bool _updatingAudioUi;
+    private string _audioLastEndpoint = "";
+    private DateTime _lastAudioPollUtc = DateTime.MinValue;
+    private Action _pollAudioAction;
     private Label _lblGpuPinBadge, _lblGpuPinDetail, _lblTuneSummary;
     private DarkComboBox _cboTuneGroup;
     private DarkCheckBox _chkTuneWhatIf, _chkTuneSkipWifi;
@@ -3024,6 +3027,11 @@ internal sealed partial class MainForm : Form
                 RefreshDeviceControlsAsync();
             }
         }
+        if ((DateTime.UtcNow - _lastAudioPollUtc).TotalSeconds >= 4)
+        {
+            _lastAudioPollUtc = DateTime.UtcNow;
+            _pollAudioAction?.Invoke();
+        }
     }
 
     private void TriggerBackgroundSensorRead(bool force = false)
@@ -4688,21 +4696,21 @@ internal sealed partial class MainForm : Form
         Button btnMaster = new()
         {
             Text = _audioState.Enabled ? "ON" : "OFF",
-            Size = new Size(S(46), S(24)),
+            Size = new Size(S(44), S(24)),
             Font = new Font("Consolas", 7.8F, FontStyle.Bold),
             FlatStyle = FlatStyle.Flat,
             UseVisualStyleBackColor = false,
             Cursor = Cursors.Hand,
-            Margin = new Padding(0, S(1), S(6), 0),
+            Margin = new Padding(0, S(1), S(4), 0),
         };
         ttMain.SetToolTip(btnMaster, "Master Audio Studio ON / OFF (instant raw bypass without losing your settings).");
 
         DarkComboBox cboPreset = new()
         {
-            Width = S(154),
+            Width = S(146),
             DropDownStyle = ComboBoxStyle.DropDownList,
             Font = new Font("Segoe UI", 8.5F, FontStyle.Regular),
-            Margin = new Padding(0, S(1), S(6), 0),
+            Margin = new Padding(0, S(1), S(4), 0),
         };
         foreach (EqPreset p in AudioDisplayControls.Presets)
         {
@@ -4712,18 +4720,31 @@ internal sealed partial class MainForm : Form
         Button btnMode = new()
         {
             Text = _audioState.SpeakerMode ? "SPK" : "HP",
-            Size = new Size(S(44), S(24)),
+            Size = new Size(S(40), S(24)),
             Font = new Font("Consolas", 7.5F, FontStyle.Bold),
             FlatStyle = FlatStyle.Flat,
             UseVisualStyleBackColor = false,
             Cursor = Cursors.Hand,
-            Margin = new Padding(0, S(1), S(6), 0),
+            Margin = new Padding(0, S(1), S(5), 0),
         };
-        ttMain.SetToolTip(btnMode, "SPK: GF63 built-in speakers (75 Hz HPQ, 140/280 Hz punch, -700 Hz scoop, gentle surround).\nHP: Headphones (full 32 Hz sub-bass + wide Mid/Side surround).");
+        ttMain.SetToolTip(btnMode, "SPK: built-in speakers (chassis HPQ, body punch, box scoop, gentle surround).\nHP: Headphones (full 32 Hz sub-bass + wide Mid/Side surround).");
+
+        DarkCheckBox chkAutoSwitch = new()
+        {
+            Text = "AUTO",
+            AutoSize = true,
+            Checked = _audioState.AutoSwitchMode,
+            Font = new Font("Consolas", 7.4F, FontStyle.Bold),
+            ForeColor = cyberMuted,
+            BackColor = Color.FromArgb(0x0D, 0x0B, 0x10),
+            Margin = new Padding(0, S(4), S(4), 0),
+        };
+        ttMain.SetToolTip(chkAutoSwitch, "Auto-switch SPK ↔ HP when the default Windows playback device changes (e.g. headphones/Bluetooth).");
 
         flwPresetLeft.Controls.Add(btnMaster);
         flwPresetLeft.Controls.Add(cboPreset);
         flwPresetLeft.Controls.Add(btnMode);
+        flwPresetLeft.Controls.Add(chkAutoSwitch);
 
         FlowLayoutPanel flwQuickModes = new()
         {
@@ -5111,6 +5132,7 @@ internal sealed partial class MainForm : Form
                 slTreble.Bar.Value = (int)Math.Round(_audioState.TrebleDb);
                 slSurround.Bar.Value = _audioState.SurroundPercent;
                 chkSafePreamp.Checked = _audioState.SafePreamp;
+                chkAutoSwitch.Checked = _audioState.AutoSwitchMode;
                 for (int i = 0; i < 10; i++)
                 {
                     eqBars[i].Value = (int)Math.Round(_audioState.EqBands[i]);
@@ -5134,15 +5156,95 @@ internal sealed partial class MainForm : Form
             }
         }
 
+        void RefreshAudioHealthUi(DeviceToggleResult applyRes = null)
+        {
+            EqApoHealthReport health = AudioDisplayControls.CheckEqApoHealth();
+            btnApply.Text = health.Installed ? "APPLY" : "GET EqAPO";
+
+            StringBuilder tip = new(health.FormatTooltip());
+            ChassisAudioProfile prof = AudioDisplayControls.ActiveProfile;
+            tip.AppendLine();
+            tip.Append("Board profile: ").Append(prof.BoardId).Append(" (").Append(prof.MarketingName).Append(')');
+            if (!string.IsNullOrEmpty(prof.Notes))
+            {
+                tip.AppendLine().Append("Notes: ").Append(prof.Notes);
+            }
+            ttMain.SetToolTip(lblAudioStatus, tip.ToString());
+
+            string vstTag = "";
+            if (health.HasPsychoBass) vstTag += " +PsychoBass";
+            if (health.HasLoudMax) vstTag += " +LoudMax";
+
+            string baseMsg;
+            Color statusColor;
+            if (!health.Installed)
+            {
+                baseMsg = "EqAPO NOT INSTALLED — Click GET EqAPO (curves saved)";
+                statusColor = cyberWarn;
+            }
+            else if (health.NahimicConflict)
+            {
+                baseMsg = $"WARN: Nahimic active (double-DSP) • {prof.BoardId}";
+                statusColor = cyberWarn;
+            }
+            else if (!health.Attached)
+            {
+                baseMsg = $"WARN: EqAPO not attached to output • run Configurator.exe";
+                statusColor = cyberWarn;
+            }
+            else if (applyRes is not null)
+            {
+                baseMsg = _audioState.Enabled ? $"{applyRes.Message}{vstTag}" : applyRes.Message;
+                statusColor = !applyRes.Success ? cyberWarn : (_audioState.Enabled ? cyberOk : cyberMuted);
+            }
+            else
+            {
+                string modeTag = _audioState.SpeakerMode ? "SPK" : "HP";
+                baseMsg = _audioState.Enabled
+                    ? $"EqAPO READY [{modeTag} • {prof.BoardId}] {_audioState.PresetName}{vstTag}"
+                    : "BYPASSED (RAW AUDIO)";
+                statusColor = _audioState.Enabled ? cyberOk : cyberMuted;
+            }
+
+            lblAudioStatus.Text = baseMsg;
+            lblAudioStatus.ForeColor = statusColor;
+        }
+
         void PushAudioLive()
         {
             DeviceToggleResult res = AudioDisplayControls.ApplyState(_audioState);
-            bool eqNow = AudioDisplayControls.IsEqualizerApoInstalled();
-            btnApply.Text = eqNow ? "APPLY" : "GET EqAPO";
-            string loudTag = !string.IsNullOrEmpty(AudioDisplayControls.FindLoudMaxPath()) ? " +LoudMax" : "";
-            lblAudioStatus.Text = _audioState.Enabled ? $"{res.Message}{loudTag}" : res.Message;
-            lblAudioStatus.ForeColor = !res.Success ? cyberWarn : (_audioState.Enabled ? cyberOk : cyberMuted);
+            RefreshAudioHealthUi(res);
         }
+
+        _audioLastEndpoint = AudioDisplayControls.GetDefaultPlaybackDeviceName();
+        _pollAudioAction = () =>
+        {
+            if (IsDisposed || _audioState is null) return;
+            string ep = AudioDisplayControls.GetDefaultPlaybackDeviceName();
+            if (!string.IsNullOrEmpty(ep) && !string.Equals(ep, _audioLastEndpoint, StringComparison.OrdinalIgnoreCase))
+            {
+                _audioLastEndpoint = ep;
+                if (_audioState.AutoSwitchMode)
+                {
+                    bool wantSpeaker = !AudioDisplayControls.IsHeadphoneEndpoint(ep);
+                    if (_audioState.SpeakerMode != wantSpeaker)
+                    {
+                        _audioState.SpeakerMode = wantSpeaker;
+                        RefreshAudioLabels();
+                        PushAudioLive();
+                        return;
+                    }
+                }
+                if (tcMain.SelectedTab == _tabAudio)
+                {
+                    RefreshAudioHealthUi();
+                }
+            }
+            else if (tcMain.SelectedTab == _tabAudio)
+            {
+                RefreshAudioHealthUi();
+            }
+        };
 
         btnMaster.Click += (s, e) =>
         {
@@ -5187,6 +5289,27 @@ internal sealed partial class MainForm : Form
         WireFxSlider(slVocals.Bar, v => _audioState.VocalsDb = v);
         WireFxSlider(slTreble.Bar, v => _audioState.TrebleDb = v);
         WireFxSlider(slSurround.Bar, v => _audioState.SurroundPercent = v);
+
+        chkAutoSwitch.CheckedChanged += (s, e) =>
+        {
+            if (_updatingAudioUi) return;
+            _audioState.AutoSwitchMode = chkAutoSwitch.Checked;
+            if (_audioState.AutoSwitchMode)
+            {
+                string ep = AudioDisplayControls.GetDefaultPlaybackDeviceName();
+                if (!string.IsNullOrEmpty(ep))
+                {
+                    _audioLastEndpoint = ep;
+                    bool wantSpeaker = !AudioDisplayControls.IsHeadphoneEndpoint(ep);
+                    if (_audioState.SpeakerMode != wantSpeaker)
+                    {
+                        _audioState.SpeakerMode = wantSpeaker;
+                        RefreshAudioLabels();
+                    }
+                }
+            }
+            PushAudioLive();
+        };
 
         chkSafePreamp.CheckedChanged += (s, e) =>
         {
@@ -5237,9 +5360,9 @@ internal sealed partial class MainForm : Form
         foreach (var (label, presetName) in quickModes)
         {
             string target = presetName;
-            Button qb = ModernTheme.CreateButton(label, false, S(54), S(24));
+            Button qb = ModernTheme.CreateButton(label, false, S(50), S(24));
             qb.Font = new Font("Consolas", 7F, FontStyle.Bold);
-            qb.Margin = new Padding(0, 0, S(4), 0);
+            qb.Margin = new Padding(0, 0, S(3), 0);
             qb.Click += (s, e) => SelectPresetByName(target);
             flwQuickModes.Controls.Add(qb);
         }
@@ -5271,8 +5394,7 @@ internal sealed partial class MainForm : Form
             {
                 btnNahimic.Text = targetEnable && res.Success ? "STOP NAHIMIC" : "START NAHIMIC";
                 btnNahimic.Enabled = true;
-                lblAudioStatus.Text = res.Message;
-                lblAudioStatus.ForeColor = res.Success ? cyberOk : cyberEmber;
+                RefreshAudioHealthUi(res);
             }
         };
 
@@ -5297,6 +5419,7 @@ internal sealed partial class MainForm : Form
         };
 
         SyncUiFromState();
+        RefreshAudioHealthUi();
         _tabAudio.Controls.Add(root);
     }
 

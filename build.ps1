@@ -45,6 +45,14 @@ try {
     if (Test-Path $cfg) {
         Copy-Item $cfg (Join-Path $pkgDir "msi_gf63_tuner.exe.config") -Force
     }
+    $audioCfgSrc = Join-Path $root "Configs-Audio"
+    if (Test-Path $audioCfgSrc) {
+        $audioCfgDst = Join-Path $pkgDir "Configs-Audio"
+        if (-not (Test-Path $audioCfgDst)) {
+            New-Item -ItemType Directory -Path $audioCfgDst -Force | Out-Null
+        }
+        Copy-Item (Join-Path $audioCfgSrc "*.json") $audioCfgDst -Force
+    }
     $propsXml = [xml](Get-Content (Join-Path $root "Directory.build.props"))
     $ver = ($propsXml.Project.PropertyGroup.VersionPrefix | Where-Object { $_ } | Select-Object -First 1)
     if (-not $ver) { $ver = "2.1.0" }

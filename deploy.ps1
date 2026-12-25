@@ -140,6 +140,16 @@ if (Test-Path $icoSrc) {
     Write-Host "  [OK] Installed fan.ico" -ForegroundColor Green
 }
 
+$audioCfgSrc = Join-Path $sourceBase "Configs-Audio"
+if (Test-Path $audioCfgSrc) {
+    $audioCfgDst = Join-Path $target "Configs-Audio"
+    if (-not (Test-Path $audioCfgDst)) {
+        New-Item -ItemType Directory -Path $audioCfgDst -Force | Out-Null
+    }
+    Copy-Item -Path (Join-Path $audioCfgSrc "*.json") -Destination $audioCfgDst -Force
+    Write-Host "  [OK] Installed Audio Studio chassis profiles (Configs-Audio\*.json)" -ForegroundColor Green
+}
+
 # 6. Configure ProgramData (5-profile suite and driverless WMI2 mode)
 Write-Host "[5/7] Configuring unified 5-profile performance matrix in ProgramData..." -ForegroundColor Cyan
 $profSrc = Join-Path $sourceBase "Configs-V2\MSI-Thin-GF63-12HW.xml"
