@@ -647,18 +647,19 @@
           <g>
             <rect x="606" y="316" width="226" height="52" rx="3" fill="#0d0f14" stroke="rgba(255,255,255,0.12)" stroke-width="1.1" stroke-dasharray="4,2" />
             <text x="622" y="337" fill="#9ca3af" font-family="Consolas,monospace" font-size="9" letter-spacing="1.1">06 · NVMe PC SN540</text>
-            <text x="622" y="355" fill="#5c6370" font-family="Consolas,monospace" font-size="9.5">512 GB · PCIe 3.0 x4</text>
+            <text x="622" y="355" fill="#5c6370" font-family="Consolas,monospace" font-size="9.5" id="bpNvme">512 GB · PCIe 3.0 x4</text>
           </g>
 
-          <!-- ===== 7. BATTERY PACK (3-CELL 51.3 Wh) ===== -->
+          <!-- ===== 7. BATTERY PACK (3-CELL 51.3 Wh + LIVE WATTS & ETA) ===== -->
           <g>
             <rect x="48" y="384" width="784" height="62" rx="4" fill="#0d0f14" stroke="rgba(255,255,255,0.15)" stroke-width="1.2" />
             <rect id="bpBatBar" x="54" y="390" width="0" height="50" rx="2" fill="rgba(255,0,60,0.16)" style="transition:width .4s ease" />
             <text x="70" y="410" fill="#9ca3af" font-family="Consolas,monospace" font-size="9.5" letter-spacing="1.3">07 · BATTERY PACK · 51.3 Wh 3-CELL</text>
             <text x="70" y="432" fill="#ff1e56" font-family="Consolas,monospace" font-size="11" id="tileBatHealth">Health: --</text>
+            <text x="440" y="411" text-anchor="middle" fill="#eef0f4" font-family="Consolas,monospace" font-size="14" font-weight="600" id="bpBatWatts">-- W</text>
+            <text x="440" y="431" text-anchor="middle" fill="#9ca3af" font-family="Consolas,monospace" font-size="9" letter-spacing="1" id="bpBatTxt">CELL --% AC</text>
             <text x="812" y="412" text-anchor="end" fill="#eef0f4" font-family="Consolas,monospace" font-size="22" font-weight="600" id="tileBatPct">--%</text>
             <text x="812" y="432" text-anchor="end" fill="#9ca3af" font-family="Consolas,monospace" font-size="9" id="tileBatSrc">AC</text>
-            <text x="440" y="421" text-anchor="middle" fill="rgba(255,255,255,0.28)" font-family="Consolas,monospace" font-size="9" letter-spacing="1.4" id="bpBatTxt">CELL --% AC</text>
             <rect id="barBat" x="0" y="0" width="0" height="0" opacity="0" />
           </g>
         </svg>
@@ -793,6 +794,10 @@
             <span style="font-family:var(--mono);font-size:9.5px;letter-spacing:0.1em;color:var(--muted);white-space:nowrap;">TURBO BOOST</span>
             <select class="deck-sel" id="cboBoost" style="flex:1;"></select>
           </div>
+          <div style="display:flex;align-items:center;gap:12px;margin-top:12px;">
+            <span style="font-family:var(--mono);font-size:9.5px;letter-spacing:0.1em;color:var(--muted);white-space:nowrap;">EC PROFILE&nbsp;</span>
+            <select class="deck-sel" id="cboPerf" style="flex:1;"></select>
+          </div>
         </div>
 
         <div class="panel" style="--accent:var(--crimson);padding:18px 20px;display:flex;flex-direction:column;justify-content:space-between;">
@@ -828,17 +833,23 @@
       </div>
 
       <div class="panel" style="--accent:var(--sub);padding:14px 20px;">
-        <div style="display:grid;grid-template-columns:280px 1fr;gap:28px;align-items:center;">
+        <div style="display:grid;grid-template-columns:220px 1fr 1fr 120px;gap:22px;align-items:center;">
           <label class="toggle" style="--tg-col:var(--crimson)">
             <input type="checkbox" id="chkFnSwap" />
             <span class="tg-track"><span class="tg-thumb"></span></span>
-            <span>SWAP Fn / WIN KEYS (EC)</span>
+            <span>SWAP Fn / WIN</span>
           </label>
-          <div style="display:flex;align-items:center;gap:16px;">
-            <span style="font-family:var(--mono);font-size:9.5px;letter-spacing:0.12em;color:var(--muted);white-space:nowrap;">KEY BACKLIGHT</span>
+          <div style="display:flex;align-items:center;gap:12px;">
+            <span style="font-family:var(--mono);font-size:9px;letter-spacing:0.1em;color:var(--muted);white-space:nowrap;">KB LIGHT</span>
             <input type="range" class="deck-rng" id="rngKb" min="0" max="3" step="1" value="0" style="flex:1;" />
-            <b id="kbVal" style="font-family:var(--mono);font-size:10.5px;color:#fff;min-width:34px;text-align:right;">OFF</b>
+            <b id="kbVal" style="font-family:var(--mono);font-size:10px;color:#fff;min-width:28px;text-align:right;">OFF</b>
           </div>
+          <div style="display:flex;align-items:center;gap:12px;">
+            <span style="font-family:var(--mono);font-size:9px;letter-spacing:0.1em;color:var(--muted);white-space:nowrap;">BRIGHTNESS</span>
+            <input type="range" class="deck-rng" id="rngBright" min="0" max="100" step="5" value="80" style="flex:1;" />
+            <b id="brightVal" style="font-family:var(--mono);font-size:10px;color:#fff;min-width:32px;text-align:right;">--%</b>
+          </div>
+          <button class="btn" id="btnMicMute" style="justify-content:center;">MIC: ON</button>
         </div>
       </div>
     </section>
@@ -857,6 +868,7 @@
             <button class="btn" id="btnDiagDgpu">DIAGNOSE</button>
             <button class="btn" id="btnOpenOverlay">HUD</button>
           </div>
+          <div id="diagOut" style="font-family:var(--mono);font-size:8.5px;color:var(--muted);margin-top:7px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></div>
         </div>
 
         <div class="panel" style="--accent:var(--crimson);padding:11px 14px;">
@@ -1154,6 +1166,12 @@
   document.getElementById('btnMpo').addEventListener('click', () => send('toggleMpo'));
   document.querySelectorAll('[data-cpu]').forEach(b => b.addEventListener('click', () => send('setCpuPreset', { preset: b.dataset.cpu })));
   document.getElementById('cboBoost').addEventListener('change', (e) => send('setBoostMode', { index: Number(e.target.value) }));
+  document.getElementById('cboPerf').addEventListener('change', (e) => send('setPerfMode', { index: Number(e.target.value) }));
+  document.getElementById('btnMicMute').addEventListener('click', () => send('toggleMicMute'));
+  document.getElementById('rngBright').addEventListener('input', (e) => {
+    document.getElementById('brightVal').textContent = `${e.target.value}%`;
+    send('setBrightness', { value: Number(e.target.value) });
+  });
   document.getElementById('chkFnSwap').addEventListener('change', (e) => send('setFnSwap', { enabled: e.target.checked }));
   document.getElementById('rngKb').addEventListener('input', (e) => {
     document.getElementById('kbVal').textContent = ['OFF','LOW','MID','MAX'][Number(e.target.value)] || 'OFF';
@@ -1253,6 +1271,7 @@
   window.chrome?.webview?.addEventListener('message', ({ data: s }) => {
     if (!s) return;
     if (s.type === 'toast') { showToast(s.msg); return; }
+    if (s.type === 'diag') { document.getElementById('diagOut').textContent = s.msg || ''; return; }
     if (s.type === 'update') { document.getElementById('infUpd').textContent = s.msg; return; }
     if (s.type === 'tuneResult') {
       document.getElementById('btnTuneVerify').disabled = false;
@@ -1312,7 +1331,27 @@
     document.getElementById('dieGpu').setAttribute('stroke', gCol);
     document.getElementById('pipe2').setAttribute('stroke', gCol);
     document.getElementById('bpRpm').textContent = `${s.rpm || 0} RPM`;
-    document.getElementById('bpBatTxt').textContent = `CELL ${s.batPct || 0}% ${s.onAc ? 'AC' : 'DC'}`;
+    document.getElementById('bpBatTxt').textContent = s.batEta ? `CELL ${s.batPct || 0}% ${s.onAc ? 'AC' : 'DC'} · ${s.batEta}` : `CELL ${s.batPct || 0}% ${s.onAc ? 'AC' : 'DC'}`;
+    document.getElementById('bpBatWatts').textContent = s.batWatts || '-- W';
+    if (s.nvmeText) document.getElementById('bpNvme').textContent = s.nvmeText;
+    if (Array.isArray(s.perfModes) && s.perfModes.length > 0) {
+      const cp = document.getElementById('cboPerf');
+      if (cp.options.length !== s.perfModes.length) {
+        cp.textContent = '';
+        s.perfModes.forEach((m, i) => { const o = document.createElement('option'); o.value = String(i); o.textContent = m; cp.appendChild(o); });
+      }
+      if (typeof s.perfIdx === 'number') cp.value = String(s.perfIdx);
+    }
+    if (typeof s.brightness === 'number' && s.brightness >= 0) {
+      document.getElementById('rngBright').value = String(s.brightness);
+      document.getElementById('brightVal').textContent = `${s.brightness}%`;
+    }
+    if (typeof s.keyLightMax === 'number' && s.keyLightMax > 0) {
+      document.getElementById('rngKb').max = String(s.keyLightMax);
+    }
+    const mm = document.getElementById('btnMicMute');
+    mm.textContent = s.micMuted ? 'MIC: MUTED' : 'MIC: ON';
+    mm.className = 'btn ' + (s.micMuted ? 'active-crimson' : '');
     document.getElementById('bpBatBar').setAttribute('width', String(Math.max(4, ((s.batPct || 0) / 100) * 772)));
     document.getElementById('barFan').setAttribute('width', String(Math.max(0, (Math.min(100, s.fanPct || 0) / 100) * 186)));
     document.getElementById('barFan').setAttribute('fill', s.boost ? '#e61e4d' : '#9ca3af');

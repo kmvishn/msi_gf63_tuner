@@ -302,8 +302,61 @@ internal sealed partial class MainForm
                     ToggleDeckDgpuAsync(false);
                     break;
                 case "diagDgpu":
-                    SendDeckToast(_dgpuPowerChain?.AllInD3 == true ? "All PCIe nodes in D3 Cold" : "dGPU chain active (D0)");
+                {
+                    List<string> parts = [];
+                    if (_dgpuPowerChain?.Nodes != null)
+                    {
+                        foreach (DgpuPowerNode n in _dgpuPowerChain.Nodes)
+                        {
+                            parts.Add($"{n.Label}: {n.StateText}");
+                        }
+                    }
+                    List<DgpuWakeProcess> culprits = DeviceControls.FindDiscreteGpuProcesses(GetDiscreteLuid());
+                    string msgTxt = parts.Count > 0 ? string.Join(" · ", parts) : "Chain unavailable";
+                    if (culprits.Count > 0)
+                    {
+                        List<string> names = [];
+                        foreach (DgpuWakeProcess wp in culprits) names.Add(wp.Name);
+                        msgTxt += " | Active: " + string.Join(", ", names);
+                    }
+                    else
+                    {
+                        msgTxt += " | No wake culprits";
+                    }
+                    _webDeck?.CoreWebView2?.PostWebMessageAsJson(_deckJson.Serialize(new Dictionary<string, object>
+                    {
+                        ["type"] = "diag",
+                        ["msg"] = msgTxt,
+                    }));
+                    SendDeckToast(_dgpuPowerChain?.AllInD3 == true ? "All PCIe nodes in D3 Cold" : "dGPU chain active — see diag");
                     break;
+                }
+                case "setPerfMode":
+                {
+                    int idx = ReadInt(msg, "index", 0);
+                    if (cboPerfMode != null && idx >= 0 && idx < cboPerfMode.Items.Count)
+                    {
+                        cboPerfMode.SelectedIndex = idx;
+                        ApplyConf(this, EventArgs.Empty);
+                        SendDeckToast($"EC Profile: {cboPerfMode.SelectedItem}");
+                        PushWebDeckState();
+                    }
+                    break;
+                }
+                case "toggleMicMute":
+                {
+                    DeviceToggleResult mr = MicMuteController.ToggleMute();
+                    SendDeckToast(mr.Success ? mr.Message : "Mic control unavailable");
+                    PushWebDeckState();
+                    break;
+                }
+                case "setBrightness":
+                {
+                    int pct = Math.Max(0, Math.Min(100, ReadInt(msg, "value", 80)));
+                    _ = BrightnessControls.SetBrightness(pct);
+                    PushWebDeckState();
+                    break;
+                }
                 case "gpuPin":
                 {
                     string act = msg.TryGetValue("action", out object aObj) ? aObj?.ToString() : "Global";
@@ -521,6 +574,34 @@ internal sealed partial class MainForm
                 }
             }
 
+            List<string> perfModes = [];
+            int perfIdx = cboPerfMode?.SelectedIndex ?? 0;
+            if (cboPerfMode != null)
+            {
+                foreach (object item in cboPerfMode.Items) perfModes.Add(item?.ToString() ?? "");
+            }
+
+            double? batWatts = _lastSnapshot?.BatteryWatts;
+            string batWattsText = batWatts.HasValue
+                ? $"{Math.Abs(batWatts.Value):F1} W {(batWatts.Value < 0 ? "DISCHG" : "CHG")}"
+                : (ps.PowerLineStatus == PowerLineStatus.Online ? "AC DIRECT" : "-- W");
+            string batEtaText = DisplayPowerControls.FormatRuntimeEta(ps, batWatts, _batHealth);
+
+            string nvmeText = _nvmeHealth is { Valid: true }
+                ? $"{_nvmeHealth.TempC}°C · {_nvmeHealth.WearPercent}% wear"
+                : "512 GB · PCIe 3.0 x4";
+
+            string fpsText = _lastSnapshot?.Fps.HasValue == true
+                ? $"{_lastSnapshot.Fps.Value:F0} FPS"
+                : "";
+            string coreWText = _lastSnapshot?.CpuCoresWatts.HasValue == true
+                ? $"{_lastSnapshot.CpuCoresWatts.Value:F1} W"
+                : "-- W";
+
+            bool? micMuted = MicMuteController.GetMuted();
+            int brightnessPct = BrightnessControls.GetBrightness();
+            int keyLightMax = tbKeyLight?.Maximum > 0 ? tbKeyLight.Maximum : 3;
+
             GpuPinState pin = SystemTuner.GetGpuPinStatus();
             string pinLabel = (pin.GlobalExclude && pin.PerDeviceDeny) ? "PINNED · STRICT"
                 : pin.GlobalExclude ? "PINNED · GLOBAL"
@@ -537,6 +618,16 @@ internal sealed partial class MainForm
                 ["pinStrict"] = pin.GlobalExclude && pin.PerDeviceDeny,
                 ["pinGlobal"] = pin.GlobalExclude && !pin.PerDeviceDeny,
                 ["pinCanLift"] = pin.PerDeviceDeny,
+                ["perfModes"] = perfModes,
+                ["perfIdx"] = perfIdx,
+                ["batWatts"] = batWattsText,
+                ["batEta"] = batEtaText ?? "",
+                ["nvmeText"] = nvmeText,
+                ["cpuCoreW"] = coreWText,
+                ["fpsText"] = fpsText,
+                ["micMuted"] = micMuted == true,
+                ["brightness"] = brightnessPct,
+                ["keyLightMax"] = keyLightMax,
                 ["cpuTemp"] = _lastCpuTempC,
                 ["gpuTemp"] = _lastGpuTempC,
                 ["cpuLoad"] = _cpuLoadPct,
