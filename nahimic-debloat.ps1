@@ -11,29 +11,27 @@ if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdenti
 }
 
 $ErrorActionPreference = 'Continue'
-$flagValue = "{6F396E32-BD27-5A94-7BA7-B5719039459D}"
-$nameValue = "{A4EF0EF3-CF72-AE04-2E29-FA4C9E26C584}"
+$modulesRoot = "C:\ProgramData\A-Volute\A-Volute.Nahimic\Modules"
 $backupPath = "C:\ProgramData\Sparronator9999\YAMDCC\nahimic_debloat_backup.json"
 
-$disableHkcu = @(
-    "SonicMapperGfx",
-    "SonicMapperProfile",
-    "SonicMapperConfigurator",
-    "SonicMapperShortcut",
-    "InputHook",
-    "KeyboardShortcut",
-    "CaptureShortcut",
-    "ShortcutEventSource",
-    "ShortcutManager",
-    "ActionTrigger",
-    "StreamingDashboard",
-    "ProductLauncher"
-)
-
-$disableHklm = @(
-    "BTLink",
-    "MirroringRPCServer",
-    "SonicMapperProfileRPCServer"
+# Standalone non-audio bloat & DXGI/input hook daemon DLLs only.
+# Core APO4 / RPC / ProductInfo / SharedMemory / AudioDevProps2 DLLs stay untouched.
+$bloatDllNames = @(
+    "SonicMapperGfxDaemonModule.dll",
+    "DynamicSonicMapperConfiguratorDaemonModule.dll",
+    "DynamicSMProfileDaemonModule.dll",
+    "DynamicSMShortcutsDaemonModule.dll",
+    "SonicMapperProfileRpcDynamicDaemonModule.dll",
+    "InputHookDaemonModule.dll",
+    "KeyboardShortcutDaemonModule.dll",
+    "CaptureDaemonModule.dll",
+    "ShortcutEventSourceDaemonModule.dll",
+    "ShortcutManagerDaemonModule.dll",
+    "ActionTriggerDaemonModule.dll",
+    "StreamingDashboardDaemonModule.dll",
+    "ProductLauncherDaemonModule.dll",
+    "BtLinkDaemonModule.dll",
+    "MirroringDaemonModule.dll"
 )
 
 $virtualDeviceNames = @(
@@ -42,44 +40,40 @@ $virtualDeviceNames = @(
     "Nahimic Mirroring Component"
 )
 
-function Set-NahimicModules([string]$rootPath, [string[]]$targets, [int]$newVal, [System.Collections.Generic.List[object]]$backupList) {
-    if (-not (Test-Path $rootPath)) { return }
-    Get-ChildItem $rootPath -Recurse -ErrorAction SilentlyContinue | ForEach-Object {
-        $p = Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue
-        $modName = $p.$nameValue
-        if ($modName -and ($targets -contains $modName)) {
-            $oldVal = $p.$flagValue
-            if ($null -ne $backupList) {
-                $backupList.Add([pscustomobject]@{
-                    Path = $_.PSPath
-                    Name = $modName
-                    OldValue = [int]$oldVal
-                })
-            }
-            Set-ItemProperty -Path $_.PSPath -Name $flagValue -Value $newVal -Type DWord -ErrorAction SilentlyContinue
-            Write-Host "  [$($newVal)] $modName" -ForegroundColor $(if ($newVal -eq 0) { 'Green' } else { 'Cyan' })
-        }
+function Stop-NahimicStack {
+    Stop-Service -Name NahimicService -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Milliseconds 400
+    foreach ($pn in @("Nahimic3", "NahimicSvc64", "NahimicSvc32", "NahimicAPO4Volume")) {
+        Get-Process -Name $pn -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     }
+    Start-Sleep -Milliseconds 500
 }
 
 if ($Restore) {
     Write-Host "=== RESTORING NAHIMIC DEFAULTS ===" -ForegroundColor Cyan
+    Stop-NahimicStack
+
+    Get-ChildItem -Path $modulesRoot -Recurse -Filter "*.dll.bak" -ErrorAction SilentlyContinue | ForEach-Object {
+        $orig = $_.FullName.Substring(0, $_.FullName.Length - 4)
+        Rename-Item -Path $_.FullName -NewName ([System.IO.Path]::GetFileName($orig)) -Force -ErrorAction SilentlyContinue
+        Write-Host "  [RESTORED] $($_.Name) -> $([System.IO.Path]::GetFileName($orig))" -ForegroundColor Cyan
+    }
+
     if (Test-Path $backupPath) {
         $saved = Get-Content $backupPath -Raw | ConvertFrom-Json
-        foreach ($entry in $saved.Modules) {
-            if (Test-Path $entry.Path) {
-                Set-ItemProperty -Path $entry.Path -Name $flagValue -Value ([int]$entry.OldValue) -Type DWord -ErrorAction SilentlyContinue
-                Write-Host "  [RESTORED $($entry.OldValue)] $($entry.Name)" -ForegroundColor Cyan
-            }
-        }
         foreach ($id in $saved.DisabledDeviceIds) {
             & pnputil.exe /enable-device "$id" | Out-Null
             Write-Host "  [ENABLED] $id" -ForegroundColor Cyan
         }
     } else {
-        Set-NahimicModules "HKCU:\SOFTWARE\A-Volute\Nahimic" $disableHkcu 1 $null
-        Set-NahimicModules "HKLM:\SOFTWARE\A-Volute\Nahimic" $disableHklm 1 $null
+        foreach ($friendly in $virtualDeviceNames) {
+            Get-PnpDevice -FriendlyName $friendly -ErrorAction SilentlyContinue | ForEach-Object {
+                & pnputil.exe /enable-device "$($_.InstanceId)" | Out-Null
+                Write-Host "  [ENABLED] $($_.FriendlyName)" -ForegroundColor Cyan
+            }
+        }
     }
+
     Set-Service -Name NahimicService -StartupType Automatic -ErrorAction SilentlyContinue
     Start-Service -Name NahimicService -ErrorAction SilentlyContinue
     Write-Host "Done." -ForegroundColor Green
@@ -87,17 +81,29 @@ if ($Restore) {
 }
 
 Write-Host "==========================================================" -ForegroundColor Red
-Write-Host "  NAHIMIC DEBLOAT (Keep 1462139B APO4, Strip Bloat/Hooks)" -ForegroundColor Cyan
+Write-Host "  NAHIMIC DEBLOAT (Keep 1462139B APO4, Block Bloat DLLs)" -ForegroundColor Cyan
 Write-Host "==========================================================" -ForegroundColor Red
 
-$backupModules = New-Object 'System.Collections.Generic.List[object]'
+Write-Host "[1/4] Stopping NahimicService to release daemon DLL locks..." -ForegroundColor Cyan
+Stop-NahimicStack
+
+Write-Host "[2/4] Renaming bloat & DXGI/input hook daemon DLLs -> .dll.bak..." -ForegroundColor Cyan
+$renamed = New-Object 'System.Collections.Generic.List[string]'
+Get-ChildItem -Path $modulesRoot -Recurse -File -Filter "*.dll" -ErrorAction SilentlyContinue | ForEach-Object {
+    if ($bloatDllNames -contains $_.Name) {
+        $bakName = "$($_.Name).bak"
+        try {
+            Rename-Item -Path $_.FullName -NewName $bakName -Force -ErrorAction Stop
+            $renamed.Add($_.FullName)
+            Write-Host "  [BLOCKED] $($_.FullName)" -ForegroundColor Green
+        } catch {
+            Write-Host "  [WARN] Could not rename $($_.FullName): $_" -ForegroundColor Yellow
+        }
+    }
+}
+
+Write-Host "[3/4] Disabling Nahimic virtual audio devices..." -ForegroundColor Cyan
 $disabledIds = New-Object 'System.Collections.Generic.List[string]'
-
-Write-Host "[1/4] Disabling non-audio bloat & DXGI/input hook daemons..." -ForegroundColor Cyan
-Set-NahimicModules "HKCU:\SOFTWARE\A-Volute\Nahimic" $disableHkcu 0 $backupModules
-Set-NahimicModules "HKLM:\SOFTWARE\A-Volute\Nahimic" $disableHklm 0 $backupModules
-
-Write-Host "[2/4] Disabling Nahimic virtual audio devices..." -ForegroundColor Cyan
 foreach ($friendly in $virtualDeviceNames) {
     $devs = Get-PnpDevice -FriendlyName $friendly -ErrorAction SilentlyContinue
     foreach ($d in $devs) {
@@ -109,28 +115,34 @@ foreach ($friendly in $virtualDeviceNames) {
     }
 }
 
+# Save/update backup JSON for -Restore
 $backupDir = [System.IO.Path]::GetDirectoryName($backupPath)
 if (-not (Test-Path $backupDir)) { New-Item -ItemType Directory -Path $backupDir -Force | Out-Null }
-if (-not (Test-Path $backupPath)) {
-    [pscustomobject]@{
-        Timestamp = (Get-Date).ToString("o")
-        Modules = $backupModules
-        DisabledDeviceIds = $disabledIds
-    } | ConvertTo-Json -Depth 4 | Set-Content -Path $backupPath -Encoding UTF8
-    Write-Host "  [OK] Backup saved to $backupPath" -ForegroundColor DarkGray
+$existingDisabledIds = @()
+if (Test-Path $backupPath) {
+    try {
+        $old = Get-Content $backupPath -Raw | ConvertFrom-Json
+        if ($old.DisabledDeviceIds) { $existingDisabledIds = @($old.DisabledDeviceIds) }
+    } catch {}
 }
+$allDisabledIds = @($existingDisabledIds + $disabledIds | Sort-Object -Unique)
+[pscustomobject]@{
+    Timestamp = (Get-Date).ToString("o")
+    RenamedDlls = $renamed
+    DisabledDeviceIds = $allDisabledIds
+} | ConvertTo-Json -Depth 4 | Set-Content -Path $backupPath -Encoding UTF8
+Write-Host "  [OK] Backup updated: $backupPath ($($renamed.Count) DLLs blocked)" -ForegroundColor DarkGray
 
-Write-Host "[3/4] Bypassing Equalizer APO (avoid double-DSP / -3 dB cut)..." -ForegroundColor Cyan
+# Ensure Equalizer APO remains bypassed
 $eqFile = "C:\Program Files\EqualizerAPO\config\msi_gf63_tuner_eq.txt"
 if (Test-Path (Split-Path $eqFile)) {
     Set-Content -Path $eqFile -Value "# Bypassed (using debloated NahimicAPO4)" -Encoding ASCII
-    Write-Host "  [OK] Equalizer APO bypassed." -ForegroundColor Green
 }
 
-Write-Host "[4/4] Re-enabling NahimicService (core APO4 DSP)..." -ForegroundColor Cyan
+Write-Host "[4/4] Starting NahimicService (core APO4 DSP)..." -ForegroundColor Cyan
 Set-Service -Name NahimicService -StartupType Automatic -ErrorAction SilentlyContinue
-Restart-Service -Name NahimicService -Force -ErrorAction SilentlyContinue
-Start-Sleep -Seconds 2
+Start-Service -Name NahimicService -ErrorAction SilentlyContinue
+Start-Sleep -Seconds 3
 $svc = Get-Service -Name NahimicService -ErrorAction SilentlyContinue
 Write-Host "  [OK] NahimicService: $($svc.Status) ($($svc.StartType))" -ForegroundColor Green
-Write-Host "Done! Reboot recommended once to fully unload disabled virtual drivers." -ForegroundColor Green
+Write-Host "Done! Reboot recommended once to finish unloading virtual drivers & MPO OFF." -ForegroundColor Green
