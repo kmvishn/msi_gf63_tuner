@@ -404,18 +404,10 @@ Click or scroll to select your MSI laptop's fan mode.
 Fan mode description:
 {0}</value>
   </data>
-  <data name="dlgAutoUpdate" xml:space="preserve">
-    <value>Would you like msi_gf63_tuner to check for updates automatically?
-
-You can check for new releases anytime from GitHub.</value>
-  </data>
   <data name="ttLogLevel" xml:space="preserve">
     <value>Click to change the log level of the msi_gf63_tuner service.
 It is recommended to leave this on Info or lower (unless helping a developer with debugging),
 since Debug can produce quite a lot of output.</value>
-  </data>
-  <data name="ttUpdate" xml:space="preserve">
-    <value>Click to open the latest msi_gf63_tuner release page on GitHub.</value>
   </data>
   <data name="dlgAdvanced" xml:space="preserve">
     <value>WARNING:
@@ -433,11 +425,6 @@ NOTE: these settings should be left on the default value unless you know what yo
   </data>
   <data name="dlgSvcUninstalled" xml:space="preserve">
     <value>The msi_gf63_tuner service was uninstalled sucessfully.</value>
-  </data>
-  <data name="dlgRegConfWarn" xml:space="preserve">
-    <value>RegConfs are deprecated and will be removed in a future release.
-All MSI laptops should no longer need RegConfs.
-Update to a msi_gf63_tuner-provided config to remove this warning.</value>
   </data>
   <data name="dlgLoadConfFail" xml:space="preserve">
     <value>Failed to load msi_gf63_tuner config!

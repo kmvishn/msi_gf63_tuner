@@ -63,32 +63,11 @@ public sealed class CommonConfig
     public LogLevel LogLevel { get; set; } = LogLevel.Debug;
 
     /// <summary>
-    /// Should the WMI2 backend be used to apply fan settings on modern MSI laptops?
-    /// Defaults to true for MSI GF63 (MS-16R7) driverless operation.
-    /// </summary>
-    [XmlElement]
-    public bool UseWMI2 { get; set; } = true;
-
-    /// <summary>
     /// <see langword="true"/> to disable Full Blast when exiting
     /// the MSI GF63 Tuner app, otherwise <see langword="false"/>.
     /// </summary>
     [XmlElement]
     public bool DisableFBOnExit { get; set; } = true;
-
-    /// <summary>
-    /// <see langword="true"/> if we've already asked to enable
-    /// auto-updating, otherwise <see langword="false"/>.
-    /// </summary>
-    [XmlElement]
-    public bool AutoUpdateAsked { get; set; }
-
-    /// <summary>
-    /// <see langword="true"/> if update checks should include
-    /// to pre-releases, otherwise <see langword="false"/>.
-    /// </summary>
-    [XmlElement]
-    public bool PreRelease { get; set; }
 
     /// <summary>
     /// Selected screen corner for the live sensor overlay.
@@ -142,17 +121,6 @@ public sealed class CommonConfig
         cfg.Save();
     }
 
-    public static bool GetUseWMI()
-    {
-        return Load().UseWMI2;
-    }
-    public static void SetUseWMI(bool val)
-    {
-        CommonConfig cfg = Load();
-        cfg.UseWMI2 = val;
-        cfg.Save();
-    }
-
     public static bool GetDisableFBOnExit()
     {
         return Load().DisableFBOnExit;
@@ -161,28 +129,6 @@ public sealed class CommonConfig
     {
         CommonConfig cfg = Load();
         cfg.DisableFBOnExit = val;
-        cfg.Save();
-    }
-
-    public static bool GetAutoUpdateAsked()
-    {
-        return Load().AutoUpdateAsked;
-    }
-    public static void SetAutoUpdateAsked(bool val)
-    {
-        CommonConfig cfg = Load();
-        cfg.AutoUpdateAsked = val;
-        cfg.Save();
-    }
-
-    public static bool GetPreRelease()
-    {
-        return Load().PreRelease;
-    }
-    public static void SetPreRelease(bool val)
-    {
-        CommonConfig cfg = Load();
-        cfg.PreRelease = val;
         cfg.Save();
     }
 

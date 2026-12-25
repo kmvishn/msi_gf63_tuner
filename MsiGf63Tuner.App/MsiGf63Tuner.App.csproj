@@ -10,12 +10,6 @@
         <UseWindowsForms>true</UseWindowsForms>
     </PropertyGroup>
     <ItemGroup>
-        <EmbeddedResource Remove="MainForm.resx" />
-    </ItemGroup>
-    <ItemGroup>
-        <None Include="MainForm.resx" />
-    </ItemGroup>
-    <ItemGroup>
         <Reference Include="System.Management" />
         <Reference Include="System.ServiceProcess" />
     </ItemGroup>
@@ -24,7 +18,6 @@
     </ItemGroup>
     <ItemGroup>
         <ProjectReference Include="..\MsiGf63Tuner.Common\MsiGf63Tuner.Common.csproj" />
-        <ProjectReference Include="..\MsiGf63Tuner.ECAccess\MsiGf63Tuner.ECAccess.csproj" />
         <ProjectReference Include="..\MsiGf63Tuner.IPC\MsiGf63Tuner.IPC.csproj" />
     </ItemGroup>
     <ItemGroup>

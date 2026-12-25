@@ -151,12 +151,6 @@
           "System.Resources.Extensions": "[9.0.0, )"
         }
       },
-      "msigf63tuner.ecaccess": {
-        "type": "Project",
-        "dependencies": {
-          "System.Resources.Extensions": "[9.0.0, )"
-        }
-      },
       "msigf63tuner.ipc": {
         "type": "Project",
         "dependencies": {

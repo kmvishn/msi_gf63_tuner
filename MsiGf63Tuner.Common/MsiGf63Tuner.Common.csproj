@@ -5,16 +5,6 @@
         <Title>MSI GF63 Tuner common code library</Title>
     </PropertyGroup>
     <ItemGroup>
-        <EmbeddedResource Remove="Dialogs\CrashDialog.resx"/>
-        <EmbeddedResource Remove="Dialogs\ProgressDialog.resx"/>
-        <EmbeddedResource Remove="Dialogs\TextInputDialog.resx"/>
-    </ItemGroup>
-    <ItemGroup>
-        <None Include="Dialogs\CrashDialog.resx"/>
-        <None Include="Dialogs\ProgressDialog.resx"/>
-        <None Include="Dialogs\TextInputDialog.resx"/>
-    </ItemGroup>
-    <ItemGroup>
         <Reference Include="System.ServiceProcess"/>
         <Reference Include="System.Windows.Forms"/>
         <!-- needed by UI\Theme.cs (Color, Pen, SolidBrush, Rectangle) -->
