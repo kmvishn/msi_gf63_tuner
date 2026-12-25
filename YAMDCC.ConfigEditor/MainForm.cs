@@ -189,6 +189,7 @@ internal sealed partial class MainForm : Form
 
     // --- Animated fan turbine widget (FAN MATRIX tab) ---
     private BufferedPanel _fanAnimPanel;
+    private SegmentedLedBar _fanDutyLedBar;
     private Label _lblFanAnimRpm, _lblFanAnimMeta;
     private Timer _tmrFanAnim;
     private float _fanBladeAngle, _visualFanRpm;
@@ -1287,8 +1288,24 @@ internal sealed partial class MainForm : Form
         if (chkFullBlast != null)
         {
             chkFullBlast.AutoSize = true;
-            chkFullBlast.Text = "⚡ COOLER BOOST (100% FAN)";
-            chkFullBlast.Font = new Font("Consolas", 8.8F, FontStyle.Bold);
+            chkFullBlast.Text = "COOLER BOOST";
+            chkFullBlast.Font = new Font("Consolas", 8.2F, FontStyle.Bold);
+            ttMain.SetToolTip(chkFullBlast, "Override EC fan curve and lock cooling turbine to 100% max RPM.");
+        }
+
+        // Populate footer slot 0 with a subtle sci-fi status rail since Cooler Boost now lives beside the RPM turbine
+        if (btnApply?.Parent?.Parent is TableLayoutPanel tblFooter)
+        {
+            Label footerRail = new()
+            {
+                Text = "// MS-16R7  •  EC LINK: ONLINE  •  CTRL+ALT+G: GAMING MODE",
+                AutoSize = true,
+                Anchor = AnchorStyles.Left,
+                Font = new Font("Consolas", 7.8F, FontStyle.Bold),
+                ForeColor = Color.FromArgb(0x78, 0x64, 0x70),
+                Margin = new Padding((int)Math.Round(14 * uiScale), 0, 0, 0),
+            };
+            tblFooter.Controls.Add(footerRail, 0, 0);
         }
 
         // Replace native top tab bar with the sci-fi left Command Rail
@@ -1389,16 +1406,17 @@ internal sealed partial class MainForm : Form
             Margin = new Padding(0),
             BackColor = ModernTheme.BackgroundDeep,
         };
+        fanLayout.Paint += (s, e) => ModernTheme.DrawDotGrid(e.Graphics, fanLayout.ClientRectangle, S(24));
         fanLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        fanLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, S(52)));
+        fanLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, S(58)));
         fanLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
 
         // Top Card: Profile selector bar
         BufferedPanel profCard = CreateCardShell(
             ModernTheme.MsiRed,
             scale,
-            new Padding(S(12), S(6), S(12), S(6)),
-            new Padding(0, 0, 0, S(6)));
+            new Padding(S(14), S(6), S(14), S(6)),
+            new Padding(0, 0, 0, S(10)));
         profCard.Dock = DockStyle.Fill;
 
         TableLayoutPanel profBar = new()
@@ -1418,12 +1436,12 @@ internal sealed partial class MainForm : Form
 
         Label lblProf = new()
         {
-            Text = "FAN PROFILE",
+            Text = "02 // FAN PROFILE",
             AutoSize = true,
             Anchor = AnchorStyles.Left,
-            Font = new Font("Segoe UI", 8.5F, FontStyle.Bold),
+            Font = new Font("Consolas", 8.6F, FontStyle.Bold),
             ForeColor = ModernTheme.MsiRed,
-            Margin = new Padding(0, 0, S(10), 0),
+            Margin = new Padding(0, 0, S(12), 0),
         };
 
         cboProfSel.Anchor = AnchorStyles.Left;
@@ -1487,14 +1505,14 @@ internal sealed partial class MainForm : Form
             BackColor = ModernTheme.BackgroundDeep,
         };
         bottomSplit.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        bottomSplit.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(186)));
+        bottomSplit.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(228)));
         bottomSplit.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
 
         BufferedPanel curveCard = CreateCardShell(
             ModernTheme.MsiRed,
             scale,
-            new Padding(S(8), S(8), S(8), S(8)),
-            new Padding(0, 0, S(6), 0));
+            new Padding(S(10), S(10), S(10), S(10)),
+            new Padding(0, 0, S(10), 0));
         curveCard.Dock = DockStyle.Fill;
 
         tblCurve.Dock = DockStyle.Fill;
@@ -1505,7 +1523,7 @@ internal sealed partial class MainForm : Form
         BufferedPanel turbineCard = CreateCardShell(
             ModernTheme.MsiRed,
             scale,
-            new Padding(S(10), S(8), S(10), S(8)),
+            new Padding(S(12), S(10), S(12), S(12)),
             new Padding(0));
         turbineCard.Dock = DockStyle.Fill;
 
@@ -1513,7 +1531,7 @@ internal sealed partial class MainForm : Form
         {
             Dock = DockStyle.Fill,
             ColumnCount = 1,
-            RowCount = 3,
+            RowCount = 4,
             Padding = new Padding(0),
             Margin = new Padding(0),
             BackColor = Color.Transparent,
@@ -1521,13 +1539,14 @@ internal sealed partial class MainForm : Form
         turbineGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
         turbineGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, S(26)));
         turbineGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
-        turbineGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, S(60)));
+        turbineGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, S(74)));
+        turbineGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, S(62)));
 
         Label turbineTitle = new()
         {
-            Text = "TURBINE DRIVE",
+            Text = "TURBINE DRIVE // RPM",
             Dock = DockStyle.Fill,
-            Font = new Font("Segoe UI", 8.2F, FontStyle.Bold),
+            Font = new Font("Consolas", 8.0F, FontStyle.Bold),
             ForeColor = ModernTheme.MsiRed,
             TextAlign = ContentAlignment.MiddleLeft,
         };
@@ -1545,20 +1564,29 @@ internal sealed partial class MainForm : Form
         {
             Dock = DockStyle.Fill,
             ColumnCount = 1,
-            RowCount = 2,
+            RowCount = 3,
             Padding = new Padding(0),
             Margin = new Padding(0),
             BackColor = Color.Transparent,
         };
         turbineFooter.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        turbineFooter.RowStyles.Add(new RowStyle(SizeType.Absolute, S(30)));
-        turbineFooter.RowStyles.Add(new RowStyle(SizeType.Absolute, S(30)));
+        turbineFooter.RowStyles.Add(new RowStyle(SizeType.Absolute, S(14)));
+        turbineFooter.RowStyles.Add(new RowStyle(SizeType.Absolute, S(34)));
+        turbineFooter.RowStyles.Add(new RowStyle(SizeType.Absolute, S(24)));
+
+        _fanDutyLedBar = new SegmentedLedBar
+        {
+            Dock = DockStyle.Fill,
+            Segments = 14,
+            Value = Math.Min(1f, _fanSpeedPct / 100f),
+            Margin = new Padding(S(4), S(2), S(4), S(4)),
+        };
 
         _lblFanAnimRpm = new Label
         {
             Text = "-- RPM",
             Dock = DockStyle.Fill,
-            Font = new Font("Consolas", 11F, FontStyle.Bold),
+            Font = new Font("Consolas", 13F, FontStyle.Bold),
             ForeColor = ModernTheme.TextPrimary,
             TextAlign = ContentAlignment.MiddleCenter,
         };
@@ -1566,16 +1594,50 @@ internal sealed partial class MainForm : Form
         {
             Text = "0% • AUTO",
             Dock = DockStyle.Fill,
-            Font = new Font("Consolas", 8.5F, FontStyle.Bold),
+            Font = new Font("Consolas", 8.2F, FontStyle.Bold),
             ForeColor = ModernTheme.TextMuted,
             TextAlign = ContentAlignment.MiddleCenter,
         };
-        turbineFooter.Controls.Add(_lblFanAnimRpm, 0, 0);
-        turbineFooter.Controls.Add(_lblFanAnimMeta, 0, 1);
+        turbineFooter.Controls.Add(_fanDutyLedBar, 0, 0);
+        turbineFooter.Controls.Add(_lblFanAnimRpm, 0, 1);
+        turbineFooter.Controls.Add(_lblFanAnimMeta, 0, 2);
+
+        // Dedicated Manual Override box directly under the RPM meter hosting Cooler Boost pill toggle
+        Panel boostZone = new()
+        {
+            Dock = DockStyle.Fill,
+            BackColor = Color.FromArgb(0x13, 0x0C, 0x12),
+            Margin = new Padding(0, S(6), 0, 0),
+            Padding = new Padding(S(8), S(6), S(8), S(6)),
+        };
+        boostZone.Paint += (s, e) =>
+        {
+            using Pen bp = new(Color.FromArgb(0x48, 0x18, 0x26), 1f);
+            e.Graphics.DrawRectangle(bp, 0, 0, boostZone.Width - 1, boostZone.Height - 1);
+            using Pen tp = new(ModernTheme.MsiRed, 1.8f);
+            e.Graphics.DrawLine(tp, 0, 0, boostZone.Width / 3, 0);
+        };
+        Label lblOverride = new()
+        {
+            Text = "MANUAL OVERRIDE",
+            Dock = DockStyle.Top,
+            Height = S(16),
+            Font = new Font("Consolas", 6.8F, FontStyle.Bold),
+            ForeColor = ModernTheme.TextMuted,
+            TextAlign = ContentAlignment.MiddleCenter,
+        };
+        chkFullBlast.Dock = DockStyle.Fill;
+        chkFullBlast.BackColor = Color.FromArgb(0x13, 0x0C, 0x12);
+        chkFullBlast.Margin = new Padding(0);
+        chkFullBlast.Text = "COOLER BOOST";
+        chkFullBlast.Font = new Font("Consolas", 8.0F, FontStyle.Bold);
+        boostZone.Controls.Add(chkFullBlast);
+        boostZone.Controls.Add(lblOverride);
 
         turbineGrid.Controls.Add(turbineTitle, 0, 0);
         turbineGrid.Controls.Add(_fanAnimPanel, 0, 1);
         turbineGrid.Controls.Add(turbineFooter, 0, 2);
+        turbineGrid.Controls.Add(boostZone, 0, 3);
         turbineCard.Controls.Add(turbineGrid);
         bottomSplit.Controls.Add(turbineCard, 1, 0);
 
@@ -3087,6 +3149,7 @@ internal sealed partial class MainForm : Form
             string mode = chkFullBlast.Checked ? "BOOST" : "AUTO";
             string metaText = $"{effective}% • {mode}";
             if (_lblFanAnimMeta.Text != metaText) _lblFanAnimMeta.Text = metaText;
+            if (_fanDutyLedBar != null) _fanDutyLedBar.Value = Math.Max(0f, Math.Min(1f, _fanSpeedPct / 100f));
             _lblFanAnimMeta.ForeColor = chkFullBlast.Checked ? ModernTheme.MsiRed : ModernTheme.TextMuted;
         }
 
@@ -3474,6 +3537,7 @@ internal sealed partial class MainForm : Form
             Margin = new Padding(0),
             BackColor = cyberVoid,
         };
+        mainLayout.Paint += (s, e) => ModernTheme.DrawDotGrid(e.Graphics, mainLayout.ClientRectangle, S(24));
         mainLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 55F));
         mainLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 45F));
         mainLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
@@ -3515,12 +3579,12 @@ internal sealed partial class MainForm : Form
 
         void AddLeftModule(BufferedPanel module, bool isLast)
         {
-            module.Margin = new Padding(0, 0, 0, isLast ? 0 : S(5));
+            module.Margin = new Padding(0, 0, 0, isLast ? 0 : S(10));
             if (needsScroll)
             {
                 module.Dock = DockStyle.Top;
                 module.Height = scrollCardHeight;
-                leftStack.RowStyles.Add(new RowStyle(SizeType.Absolute, scrollCardHeight + (isLast ? 0 : S(5))));
+                leftStack.RowStyles.Add(new RowStyle(SizeType.Absolute, scrollCardHeight + (isLast ? 0 : S(10))));
             }
             else
             {
@@ -3710,8 +3774,8 @@ internal sealed partial class MainForm : Form
             BackColor = cyberVoid,
         };
         rightGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        rightGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, S(132))); // FAN + RAM + BATTERY tiles
-        rightGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, S(96)));  // NETWORK TELEMETRY + SPARKLINE + PING
+        rightGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, S(156))); // FAN + RAM + BATTERY tiles
+        rightGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, S(112))); // NETWORK TELEMETRY + SPARKLINE + PING
         rightGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));    // FPS GRAPH
 
         TableLayoutPanel tileRow = new()
@@ -3720,7 +3784,7 @@ internal sealed partial class MainForm : Form
             ColumnCount = 3,
             RowCount = 1,
             Padding = new Padding(0),
-            Margin = new Padding(0, 0, 0, S(5)),
+            Margin = new Padding(0, 0, 0, S(10)),
             BackColor = Color.Transparent,
         };
         tileRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.34F));
@@ -3767,7 +3831,12 @@ internal sealed partial class MainForm : Form
             lblFanSpdC,
             lblRPM1,
             _fanBoostLabel,
-            new Padding(0, 0, S(4), 0));
+            new Padding(0, 0, S(8), 0));
+        fanTile.Cursor = Cursors.Hand;
+        ttMain.SetToolTip(fanTile, "Click to open Fan Matrix & Cooler Boost override.");
+        void JumpToFan(object s, EventArgs e) { if (TabFanControl != null) tcMain.SelectedTab = TabFanControl; }
+        fanTile.Click += JumpToFan;
+        if (_fanGaugePanel != null) _fanGaugePanel.Click += JumpToFan;
         tileRow.Controls.Add(fanTile, 0, 0);
 
         // TILE 2: MEMORY / RAM (circular % gauge)
@@ -3801,7 +3870,7 @@ internal sealed partial class MainForm : Form
             null,
             lblRamUsed,
             ramSubLabel,
-            new Padding(0, 0, S(4), 0));
+            new Padding(0, 0, S(8), 0));
         tileRow.Controls.Add(ramTile, 1, 0);
 
         // TILE 3: BATTERY (circular charge % gauge)
@@ -4587,6 +4656,7 @@ internal sealed partial class MainForm : Form
         mainLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
         mainLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 39F));
         mainLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 61F));
+        mainLayout.Paint += (s, e) => ModernTheme.DrawDotGrid(e.Graphics, mainLayout.ClientRectangle, S(24));
 
         TableLayoutPanel topRow = new()
         {
@@ -4810,21 +4880,6 @@ internal sealed partial class MainForm : Form
         // =====================================================================
         // CARD 3: SYSTEM POWER, DISPLAY REFRESH, HYBRID CPU & MPO
         // =====================================================================
-        TableLayoutPanel powerGrid = new()
-        {
-            ColumnCount = 2,
-            RowCount = 5,
-            Padding = new Padding(0),
-            Margin = new Padding(0),
-            BackColor = Color.Transparent,
-        };
-        powerGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(215)));
-        powerGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        for (int r = 0; r < 5; r++)
-        {
-            powerGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 20F));
-        }
-
         Label MakePowerCaption(string txt) => new()
         {
             Text = txt,
@@ -5259,28 +5314,102 @@ internal sealed partial class MainForm : Form
         flwSuite.Controls.Add(btnRules);
         flwSuite.Controls.Add(btnHealth);
 
-        Label lblCpuCaption = MakePowerCaption("Hybrid CPU (EPP / Boost):");
+        Label lblCpuCaption = MakePowerCaption("HYBRID CPU (EPP / BOOST)");
+        lblCpuCaption.Font = new Font("Consolas", 7.6F, FontStyle.Bold);
+        lblCpuCaption.ForeColor = Color.FromArgb(0xFF, 0x9F, 0x1C);
         ttMain.SetToolTip(lblCpuCaption,
             "Controls Windows / Intel Speed Shift settings for the active AC or DC power slot.\n" +
             "Works independently of your Fan Profile & MSI EC mode (instant, zero reboot).\n" +
             "• EPP (0–100): Energy Performance Preference (0 = max speed, 100 = max efficiency)\n" +
             "• Boost: controls whether i5-12500H Turbo Boost is allowed to engage.");
-        powerGrid.Controls.Add(MakePowerCaption("Global Performance Profile:"), 0, 0);
-        powerGrid.Controls.Add(cboPerfMode, 1, 0);
-        powerGrid.Controls.Add(MakePowerCaption("Display Refresh Rate:"), 0, 1);
-        powerGrid.Controls.Add(flwHz, 1, 1);
-        powerGrid.Controls.Add(lblCpuCaption, 0, 2);
-        powerGrid.Controls.Add(flwCpu, 1, 2);
-        powerGrid.Controls.Add(MakePowerCaption("Display Compositor (MPO):"), 0, 3);
-        powerGrid.Controls.Add(flwMpo, 1, 3);
-        powerGrid.Controls.Add(MakePowerCaption("Gaming Suite (Macro):"), 0, 4);
-        powerGrid.Controls.Add(flwSuite, 1, 4);
+
+        Label MakeSectionTag(string txt, Color col) => new()
+        {
+            Text = txt,
+            Font = new Font("Consolas", 7.6F, FontStyle.Bold),
+            ForeColor = col,
+            Dock = DockStyle.Fill,
+            TextAlign = ContentAlignment.BottomLeft,
+            Margin = new Padding(0, 0, 0, S(3)),
+        };
+
+        // Balanced 2-column cockpit deck inside 03 // SYSTEM POWER & GAMING DECK
+        TableLayoutPanel deckSplit = new()
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 2,
+            RowCount = 1,
+            Padding = new Padding(0),
+            Margin = new Padding(0),
+            BackColor = Color.Transparent,
+        };
+        deckSplit.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 48F));
+        deckSplit.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 52F));
+        deckSplit.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+
+        TableLayoutPanel leftCol = new()
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 6,
+            Padding = new Padding(0, 0, S(18), 0),
+            Margin = new Padding(0),
+            BackColor = Color.Transparent,
+        };
+        leftCol.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        leftCol.RowStyles.Add(new RowStyle(SizeType.Percent, 14F));
+        leftCol.RowStyles.Add(new RowStyle(SizeType.Percent, 19F));
+        leftCol.RowStyles.Add(new RowStyle(SizeType.Percent, 14F));
+        leftCol.RowStyles.Add(new RowStyle(SizeType.Percent, 20F));
+        leftCol.RowStyles.Add(new RowStyle(SizeType.Percent, 14F));
+        leftCol.RowStyles.Add(new RowStyle(SizeType.Percent, 19F));
+
+        leftCol.Controls.Add(MakeSectionTag("GLOBAL PERFORMANCE PROFILE", ModernTheme.CyberEmber), 0, 0);
+        cboPerfMode.Width = S(260);
+        leftCol.Controls.Add(cboPerfMode, 0, 1);
+        leftCol.Controls.Add(MakeSectionTag("DISPLAY REFRESH RATE", Color.FromArgb(0x3E, 0xE6, 0xA0)), 0, 2);
+        leftCol.Controls.Add(flwHz, 0, 3);
+        leftCol.Controls.Add(MakeSectionTag("DISPLAY COMPOSITOR (MPO)", ModernTheme.TextMuted), 0, 4);
+        leftCol.Controls.Add(flwMpo, 0, 5);
+
+        TableLayoutPanel rightCol = new()
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 4,
+            Padding = new Padding(S(20), 0, 0, 0),
+            Margin = new Padding(0),
+            BackColor = Color.Transparent,
+        };
+        rightCol.Paint += (s, e) =>
+        {
+            using Pen div = new(Color.FromArgb(0x32, 0x16, 0x22), 1f);
+            e.Graphics.DrawLine(div, 0, S(8), 0, rightCol.Height - S(8));
+        };
+        rightCol.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        rightCol.RowStyles.Add(new RowStyle(SizeType.Percent, 18F));
+        rightCol.RowStyles.Add(new RowStyle(SizeType.Percent, 32F));
+        rightCol.RowStyles.Add(new RowStyle(SizeType.Percent, 18F));
+        rightCol.RowStyles.Add(new RowStyle(SizeType.Percent, 32F));
+
+        flwCpu.WrapContents = true;
+        flwSuite.WrapContents = true;
+        lblCpuCaption.TextAlign = ContentAlignment.BottomLeft;
+        lblCpuCaption.Margin = new Padding(0, 0, 0, S(3));
+
+        rightCol.Controls.Add(lblCpuCaption, 0, 0);
+        rightCol.Controls.Add(flwCpu, 0, 1);
+        rightCol.Controls.Add(MakeSectionTag("GAMING SUITE MACRO // CTRL+ALT+G", ModernTheme.MsiRed), 0, 2);
+        rightCol.Controls.Add(flwSuite, 0, 3);
+
+        deckSplit.Controls.Add(leftCol, 0, 0);
+        deckSplit.Controls.Add(rightCol, 1, 0);
 
         ModernTheme.CyberPanel powerCard = ModernTheme.CreateCyberCard(
             "03 // SYSTEM POWER & GAMING DECK",
             "EC profile • 60/144 Hz • P/E-core EPP & Boost • MPO • Gaming Mode & Health",
             ModernTheme.CyberEmber,
-            powerGrid,
+            deckSplit,
             cardPad);
         powerCard.Dock = DockStyle.Fill;
         powerCard.Margin = new Padding(0);
