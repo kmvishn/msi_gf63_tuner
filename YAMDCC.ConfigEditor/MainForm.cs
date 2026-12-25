@@ -90,6 +90,7 @@ internal sealed partial class MainForm : Form
     private static readonly Pen s_netTxLinePen = new(Color.FromArgb(0xFF, 0x8A, 0x5C), 1.4f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
     private static readonly SolidBrush s_netRxFillBrush = new(Color.FromArgb(36, 0x00, 0xE5, 0xFF));
     private GpuDeviceState _dgpuState;
+    private DgpuPowerChainState _dgpuPowerChain;
     private bool _ecoModeActive;
     private List<DgpuWakeProcess> _dgpuWakeProcs = [];
     private bool _devRefreshInFlight, _devToggleInFlight, _netEventsHooked, _pingInFlight;
@@ -3008,10 +3009,13 @@ internal sealed partial class MainForm : Form
         // Slow poll (2s): Harvest and kick off next background sensor snapshot
         UpdateSensorsFromBackground();
         TriggerBackgroundSensorRead();
-        if (tcMain.SelectedTab == TabMonitoring &&
-            (DateTime.UtcNow - _lastDevRefreshUtc).TotalSeconds >= 10)
+        if (tcMain.SelectedTab == TabMonitoring)
         {
-            RefreshDeviceControlsAsync();
+            UpdateDgpuPowerChainFast();
+            if ((DateTime.UtcNow - _lastDevRefreshUtc).TotalSeconds >= 10)
+            {
+                RefreshDeviceControlsAsync();
+            }
         }
     }
 
@@ -5462,6 +5466,22 @@ internal sealed partial class MainForm : Form
     private string GetDiscreteLuid() =>
         Sensors?.Adapters?.FirstOrDefault(a => a.Discrete)?.Luid ?? "";
 
+    private void UpdateDgpuPowerChainFast()
+    {
+        if (_devToggleInFlight || _dgpuState is null || !_dgpuState.Found || IsDisposed)
+        {
+            return;
+        }
+        DgpuPowerChainState next = DeviceControls.QueryDgpuPowerChain(_dgpuState.InstanceId);
+        bool prevD3 = _dgpuPowerChain?.AllInD3 ?? false;
+        bool prevD0 = _dgpuPowerChain?.AnyD0 ?? false;
+        _dgpuPowerChain = next;
+        if (next.AllInD3 != prevD3 || next.AnyD0 != prevD0)
+        {
+            ApplyDeviceControlsUi();
+        }
+    }
+
     private async void RefreshDeviceControlsAsync(bool force = false)
     {
         if (_devRefreshInFlight || _devToggleInFlight || IsDisposed)
@@ -5484,10 +5504,13 @@ internal sealed partial class MainForm : Form
             {
                 GpuDeviceState gpu = DeviceControls.QueryDiscreteGpu(knownIds);
                 bool eco = DeviceControls.IsEcoModeActive();
+                DgpuPowerChainState chain = gpu.Found
+                    ? DeviceControls.QueryDgpuPowerChain(gpu.InstanceId)
+                    : null;
                 List<DgpuWakeProcess> wake = gpu.Found && gpu.IsEnabled && !string.IsNullOrEmpty(dgpuLuid)
                     ? DeviceControls.FindDiscreteGpuProcesses(dgpuLuid)
                     : [];
-                return (gpu, eco, wake);
+                return (gpu, eco, chain, wake);
             });
             if (IsDisposed)
             {
@@ -5496,6 +5519,7 @@ internal sealed partial class MainForm : Form
 
             _dgpuState = res.gpu;
             _ecoModeActive = res.eco;
+            _dgpuPowerChain = res.chain;
             _dgpuWakeProcs = res.wake;
             ApplyDeviceControlsUi();
         }
@@ -5521,7 +5545,8 @@ internal sealed partial class MainForm : Form
 
         Color colMuted = Color.FromArgb(0x88, 0x70, 0x7A);
         Color colOk = Color.FromArgb(0x3E, 0xE6, 0xA0);
-        Color colWarn = Color.FromArgb(0xFF, 0xA8, 0x3A);
+        Color colWhiteLed = Color.FromArgb(0xE8, 0xEE, 0xF5);
+        Color colWarn = Color.FromArgb(0xFF, 0x7A, 0x2A);
 
         if (Sensors is not null)
         {
@@ -5542,10 +5567,20 @@ internal sealed partial class MainForm : Form
             return;
         }
 
+        bool allInD3 = _dgpuPowerChain?.AllInD3 ?? false;
+        string chainTip = _dgpuPowerChain?.FormatTooltip() ?? "";
+        string chainBlock = string.IsNullOrEmpty(chainTip) ? "" : $"\n\n{chainTip}";
+
         string wakeTip = _dgpuWakeProcs.Count > 0
             ? "\n\nHolding dGPU awake:\n" + string.Join("\n",
                 _dgpuWakeProcs.Select(p => $"• {p.Name} (PID {p.Pid}, {p.MemoryMB:F0} MB)"))
-            : "\n\nNo user apps holding dGPU (ready for D3cold / white LED).";
+            : "\n\nNo user apps holding dGPU.";
+
+        string statusTip = $"{chainTip}{(string.IsNullOrEmpty(chainTip) ? "" : "\n")}{wakeTip.TrimStart('\r', '\n')}";
+        if (_lblDevCtrlMsg is not null)
+        {
+            ttMain.SetToolTip(_lblDevCtrlMsg, statusTip);
+        }
 
         if (_ecoModeActive)
         {
@@ -5558,17 +5593,21 @@ internal sealed partial class MainForm : Form
                 Color.FromArgb(0x52, 0xF2, 0xB0),
                 Color.FromArgb(0x10, 0x33, 0x26));
             ttMain.SetToolTip(_btnDgpuToggle,
-                $"dGPU is LOCKED to sleep (apps pinned to Iris Xe, polling paused).\nClick to unlock {_dgpuState.ShortName} and restore app GPU preferences.{wakeTip}");
+                $"dGPU is LOCKED to sleep (apps pinned to Iris Xe, polling paused).\nClick to unlock {_dgpuState.ShortName} and restore app GPU preferences.{chainBlock}{wakeTip}");
 
             if (!_devToggleInFlight)
             {
                 if (_dgpuWakeProcs.Count > 0)
                 {
-                    SetDevCtrlStatus($"CLOSE {_dgpuWakeProcs[0].Name}", colWarn);
+                    SetDevCtrlStatus($"● CLOSE {_dgpuWakeProcs[0].Name}", colWarn);
+                }
+                else if (allInD3)
+                {
+                    SetDevCtrlStatus("● LOCKED • D3", colOk);
                 }
                 else
                 {
-                    SetDevCtrlStatus("LOCKED • D3", colOk);
+                    SetDevCtrlStatus("● LOCKED • D0", colWarn);
                 }
             }
         }
@@ -5584,11 +5623,11 @@ internal sealed partial class MainForm : Form
                 Color.FromArgb(0xFF, 0xC6, 0x6E),
                 Color.FromArgb(0x2E, 0x23, 0x0F));
             ttMain.SetToolTip(_btnDgpuToggle,
-                $"{_dgpuState.Name} driver is disabled (Code 22 / D3hot).\nClick to re-enable the driver & lock apps to Iris Xe for true D3cold (white LED).");
+                $"{_dgpuState.Name} driver is disabled (Code 22 / D3hot).\nClick to re-enable the driver & lock apps to Iris Xe for true D3cold (white LED).{chainBlock}");
             SyncDisabledDgpuLabels();
             if (!_devToggleInFlight)
             {
-                SetDevCtrlStatus("DRIVER OFF", colWarn);
+                SetDevCtrlStatus("● D3 HOT", colWarn);
             }
         }
         else
@@ -5602,17 +5641,21 @@ internal sealed partial class MainForm : Form
                 Color.FromArgb(0xFF, 0x6E, 0x8A),
                 Color.FromArgb(0x36, 0x10, 0x1C));
             ttMain.SetToolTip(_btnDgpuToggle,
-                $"Click to pin dGPU apps to Iris Xe & pause tuner polling so {_dgpuState.ShortName} sleeps in D3cold (white LED).{wakeTip}");
+                $"Click to pin dGPU apps to Iris Xe & pause tuner polling so {_dgpuState.ShortName} sleeps in D3cold (white LED).{chainBlock}{wakeTip}");
 
             if (!_devToggleInFlight)
             {
                 if (_dgpuWakeProcs.Count > 0)
                 {
-                    SetDevCtrlStatus($"AWAKE: {_dgpuWakeProcs[0].Name}", colWarn);
+                    SetDevCtrlStatus($"● AWAKE: {_dgpuWakeProcs[0].Name}", colWarn);
+                }
+                else if (allInD3)
+                {
+                    SetDevCtrlStatus("● D3 COLD", colWhiteLed);
                 }
                 else
                 {
-                    SetDevCtrlStatus("ASLEEP", colMuted);
+                    SetDevCtrlStatus("● D0 ON", colWarn);
                 }
             }
         }

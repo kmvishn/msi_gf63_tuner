@@ -24,6 +24,7 @@ using System.Linq;
 using System.Management;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
@@ -66,6 +67,46 @@ internal sealed class DgpuWakeProcess
     public string Name { get; set; } = "";
     public string ExePath { get; set; } = "";
     public double MemoryMB { get; set; }
+}
+
+internal sealed class DgpuPowerNode
+{
+    public string Label { get; set; } = "";
+    public int PowerState { get; set; } // 1=D0, 2=D1, 3=D2, 4=D3, 0=Unknown
+
+    public string StateText => PowerState switch
+    {
+        1 => "D0 (ON)",
+        2 => "D1",
+        3 => "D2",
+        >= 4 => "D3 (SLEEP)",
+        _ => "?",
+    };
+}
+
+internal sealed class DgpuPowerChainState
+{
+    public List<DgpuPowerNode> Nodes { get; } = [];
+    public bool AllInD3 => Nodes.Count > 0 && Nodes.All(n => n.PowerState >= 4);
+    public bool AnyD0 => Nodes.Any(n => n.PowerState == 1);
+
+    public string FormatTooltip()
+    {
+        if (Nodes.Count == 0)
+        {
+            return "";
+        }
+        StringBuilder sb = new();
+        sb.AppendLine("PCIe Power Chain (zero-wake):");
+        // Print root port first (e.g. PEG10 -> Upstream -> Downstream -> Arc A370M)
+        for (int i = Nodes.Count - 1; i >= 0; i--)
+        {
+            DgpuPowerNode n = Nodes[i];
+            sb.Append("• ").Append(n.Label).Append(": ").Append(n.StateText);
+            if (i > 0) sb.AppendLine();
+        }
+        return sb.ToString();
+    }
 }
 
 /// <summary>
@@ -247,6 +288,144 @@ internal static class DeviceControls
 
     private static readonly Regex GpuPrefRegex = new(@"GpuPreference=\d+", RegexOptions.Compiled | RegexOptions.IgnoreCase);
     private static readonly Regex ProcMemNameRegex = new(@"^pid_(\d+)_(luid_0x[0-9a-fA-F]+_0x[0-9a-fA-F]+)", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+    #region CfgMgr32 zero-wake power-state interop
+    [StructLayout(LayoutKind.Sequential)]
+    private struct DEVPROPKEY
+    {
+        public Guid fmtid;
+        public uint pid;
+    }
+
+    private static readonly DEVPROPKEY DevPkeyPowerData = new()
+    {
+        fmtid = new Guid("A45C254E-DF1C-4EFD-8020-67D146A850E0"),
+        pid = 32,
+    };
+
+    private static readonly DEVPROPKEY DevPkeyParent = new()
+    {
+        fmtid = new Guid("4340A6C5-93FA-4706-972C-7B648008A5A7"),
+        pid = 8,
+    };
+
+    private static readonly DEVPROPKEY DevPkeyFriendlyName = new()
+    {
+        fmtid = new Guid("A45C254E-DF1C-4EFD-8020-67D146A850E0"),
+        pid = 14,
+    };
+
+    private static readonly DEVPROPKEY DevPkeyDeviceDesc = new()
+    {
+        fmtid = new Guid("A45C254E-DF1C-4EFD-8020-67D146A850E0"),
+        pid = 2,
+    };
+
+    private const uint CmLocateDevNodeNormal = 0x00000000;
+    private const int CrSuccess = 0;
+
+    [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)]
+    private static extern int CM_Locate_DevNodeW(out uint pdnDevInst, string pDeviceID, uint ulFlags);
+
+    [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)]
+    private static extern int CM_Get_DevNode_PropertyW(
+        uint dnDevInst,
+        ref DEVPROPKEY PropertyKey,
+        out uint PropertyType,
+        byte[] PropertyBuffer,
+        ref uint PropertyBufferSize,
+        uint ulFlags);
+
+    /// <summary>
+    /// Reads the cached kernel PCIe D-state chain from the dGPU up to its CPU
+    /// root port (e.g. Arc A370M -&gt; 4FA4 -&gt; 4FA1 -&gt; PEG10) via cfgmgr32.
+    /// Zero WMI, &lt;0.2 ms, never wakes the GPU.
+    /// </summary>
+    public static DgpuPowerChainState QueryDgpuPowerChain(string gpuInstanceId)
+    {
+        DgpuPowerChainState chain = new();
+        if (string.IsNullOrWhiteSpace(gpuInstanceId))
+        {
+            return chain;
+        }
+
+        string currentId = gpuInstanceId;
+        for (int hop = 0; hop < 4 && !string.IsNullOrWhiteSpace(currentId) &&
+            currentId.StartsWith(@"PCI\", StringComparison.OrdinalIgnoreCase); hop++)
+        {
+            if (CM_Locate_DevNodeW(out uint devInst, currentId, CmLocateDevNodeNormal) != CrSuccess)
+            {
+                break;
+            }
+
+            int pstate = ReadDevNodePowerState(devInst);
+            string desc = ReadDevNodeString(devInst, DevPkeyFriendlyName);
+            if (string.IsNullOrWhiteSpace(desc))
+            {
+                desc = ReadDevNodeString(devInst, DevPkeyDeviceDesc);
+            }
+
+            Match dm = PciDevRegex.Match(currentId);
+            string devHex = dm.Success ? dm.Groups[1].Value : "";
+            string label = FormatNodeLabel(desc, devHex, hop);
+
+            chain.Nodes.Add(new DgpuPowerNode
+            {
+                Label = label,
+                PowerState = pstate,
+            });
+
+            currentId = ReadDevNodeString(devInst, DevPkeyParent);
+        }
+
+        return chain;
+    }
+
+    private static int ReadDevNodePowerState(uint devInst)
+    {
+        DEVPROPKEY key = DevPkeyPowerData;
+        uint size = 64;
+        byte[] buf = new byte[size];
+        if (CM_Get_DevNode_PropertyW(devInst, ref key, out _, buf, ref size, 0) != CrSuccess || size < 8)
+        {
+            return 0;
+        }
+        return (int)BitConverter.ToUInt32(buf, 4);
+    }
+
+    private static string ReadDevNodeString(uint devInst, DEVPROPKEY key)
+    {
+        uint size = 512;
+        byte[] buf = new byte[size];
+        if (CM_Get_DevNode_PropertyW(devInst, ref key, out _, buf, ref size, 0) != CrSuccess || size < 2)
+        {
+            return "";
+        }
+        int len = (int)Math.Min(size, (uint)buf.Length);
+        return Encoding.Unicode.GetString(buf, 0, len).TrimEnd('\0');
+    }
+
+    private static string FormatNodeLabel(string desc, string devHex, int hop)
+    {
+        if (hop == 0)
+        {
+            return FormatShortGpuName(desc);
+        }
+        if (desc.IndexOf("PEG10", StringComparison.OrdinalIgnoreCase) >= 0)
+        {
+            return string.IsNullOrEmpty(devHex) ? "PEG10" : $"PEG10 ({devHex})";
+        }
+        if (desc.IndexOf("Upstream", StringComparison.OrdinalIgnoreCase) >= 0)
+        {
+            return string.IsNullOrEmpty(devHex) ? "Upstream" : $"Upstream ({devHex})";
+        }
+        if (desc.IndexOf("Downstream", StringComparison.OrdinalIgnoreCase) >= 0)
+        {
+            return string.IsNullOrEmpty(devHex) ? "Downstream" : $"Downstream ({devHex})";
+        }
+        return string.IsNullOrEmpty(devHex) ? desc : $"{desc} ({devHex})";
+    }
+    #endregion
 
     private static readonly Regex PciDevRegex = new(@"DEV_([0-9A-Fa-f]{4})", RegexOptions.Compiled);
     private static readonly string[] KnownDiscreteDevIds = ["5693"]; // Intel Arc A370M
