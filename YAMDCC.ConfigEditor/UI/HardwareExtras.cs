@@ -60,6 +60,23 @@ internal sealed class UpdateCheckResult
 /// </summary>
 internal sealed class DynamicTrayIconRenderer : IDisposable
 {
+    private static readonly SolidBrush _bgBrush = new(Color.FromArgb(248, 0x09, 0x0A, 0x0D));
+    private static readonly Font _digitFont = new("Tahoma", 18.5f, FontStyle.Bold, GraphicsUnit.Pixel);
+    private static readonly StringFormat _digitFmt = new(StringFormat.GenericTypographic)
+    {
+        Alignment = StringAlignment.Center,
+        LineAlignment = StringAlignment.Center,
+        FormatFlags = StringFormatFlags.NoWrap,
+    };
+    private static readonly GraphicsPath _pillPath = CreateRoundedRect(new RectangleF(0.5f, 1.5f, 31f, 29f), 4f);
+    private static readonly GraphicsPath _barPath = CreateRoundedRect(new RectangleF(5f, 25.5f, 22f, 3f), 1.5f);
+    private static readonly RectangleF _digitRect = new(1f, 2.5f, 30f, 22f);
+
+    private Bitmap _bmp;
+    private Graphics _gfx;
+    private SolidBrush _fgBrush = new(Color.FromArgb(0xC8, 0xD0, 0xDC));
+    private SolidBrush _barBrush = new(Color.FromArgb(0xC8, 0xD0, 0xDC));
+    private Pen _rimPen = new(Color.FromArgb(135, 0xC8, 0xD0, 0xDC), 1.2f);
     private IntPtr _lastHandle = IntPtr.Zero;
     private Icon _lastIcon;
     private int _lastTemp = -999;
@@ -84,7 +101,7 @@ internal sealed class DynamicTrayIconRenderer : IDisposable
             return _lastIcon;
         }
 
-        // Unified Precision Industrial MSI palette (matches Command Deck v5.4 — zero green)
+        // Unified Precision Industrial MSI palette (matches Command Deck — zero green)
         Color digitColor = clamped <= 0
             ? Color.FromArgb(0xC8, 0xD0, 0xDC)
             : clamped < 50
@@ -97,45 +114,33 @@ internal sealed class DynamicTrayIconRenderer : IDisposable
 
         Color barCol = statusDotColor != Color.Empty ? statusDotColor : digitColor;
 
-        // Render straight at 32x32 (Windows downscales cleanly to 24x24 / 16x16 with matte technical backing)
-        using Bitmap bmp = new(32, 32);
-        using (Graphics g = Graphics.FromImage(bmp))
+        // Reuse 32x32 surface + cached GDI+ objects (zero per-temp-change heap/GDI churn)
+        if (_bmp is null)
         {
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-            g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-            g.Clear(Color.Transparent);
-
-            // Matte obsidian technical badge (sharp 4px radius matches Command Deck cards)
-            using GraphicsPath pill = CreateRoundedRect(new RectangleF(0.5f, 1.5f, 31f, 29f), 4f);
-            using (SolidBrush bg = new(Color.FromArgb(248, 0x09, 0x0A, 0x0D)))
-            {
-                g.FillPath(bg, pill);
-            }
-            using (Pen rim = new(Color.FromArgb(135, digitColor), 1.2f))
-            {
-                g.DrawPath(rim, pill);
-            }
-
-            // Crisp Tahoma Bold digits — no stretching or heavy outline blur
-            string text = clamped > 0 ? clamped.ToString(CultureInfo.InvariantCulture) : "--";
-            using Font font = new("Tahoma", 18.5f, FontStyle.Bold, GraphicsUnit.Pixel);
-            using StringFormat sf = new(StringFormat.GenericTypographic)
-            {
-                Alignment = StringAlignment.Center,
-                LineAlignment = StringAlignment.Center,
-                FormatFlags = StringFormatFlags.NoWrap,
-            };
-            using SolidBrush fg = new(digitColor);
-            g.DrawString(text, font, fg, new RectangleF(1f, 2.5f, 30f, 22f), sf);
-
-            // Crisp bottom status bar (dGPU D0 orange / D3 cool / Gaming crimson)
-            using SolidBrush barFill = new(barCol);
-            using GraphicsPath barPath = CreateRoundedRect(new RectangleF(5f, 25.5f, 22f, 3f), 1.5f);
-            g.FillPath(barFill, barPath);
+            _bmp = new Bitmap(32, 32);
+            _gfx = Graphics.FromImage(_bmp);
+            _gfx.SmoothingMode = SmoothingMode.AntiAlias;
+            _gfx.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            _gfx.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
         }
 
-        IntPtr newHandle = bmp.GetHicon();
+        _gfx.Clear(Color.Transparent);
+
+        // Matte obsidian technical badge (sharp 4px radius matches Command Deck cards)
+        _gfx.FillPath(_bgBrush, _pillPath);
+        _rimPen.Color = Color.FromArgb(135, digitColor);
+        _gfx.DrawPath(_rimPen, _pillPath);
+
+        // Crisp Tahoma Bold digits — no stretching or heavy outline blur
+        string text = clamped > 0 ? clamped.ToString(CultureInfo.InvariantCulture) : "--";
+        _fgBrush.Color = digitColor;
+        _gfx.DrawString(text, _digitFont, _fgBrush, _digitRect, _digitFmt);
+
+        // Crisp bottom status bar (dGPU D0 orange / D3 cool / Gaming crimson)
+        _barBrush.Color = barCol;
+        _gfx.FillPath(_barBrush, _barPath);
+
+        IntPtr newHandle = _bmp.GetHicon();
         Icon newIcon = Icon.FromHandle(newHandle);
 
         if (_lastHandle != IntPtr.Zero)
@@ -173,6 +178,13 @@ internal sealed class DynamicTrayIconRenderer : IDisposable
             _lastHandle = IntPtr.Zero;
             _lastIcon = null;
         }
+        _gfx?.Dispose();
+        _gfx = null;
+        _bmp?.Dispose();
+        _bmp = null;
+        _fgBrush?.Dispose();
+        _barBrush?.Dispose();
+        _rimPen?.Dispose();
     }
 }
 

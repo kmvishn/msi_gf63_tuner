@@ -564,6 +564,8 @@ internal sealed partial class MainForm : Form
         }
         _tmrFanAnim?.Stop();
         _tmrFanAnim?.Dispose();
+        _tmrBlueprintAnim?.Stop();
+        _tmrBlueprintAnim?.Dispose();
         _fanShroudCache?.Dispose();
         _fanShroudCache = null;
         _fpsAreaBrush?.Dispose();
@@ -590,6 +592,7 @@ internal sealed partial class MainForm : Form
         tmrPoll.Stop();
         tmrSlowPoll.Stop();
         _tmrFanAnim?.Stop();
+        _tmrBlueprintAnim?.Stop();
         Sensors?.Dispose();
         IPCClient.Stop();
         Program.StopEmbeddedService();
@@ -650,8 +653,16 @@ internal sealed partial class MainForm : Form
                         string rpmStr = lblRPM1 != null && !string.IsNullOrEmpty(lblRPM1.Text) && lblRPM1.Text != "0 RPM"
                             ? $" • {lblRPM1.Text}"
                             : "";
-                        if (lblHeaderCpu != null) { lblHeaderCpu.Text = $"CPU {cpuTemp}°C{rpmStr}"; lblHeaderCpu.Invalidate(); }
-                        if (lblHeaderGpu != null) { lblHeaderGpu.Text = $"GPU {shownGpuTemp}°C"; lblHeaderGpu.Invalidate(); }
+                        if (lblHeaderCpu != null)
+                        {
+                            string hdrCpu = $"CPU {cpuTemp}°C{rpmStr}";
+                            if (lblHeaderCpu.Text != hdrCpu) { lblHeaderCpu.Text = hdrCpu; lblHeaderCpu.Invalidate(); }
+                        }
+                        if (lblHeaderGpu != null)
+                        {
+                            string hdrGpu = $"GPU {shownGpuTemp}°C";
+                            if (lblHeaderGpu.Text != hdrGpu) { lblHeaderGpu.Text = hdrGpu; lblHeaderGpu.Invalidate(); }
+                        }
                         if (notifyIcon != null)
                         {
                             string tip = $"MSI GF63 Tuner: CPU {cpuTemp}°C | GPU {shownGpuTemp}°C";
@@ -2822,42 +2833,58 @@ internal sealed partial class MainForm : Form
         }
 
         MonitorWasVisible = true;
+        // Skip hidden legacy WinForms gauge/tooltip/label repaints when native blueprint covers TabMonitoring
+        bool blueprintCovering = _blueprintView is not null && !_blueprintView.IsDisposed && _blueprintView.Visible;
 
         // --- CPU metrics ---
         int cpuPct = (int)Math.Round(Math.Max(0, Math.Min(100, s.CpuLoadPercent)));
-        UpdateLabelIfChanged(lblCpuLoad, ref _prevCpuLoad, $"{cpuPct}%");
+        if (!blueprintCovering) UpdateLabelIfChanged(lblCpuLoad, ref _prevCpuLoad, $"{cpuPct}%");
         if (_cpuLoadPct != cpuPct)
         {
             _cpuLoadPct = cpuPct;
-            _cpuGaugePanel?.Invalidate();
+            if (!blueprintCovering) _cpuGaugePanel?.Invalidate();
         }
         UpdateLabelIfChanged(lblCpuClock, ref _prevCpuClock, s.CpuMHz > 0 ? $"{s.CpuMHz:F0} MHz" : "--");
         UpdateLabelIfChanged(lblCpuPkgW, ref _prevCpuPkgW, FormatWatts(s.CpuPackageWatts));
-        UpdateLabelIfChanged(lblCpuCoreW, ref _prevCpuCoreW, FormatWatts(s.CpuCoresWatts));
+        if (!blueprintCovering) UpdateLabelIfChanged(lblCpuCoreW, ref _prevCpuCoreW, FormatWatts(s.CpuCoresWatts));
 
         // Memory (usage % gauge + GB + battery)
         int ramPct = s.RamTotalMB > 0
             ? (int)Math.Round(Math.Max(0, Math.Min(100, s.RamUsedMB * 100.0 / s.RamTotalMB)))
             : 0;
-        UpdateLabelIfChanged(_ramLoadLabel, ref _prevRamPct, s.RamTotalMB > 0 ? $"{ramPct}%" : "--");
-        if (_ramLoadPct != ramPct)
+        if (!blueprintCovering)
+        {
+            UpdateLabelIfChanged(_ramLoadLabel, ref _prevRamPct, s.RamTotalMB > 0 ? $"{ramPct}%" : "--");
+            if (_ramLoadPct != ramPct)
+            {
+                _ramLoadPct = ramPct;
+                _ramGaugePanel?.Invalidate();
+            }
+            UpdateLabelIfChanged(lblRamUsed, ref _prevRamUsed,
+                s.RamTotalMB > 0 ? $"{s.RamUsedMB / 1024:F1} / {s.RamTotalMB / 1024:F1} GB" : "--");
+        }
+        else
         {
             _ramLoadPct = ramPct;
-            _ramGaugePanel?.Invalidate();
         }
-        UpdateLabelIfChanged(lblRamUsed, ref _prevRamUsed,
-            s.RamTotalMB > 0 ? $"{s.RamUsedMB / 1024:F1} / {s.RamTotalMB / 1024:F1} GB" : "--");
 
         // Battery charge % gauge + draw + power state
         PowerStatus ps = SystemInformation.PowerStatus;
         bool hasBat = (ps.BatteryChargeStatus & BatteryChargeStatus.NoSystemBattery) == 0 &&
             ps.BatteryLifePercent is >= 0f and <= 1f;
         int batPct = hasBat ? (int)Math.Round(ps.BatteryLifePercent * 100f) : 0;
-        UpdateLabelIfChanged(_batLoadLabel, ref _prevBatPct, hasBat ? $"{batPct}%" : "--");
-        if (_batLoadPct != batPct)
+        if (!blueprintCovering)
+        {
+            UpdateLabelIfChanged(_batLoadLabel, ref _prevBatPct, hasBat ? $"{batPct}%" : "--");
+            if (_batLoadPct != batPct)
+            {
+                _batLoadPct = batPct;
+                _batGaugePanel?.Invalidate();
+            }
+        }
+        else
         {
             _batLoadPct = batPct;
-            _batGaugePanel?.Invalidate();
         }
         if ((DateTime.UtcNow - _lastBatHealthUtc).TotalSeconds >= 60)
         {
@@ -2868,77 +2895,80 @@ internal sealed partial class MainForm : Form
                 _lblHwBatHealth.Text = FormatBatteryHealthBadge(_batHealth);
             }
         }
-        string eta = DisplayPowerControls.FormatRuntimeEta(ps, s.BatteryWatts, _batHealth);
-        string batState = !hasBat ? "NO BATT"
-            : (ps.BatteryChargeStatus & BatteryChargeStatus.Charging) != 0 ? "CHARGING"
-            : ps.PowerLineStatus == PowerLineStatus.Online ? "AC ONLINE"
-            : !string.IsNullOrEmpty(eta) ? $"ON BATT • {eta}" : "ON BATT";
-        UpdateLabelIfChanged(_batStateLabel, ref _prevBatState, batState);
-        if (_batHealth is { Valid: true } && _batStateLabel is not null)
+        if (!blueprintCovering)
         {
-            string hTip = FormatBatteryHealthBadge(_batHealth);
-            if (!string.IsNullOrEmpty(eta)) hTip += $"\nEst. runtime: {eta}";
-            ttMain.SetToolTip(_batStateLabel, hTip);
-        }
-        UpdateLabelIfChanged(lblSysPower, ref _prevSysPower,
-            s.BatteryWatts.HasValue ? $"{s.BatteryWatts.Value:F1} W"
-            : (hasBat && ps.PowerLineStatus == PowerLineStatus.Online ? "on AC" : "--"));
+            string eta = DisplayPowerControls.FormatRuntimeEta(ps, s.BatteryWatts, _batHealth);
+            string batState = !hasBat ? "NO BATT"
+                : (ps.BatteryChargeStatus & BatteryChargeStatus.Charging) != 0 ? "CHARGING"
+                : ps.PowerLineStatus == PowerLineStatus.Online ? "AC ONLINE"
+                : !string.IsNullOrEmpty(eta) ? $"ON BATT • {eta}" : "ON BATT";
+            UpdateLabelIfChanged(_batStateLabel, ref _prevBatState, batState);
+            if (_batHealth is { Valid: true } && _batStateLabel is not null)
+            {
+                string hTip = FormatBatteryHealthBadge(_batHealth);
+                if (!string.IsNullOrEmpty(eta)) hTip += $"\nEst. runtime: {eta}";
+                ttMain.SetToolTip(_batStateLabel, hTip);
+            }
+            UpdateLabelIfChanged(lblSysPower, ref _prevSysPower,
+                s.BatteryWatts.HasValue ? $"{s.BatteryWatts.Value:F1} W"
+                : (hasBat && ps.PowerLineStatus == PowerLineStatus.Online ? "on AC" : "--"));
 
-        // FPS + 1% Low + sparkline history
-        int fpsSample = s.Fps.HasValue && s.Fps.Value > 0 ? (int)Math.Round(s.Fps.Value) : 0;
-        int fps1Low = s.Fps1Low.HasValue && s.Fps1Low.Value > 0 ? (int)Math.Round(s.Fps1Low.Value) : 0;
-        if (fpsSample > 0 || _fpsHistory.Exists(v => v > 0))
-        {
-            _fpsHistory.Add(fpsSample);
-            if (_fpsHistory.Count > MaxFpsHistory)
+            // FPS + 1% Low + sparkline history
+            int fpsSample = s.Fps.HasValue && s.Fps.Value > 0 ? (int)Math.Round(s.Fps.Value) : 0;
+            int fps1Low = s.Fps1Low.HasValue && s.Fps1Low.Value > 0 ? (int)Math.Round(s.Fps1Low.Value) : 0;
+            if (fpsSample > 0 || _fpsHistory.Exists(v => v > 0))
             {
-                _fpsHistory.RemoveAt(0);
+                _fpsHistory.Add(fpsSample);
+                if (_fpsHistory.Count > MaxFpsHistory)
+                {
+                    _fpsHistory.RemoveAt(0);
+                }
+                int peak = 0;
+                for (int i = 0; i < _fpsHistory.Count; i++)
+                {
+                    if (_fpsHistory[i] > peak) peak = _fpsHistory[i];
+                }
+                if (_fpsPeakLabel != null)
+                {
+                    GpuReading dgpu = s.Gpus?.FirstOrDefault(a => a.Discrete);
+                    var bn = BottleneckAnalyzer.Classify(
+                        fpsSample,
+                        s.CpuLoadPercent,
+                        dgpu?.LoadPercent,
+                        dgpu?.VramUsedMB,
+                        dgpu?.VramTotalMB,
+                        _lastCpuTempC,
+                        _lastGpuTempC);
+                    string bnTag = string.IsNullOrEmpty(bn.Tag) ? string.Empty : $" • {bn.Tag}";
+                    string lowPart = fps1Low > 0 ? $" • 1% {fps1Low}" : string.Empty;
+                    _fpsPeakLabel.Text = fpsSample > 0
+                        ? $"{fpsSample} FPS{lowPart} • PK {peak}{bnTag}"
+                        : (s.EtwFpsActive ? $"STANDBY • PK {peak}" : "ETW UNAVAIL");
+                    _fpsPeakLabel.ForeColor = fpsSample > 0
+                        ? (bn.Tag is "THERM" or "VRAM!" ? bn.Color : Color.FromArgb(0xFF, 0x2E, 0x5B))
+                        : (s.EtwFpsActive ? Color.FromArgb(0x88, 0x70, 0x7A) : Color.FromArgb(0xFF, 0x4D, 0x2A));
+                }
+                _fpsGraphPanel?.Invalidate();
             }
-            int peak = 0;
-            for (int i = 0; i < _fpsHistory.Count; i++)
+            else if (_fpsPeakLabel != null)
             {
-                if (_fpsHistory[i] > peak) peak = _fpsHistory[i];
+                _fpsPeakLabel.Text = s.EtwFpsActive ? "STANDBY • ETW ON" : "ETW UNAVAIL";
+                _fpsPeakLabel.ForeColor = s.EtwFpsActive
+                    ? Color.FromArgb(0x88, 0x70, 0x7A)
+                    : Color.FromArgb(0xFF, 0x4D, 0x2A);
             }
-            if (_fpsPeakLabel != null)
-            {
-                GpuReading dgpu = s.Gpus?.FirstOrDefault(a => a.Discrete);
-                var bn = BottleneckAnalyzer.Classify(
-                    fpsSample,
-                    s.CpuLoadPercent,
-                    dgpu?.LoadPercent,
-                    dgpu?.VramUsedMB,
-                    dgpu?.VramTotalMB,
-                    _lastCpuTempC,
-                    _lastGpuTempC);
-                string bnTag = string.IsNullOrEmpty(bn.Tag) ? string.Empty : $" • {bn.Tag}";
-                string lowPart = fps1Low > 0 ? $" • 1% {fps1Low}" : string.Empty;
-                _fpsPeakLabel.Text = fpsSample > 0
-                    ? $"{fpsSample} FPS{lowPart} • PK {peak}{bnTag}"
-                    : (s.EtwFpsActive ? $"STANDBY • PK {peak}" : "ETW UNAVAIL");
-                _fpsPeakLabel.ForeColor = fpsSample > 0
-                    ? (bn.Tag is "THERM" or "VRAM!" ? bn.Color : Color.FromArgb(0xFF, 0x2E, 0x5B))
-                    : (s.EtwFpsActive ? Color.FromArgb(0x88, 0x70, 0x7A) : Color.FromArgb(0xFF, 0x4D, 0x2A));
-            }
-            _fpsGraphPanel?.Invalidate();
-        }
-        else if (_fpsPeakLabel != null)
-        {
-            _fpsPeakLabel.Text = s.EtwFpsActive ? "STANDBY • ETW ON" : "ETW UNAVAIL";
-            _fpsPeakLabel.ForeColor = s.EtwFpsActive
-                ? Color.FromArgb(0x88, 0x70, 0x7A)
-                : Color.FromArgb(0xFF, 0x4D, 0x2A);
-        }
 
-        // Sensor sources tooltip attached to FPS header
-        string sensorTip = "Sources: Windows counters" +
-            (s.LevelZeroActive ? " + Intel Level Zero" : "") +
-            (s.IgclActive ? " + Intel IGCL" : "") +
-            (s.EtwFpsActive ? " + ETW Present (FPS)" : " (ETW inactive)") +
-            " (no kernel driver)";
-        if (_prevSensorTip != sensorTip && _fpsPeakLabel != null)
-        {
-            _prevSensorTip = sensorTip;
-            ttMain.SetToolTip(_fpsPeakLabel, sensorTip);
+            // Sensor sources tooltip attached to FPS header
+            string sensorTip = "Sources: Windows counters" +
+                (s.LevelZeroActive ? " + Intel Level Zero" : "") +
+                (s.IgclActive ? " + Intel IGCL" : "") +
+                (s.EtwFpsActive ? " + ETW Present (FPS)" : " (ETW inactive)") +
+                " (no kernel driver)";
+            if (_prevSensorTip != sensorTip && _fpsPeakLabel != null)
+            {
+                _prevSensorTip = sensorTip;
+                ttMain.SetToolTip(_fpsPeakLabel, sensorTip);
+            }
         }
 
         // CPU Temperature
@@ -2947,8 +2977,8 @@ internal sealed partial class MainForm : Form
             UpdateLabelIfChanged(lblTempC, ref _prevCpuTemp, $"{s.CpuTempC.Value:F0}°C");
         }
 
-        // --- Per-GPU metrics with diffing ---
-        foreach (GpuReading g in s.Gpus)
+        // --- Per-GPU metrics with diffing (skip hidden legacy panels when blueprint covers TabMonitoring) ---
+        if (!blueprintCovering) foreach (GpuReading g in s.Gpus)
         {
             if (!GpuLabels.TryGetValue(g.Luid, out var l))
             {
