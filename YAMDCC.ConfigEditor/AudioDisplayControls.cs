@@ -24,15 +24,58 @@ using System.Linq;
 using System.ServiceProcess;
 using System.Text;
 using System.Threading.Tasks;
+using YAMDCC.Common;
 
 namespace YAMDCC.ConfigEditor;
 
 internal sealed class EqPreset
 {
     public string Name { get; set; } = "";
-    public double[] GainsDb { get; set; } = [];
-    public double PreampDb { get; set; }
+    public double[] GainsDb { get; set; } = new double[10];
+    public double VolumeBoostDb { get; set; }
+    public double BassDb { get; set; }
+    public double VocalsDb { get; set; }
+    public double TrebleDb { get; set; }
+    public int SurroundPercent { get; set; }
     public override string ToString() => Name;
+}
+
+internal sealed class AudioStudioState
+{
+    public string PresetName { get; set; } = "Music • Dynamic";
+    public double VolumeBoostDb { get; set; }
+    public double BassDb { get; set; }
+    public double VocalsDb { get; set; }
+    public double TrebleDb { get; set; }
+    public int SurroundPercent { get; set; }
+    public bool SafePreamp { get; set; } = true;
+    public double[] EqBands { get; set; } = new double[10];
+
+    public AudioStudioState Clone() => new()
+    {
+        PresetName = PresetName,
+        VolumeBoostDb = VolumeBoostDb,
+        BassDb = BassDb,
+        VocalsDb = VocalsDb,
+        TrebleDb = TrebleDb,
+        SurroundPercent = SurroundPercent,
+        SafePreamp = SafePreamp,
+        EqBands = (double[])EqBands.Clone(),
+    };
+
+    public void ApplyPreset(EqPreset preset)
+    {
+        PresetName = preset.Name;
+        VolumeBoostDb = preset.VolumeBoostDb;
+        BassDb = preset.BassDb;
+        VocalsDb = preset.VocalsDb;
+        TrebleDb = preset.TrebleDb;
+        SurroundPercent = preset.SurroundPercent;
+        for (int i = 0; i < 10 && i < preset.GainsDb.Length; i++)
+        {
+            EqBands[i] = preset.GainsDb[i];
+        }
+    }
 }
 
 internal sealed class NahimicStatus
@@ -43,27 +86,29 @@ internal sealed class NahimicStatus
 }
 
 /// <summary>
-/// Manages Equalizer APO speaker EQ presets (replicated directly from the
-/// MSI GF63 Thin 12HW Nahimic 10-band curves), Nahimic service control, and
-/// Windows 11 DWM Multi-Plane Overlay (MPO) toggling.
+/// Full Nahimic-style Audio Studio backend powered by Equalizer APO (~0.2% CPU,
+/// zero DXGI hook), plus Nahimic service control and Win11 MPO anti-stutter toggle.
 /// </summary>
 internal static class AudioDisplayControls
 {
     public static readonly int[] FreqBands = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
+    public static readonly string[] FreqLabels = ["32", "64", "125", "250", "500", "1k", "2k", "4k", "8k", "16k"];
 
+    // 10-band curves extracted directly from the MSI Thin GF63 12HW Nahimic presets,
+    // paired with tuned shelf/presence/surround defaults.
     public static readonly IReadOnlyList<EqPreset> Presets =
     [
-        new() { Name = "Flat (Bypass)",          PreampDb = 0.0,  GainsDb = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
-        new() { Name = "Music • Dynamic",        PreampDb = -2.5, GainsDb = [1, 5, 2, -2, -2, 0, 0, 1, 5, 2] },
-        new() { Name = "Music • Heavy Bass",     PreampDb = -4.0, GainsDb = [2, 7, 5, 0, -1, 0, 0, 0, 2, 1] },
-        new() { Name = "Music • Brilliant",      PreampDb = -3.0, GainsDb = [0, 0, -1, -2, -2, 0, 1, 4, 6, 2] },
-        new() { Name = "Music • Vocals",         PreampDb = -2.5, GainsDb = [-3, -3, -2, 1, 3, 4, 5, 3, 3, 1] },
-        new() { Name = "Movie • Immersion",      PreampDb = -3.0, GainsDb = [1, 4, 5, 0, -2, -1, 0, 3, 5, 3] },
-        new() { Name = "Movie • Dialogues",      PreampDb = -2.5, GainsDb = [-3, -3, -1, 1, 3, 4, 5, 3, 3, 1] },
-        new() { Name = "Gaming • Atmospheric",   PreampDb = -4.5, GainsDb = [3, 8, 6, -1, -1, 0, 0, 1, 2, 3] },
-        new() { Name = "Gaming • Fast-paced",    PreampDb = -3.5, GainsDb = [-6, -1, 3, 1, 0, 0, 1, 5, 6, 5] },
-        new() { Name = "Gaming • FPS Comp",      PreampDb = -3.5, GainsDb = [-10, -2, 6, 4, 0, -1, 2, 3, 2, 0] },
-        new() { Name = "Gaming • Racing",        PreampDb = -4.0, GainsDb = [1, 6, 7, 1, 0, 0, 0, 0, 3, 6] },
+        new() { Name = "Flat (Bypass)",        VolumeBoostDb = 0, BassDb = 0,  VocalsDb = 0, TrebleDb = 0, SurroundPercent = 0,  GainsDb = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
+        new() { Name = "Music • Dynamic",      VolumeBoostDb = 2, BassDb = 2,  VocalsDb = 1, TrebleDb = 2, SurroundPercent = 25, GainsDb = [1, 5, 2, -2, -2, 0, 0, 1, 5, 2] },
+        new() { Name = "Music • Heavy Bass",   VolumeBoostDb = 2, BassDb = 5,  VocalsDb = 0, TrebleDb = 1, SurroundPercent = 20, GainsDb = [2, 7, 5, 0, -1, 0, 0, 0, 2, 1] },
+        new() { Name = "Music • Brilliant",    VolumeBoostDb = 2, BassDb = 0,  VocalsDb = 1, TrebleDb = 4, SurroundPercent = 25, GainsDb = [0, 0, -1, -2, -2, 0, 1, 4, 6, 2] },
+        new() { Name = "Music • Vocals",       VolumeBoostDb = 2, BassDb = -1, VocalsDb = 4, TrebleDb = 2, SurroundPercent = 15, GainsDb = [-3, -3, -2, 1, 3, 4, 5, 3, 3, 1] },
+        new() { Name = "Movie • Immersion",    VolumeBoostDb = 3, BassDb = 3,  VocalsDb = 2, TrebleDb = 2, SurroundPercent = 65, GainsDb = [1, 4, 5, 0, -2, -1, 0, 3, 5, 3] },
+        new() { Name = "Movie • Dialogues",    VolumeBoostDb = 3, BassDb = -1, VocalsDb = 5, TrebleDb = 1, SurroundPercent = 20, GainsDb = [-3, -3, -1, 1, 3, 4, 5, 3, 3, 1] },
+        new() { Name = "Gaming • Atmospheric", VolumeBoostDb = 3, BassDb = 4,  VocalsDb = 1, TrebleDb = 2, SurroundPercent = 75, GainsDb = [3, 8, 6, -1, -1, 0, 0, 1, 2, 3] },
+        new() { Name = "Gaming • Fast-paced",  VolumeBoostDb = 3, BassDb = 1,  VocalsDb = 2, TrebleDb = 4, SurroundPercent = 60, GainsDb = [-6, -1, 3, 1, 0, 0, 1, 5, 6, 5] },
+        new() { Name = "Gaming • FPS Comp",    VolumeBoostDb = 4, BassDb = -2, VocalsDb = 3, TrebleDb = 4, SurroundPercent = 80, GainsDb = [-10, -2, 6, 4, 0, -1, 2, 3, 2, 0] },
+        new() { Name = "Gaming • Racing",      VolumeBoostDb = 3, BassDb = 4,  VocalsDb = 0, TrebleDb = 3, SurroundPercent = 55, GainsDb = [1, 6, 7, 1, 0, 0, 0, 0, 3, 6] },
     ];
 
     private const string EqApoConfigDir = @"C:\Program Files\EqualizerAPO\config";
@@ -71,67 +116,121 @@ internal static class AudioDisplayControls
     private const string IncludeDirective = "Include: " + EqIncludeFile;
     private const string NahimicServiceName = "NahimicService";
     private static readonly string[] NahimicHookProcs = ["NahimicSvc64", "NahimicSvc32", "NahimicAPO4Volume"];
+    private static readonly string StateFilePath = Path.Combine(Paths.Data, "audio_studio.ini");
+
     private const string DwmKeyPath = @"SOFTWARE\Microsoft\Windows\Dwm";
     private const string MpoValueName = "OverlayTestMode";
     private const int MpoDisableValue = 5;
 
     public static bool IsEqualizerApoInstalled() => Directory.Exists(EqApoConfigDir);
 
-    public static string GetActiveEqPresetName()
+    public static double ComputeEffectivePreampDb(AudioStudioState state)
     {
-        try
+        if (state is null)
         {
-            string eqPath = Path.Combine(EqApoConfigDir, EqIncludeFile);
-            if (!File.Exists(eqPath))
-            {
-                return Presets[0].Name;
-            }
-            string first = File.ReadLines(eqPath, Encoding.UTF8).FirstOrDefault() ?? "";
-            if (first.StartsWith("# Preset:", StringComparison.OrdinalIgnoreCase))
-            {
-                return first.Substring(9).Trim();
-            }
+            return 0.0;
         }
-        catch { }
-        return Presets[0].Name;
+        if (!state.SafePreamp)
+        {
+            return Math.Max(-12.0, Math.Min(12.0, state.VolumeBoostDb));
+        }
+
+        double maxEq = 0.0;
+        for (int i = 0; i < state.EqBands.Length; i++)
+        {
+            if (state.EqBands[i] > maxEq) maxEq = state.EqBands[i];
+        }
+        double maxTone = Math.Max(0, Math.Max(state.BassDb, Math.Max(state.VocalsDb, state.TrebleDb)));
+        double compensation = (maxEq * 0.50) + (maxTone * 0.35);
+        double effective = state.VolumeBoostDb - compensation;
+        return Math.Round(Math.Max(-12.0, Math.Min(12.0, effective)), 1);
     }
 
-    public static DeviceToggleResult ApplyEqPreset(EqPreset preset)
+    public static string BuildEqApoConfig(AudioStudioState state)
     {
-        if (preset is null)
+        StringBuilder sb = new();
+        sb.Append("# Preset: ").AppendLine(state.PresetName);
+        sb.AppendLine("# Generated by MSI GF63 Tuner Audio Studio (Equalizer APO)");
+
+        double preamp = ComputeEffectivePreampDb(state);
+        if (Math.Abs(preamp) >= 0.05)
         {
-            return new DeviceToggleResult { Success = false, Message = "No preset selected" };
+            sb.Append("Preamp: ")
+              .Append(preamp.ToString("0.0", CultureInfo.InvariantCulture))
+              .AppendLine(" dB");
         }
+
+        // Mid/Side stereo widening matrix for surround soundstage (0% bypasses cleanly).
+        if (state.SurroundPercent > 0)
+        {
+            double width = 1.0 + (Math.Min(100, state.SurroundPercent) / 100.0) * 0.85;
+            string wStr = width.ToString("0.00", CultureInfo.InvariantCulture);
+            sb.AppendLine("Copy: M=0.5*L+0.5*R S=0.5*L-0.5*R");
+            sb.Append("Copy: L=M+").Append(wStr).Append("*S R=M-").Append(wStr).AppendLine("*S");
+        }
+
+        // Nahimic-style tone controls as real biquad filters.
+        if (Math.Abs(state.BassDb) >= 0.05)
+        {
+            sb.Append("Filter: ON LS Fc 105 Hz Gain ")
+              .Append(state.BassDb.ToString("0.0", CultureInfo.InvariantCulture))
+              .AppendLine(" dB");
+        }
+        if (Math.Abs(state.VocalsDb) >= 0.05)
+        {
+            sb.Append("Filter: ON PK Fc 2200 Hz Gain ")
+              .Append(state.VocalsDb.ToString("0.0", CultureInfo.InvariantCulture))
+              .AppendLine(" dB Q 1.1");
+        }
+        if (Math.Abs(state.TrebleDb) >= 0.05)
+        {
+            sb.Append("Filter: ON HS Fc 6500 Hz Gain ")
+              .Append(state.TrebleDb.ToString("0.0", CultureInfo.InvariantCulture))
+              .AppendLine(" dB");
+        }
+
+        bool anyBand = state.EqBands.Any(g => Math.Abs(g) >= 0.05);
+        if (anyBand)
+        {
+            sb.Append("GraphicEQ:");
+            for (int i = 0; i < FreqBands.Length && i < state.EqBands.Length; i++)
+            {
+                if (i > 0) sb.Append(';');
+                sb.Append(' ')
+                  .Append(FreqBands[i].ToString(CultureInfo.InvariantCulture))
+                  .Append(' ')
+                  .Append(state.EqBands[i].ToString("0.0", CultureInfo.InvariantCulture));
+            }
+            sb.AppendLine();
+        }
+
+        return sb.ToString();
+    }
+
+    public static DeviceToggleResult ApplyState(AudioStudioState state)
+    {
+        if (state is null)
+        {
+            return new DeviceToggleResult { Success = false, Message = "No audio state" };
+        }
+
+        SaveState(state);
+
         if (!IsEqualizerApoInstalled())
         {
-            return new DeviceToggleResult { Success = false, Message = "Equalizer APO not installed" };
+            return new DeviceToggleResult
+            {
+                Success = false,
+                Message = "Saved — install EqAPO to apply live",
+            };
         }
 
         try
         {
             string eqPath = Path.Combine(EqApoConfigDir, EqIncludeFile);
-            StringBuilder sb = new();
-            sb.Append("# Preset: ").AppendLine(preset.Name);
-            sb.AppendLine("# Generated by MSI GF63 Tuner (replicated Nahimic 10-band curve)");
-
-            bool isFlat = preset.GainsDb.All(g => Math.Abs(g) < 0.01) && Math.Abs(preset.PreampDb) < 0.01;
-            if (!isFlat)
-            {
-                sb.Append("Preamp: ")
-                  .Append(preset.PreampDb.ToString("0.0", CultureInfo.InvariantCulture))
-                  .AppendLine(" dB");
-                sb.Append("GraphicEQ:");
-                for (int i = 0; i < FreqBands.Length && i < preset.GainsDb.Length; i++)
-                {
-                    if (i > 0) sb.Append(';');
-                    sb.Append(' ')
-                      .Append(FreqBands[i].ToString(CultureInfo.InvariantCulture))
-                      .Append(' ')
-                      .Append(preset.GainsDb[i].ToString("0.0", CultureInfo.InvariantCulture));
-                }
-                sb.AppendLine();
-            }
-            File.WriteAllText(eqPath, sb.ToString(), new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+            string cfgText = BuildEqApoConfig(state);
+            UTF8Encoding utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
+            File.WriteAllText(eqPath, cfgText, utf8NoBom);
 
             string mainCfg = Path.Combine(EqApoConfigDir, "config.txt");
             if (File.Exists(mainCfg))
@@ -140,22 +239,118 @@ internal static class AudioDisplayControls
                 if (existing.IndexOf(EqIncludeFile, StringComparison.OrdinalIgnoreCase) < 0)
                 {
                     string updated = existing.TrimEnd() + Environment.NewLine + IncludeDirective + Environment.NewLine;
-                    File.WriteAllText(mainCfg, updated, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+                    File.WriteAllText(mainCfg, updated, utf8NoBom);
                 }
             }
             else
             {
-                File.WriteAllText(mainCfg, IncludeDirective + Environment.NewLine,
-                    new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+                File.WriteAllText(mainCfg, IncludeDirective + Environment.NewLine, utf8NoBom);
             }
 
-            return new DeviceToggleResult { Success = true, Message = $"Applied: {preset.Name}" };
+            return new DeviceToggleResult
+            {
+                Success = true,
+                Message = $"LIVE • {state.PresetName}",
+            };
         }
         catch (Exception ex)
         {
             return new DeviceToggleResult { Success = false, Message = ex.Message };
         }
     }
+
+    public static AudioStudioState LoadState()
+    {
+        AudioStudioState state = new();
+        state.ApplyPreset(Presets[1]); // default: Music • Dynamic
+
+        if (!File.Exists(StateFilePath))
+        {
+            return state;
+        }
+
+        try
+        {
+            foreach (string rawLine in File.ReadAllLines(StateFilePath, Encoding.UTF8))
+            {
+                int eqIdx = rawLine.IndexOf('=');
+                if (eqIdx <= 0) continue;
+                string key = rawLine.Substring(0, eqIdx).Trim();
+                string val = rawLine.Substring(eqIdx + 1).Trim();
+
+                switch (key)
+                {
+                    case "Preset":
+                        state.PresetName = val;
+                        break;
+                    case "VolumeBoost":
+                        if (double.TryParse(val, NumberStyles.Float, CultureInfo.InvariantCulture, out double vb))
+                            state.VolumeBoostDb = Clamp(vb, 0, 12);
+                        break;
+                    case "Bass":
+                        if (double.TryParse(val, NumberStyles.Float, CultureInfo.InvariantCulture, out double b))
+                            state.BassDb = Clamp(b, -6, 12);
+                        break;
+                    case "Vocals":
+                        if (double.TryParse(val, NumberStyles.Float, CultureInfo.InvariantCulture, out double v))
+                            state.VocalsDb = Clamp(v, -6, 10);
+                        break;
+                    case "Treble":
+                        if (double.TryParse(val, NumberStyles.Float, CultureInfo.InvariantCulture, out double t))
+                            state.TrebleDb = Clamp(t, -6, 10);
+                        break;
+                    case "Surround":
+                        if (int.TryParse(val, NumberStyles.Integer, CultureInfo.InvariantCulture, out int sr))
+                            state.SurroundPercent = Math.Max(0, Math.Min(100, sr));
+                        break;
+                    case "SafePreamp":
+                        state.SafePreamp = !string.Equals(val, "0", StringComparison.Ordinal) &&
+                            !string.Equals(val, "false", StringComparison.OrdinalIgnoreCase);
+                        break;
+                    case "Eq":
+                        string[] parts = val.Split(',');
+                        for (int i = 0; i < 10 && i < parts.Length; i++)
+                        {
+                            if (double.TryParse(parts[i], NumberStyles.Float, CultureInfo.InvariantCulture, out double g))
+                                state.EqBands[i] = Clamp(g, -12, 12);
+                        }
+                        break;
+                }
+            }
+        }
+        catch { }
+
+        return state;
+    }
+
+    public static void SaveState(AudioStudioState state)
+    {
+        try
+        {
+            string dir = Path.GetDirectoryName(StateFilePath);
+            if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
+            {
+                Directory.CreateDirectory(dir);
+            }
+            string eqStr = string.Join(",", state.EqBands.Select(g => g.ToString("0.0", CultureInfo.InvariantCulture)));
+            string[] lines =
+            [
+                $"Preset={state.PresetName}",
+                $"VolumeBoost={state.VolumeBoostDb.ToString("0.0", CultureInfo.InvariantCulture)}",
+                $"Bass={state.BassDb.ToString("0.0", CultureInfo.InvariantCulture)}",
+                $"Vocals={state.VocalsDb.ToString("0.0", CultureInfo.InvariantCulture)}",
+                $"Treble={state.TrebleDb.ToString("0.0", CultureInfo.InvariantCulture)}",
+                $"Surround={state.SurroundPercent.ToString(CultureInfo.InvariantCulture)}",
+                $"SafePreamp={(state.SafePreamp ? "1" : "0")}",
+                $"Eq={eqStr}",
+            ];
+            File.WriteAllLines(StateFilePath, lines, Encoding.UTF8);
+        }
+        catch { }
+    }
+
+    private static double Clamp(double val, double min, double max) =>
+        val < min ? min : (val > max ? max : val);
 
     public static void OpenEqualizerApoDownload()
     {
