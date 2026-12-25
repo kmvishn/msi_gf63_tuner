@@ -3903,7 +3903,7 @@ internal sealed partial class MainForm : Form
 
         _btnDgpuToggle = new Button
         {
-            Text = "ECO",
+            Text = "PARK dGPU",
             Dock = DockStyle.Fill,
             Margin = new Padding(S(2), 0, 0, S(1)),
             Enabled = false,
@@ -3983,7 +3983,7 @@ internal sealed partial class MainForm : Form
             };
             hdr.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
             hdr.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            hdr.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(70)));
+            hdr.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(92)));
             hdr.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
             hdr.Controls.Add(titleLabel, 0, 0);
             if (headerStatus is not null)
@@ -5549,7 +5549,7 @@ internal sealed partial class MainForm : Form
 
         if (_ecoModeActive)
         {
-            _btnDgpuToggle.Text = "GAMING";
+            _btnDgpuToggle.Text = "UNLOCK dGPU";
             _btnDgpuToggle.Enabled = !_devToggleInFlight;
             StyleHudToggleBtn(
                 _btnDgpuToggle,
@@ -5558,7 +5558,7 @@ internal sealed partial class MainForm : Form
                 Color.FromArgb(0x52, 0xF2, 0xB0),
                 Color.FromArgb(0x10, 0x33, 0x26));
             ttMain.SetToolTip(_btnDgpuToggle,
-                $"ECO mode ACTIVE — apps pinned to Iris Xe, tuner polling paused so {_dgpuState.ShortName} stays in D3cold.\nClick to restore dGPU preferences for gaming.{wakeTip}");
+                $"dGPU is LOCKED to sleep (apps pinned to Iris Xe, polling paused).\nClick to unlock {_dgpuState.ShortName} and restore app GPU preferences.{wakeTip}");
 
             if (!_devToggleInFlight)
             {
@@ -5568,14 +5568,14 @@ internal sealed partial class MainForm : Form
                 }
                 else
                 {
-                    SetDevCtrlStatus("ECO • D3", colOk);
+                    SetDevCtrlStatus("LOCKED • D3", colOk);
                 }
             }
         }
         else if (!_dgpuState.IsEnabled)
         {
-            // Legacy Code 22 disabled state: clicking ECO re-enables driver + pins apps for true D3cold.
-            _btnDgpuToggle.Text = "ECO";
+            // Legacy Code 22 disabled state: clicking ENABLE+PARK re-enables driver + pins apps for true D3cold.
+            _btnDgpuToggle.Text = "ENABLE+PARK";
             _btnDgpuToggle.Enabled = !_devToggleInFlight;
             StyleHudToggleBtn(
                 _btnDgpuToggle,
@@ -5584,16 +5584,16 @@ internal sealed partial class MainForm : Form
                 Color.FromArgb(0xFF, 0xC6, 0x6E),
                 Color.FromArgb(0x2E, 0x23, 0x0F));
             ttMain.SetToolTip(_btnDgpuToggle,
-                $"{_dgpuState.Name} is driver-disabled (Code 22 / D3hot).\nClick ECO to re-enable the driver & pin apps to Iris Xe for true D3cold (white LED).");
+                $"{_dgpuState.Name} driver is disabled (Code 22 / D3hot).\nClick to re-enable the driver & lock apps to Iris Xe for true D3cold (white LED).");
             SyncDisabledDgpuLabels();
             if (!_devToggleInFlight)
             {
-                SetDevCtrlStatus("CODE 22", colWarn);
+                SetDevCtrlStatus("DRIVER OFF", colWarn);
             }
         }
         else
         {
-            _btnDgpuToggle.Text = "ECO";
+            _btnDgpuToggle.Text = "PARK dGPU";
             _btnDgpuToggle.Enabled = !_devToggleInFlight;
             StyleHudToggleBtn(
                 _btnDgpuToggle,
@@ -5602,17 +5602,17 @@ internal sealed partial class MainForm : Form
                 Color.FromArgb(0xFF, 0x6E, 0x8A),
                 Color.FromArgb(0x36, 0x10, 0x1C));
             ttMain.SetToolTip(_btnDgpuToggle,
-                $"Click ECO to lock dGPU apps to Iris Xe & pause tuner polling so {_dgpuState.ShortName} sleeps in D3cold (white LED).{wakeTip}");
+                $"Click to pin dGPU apps to Iris Xe & pause tuner polling so {_dgpuState.ShortName} sleeps in D3cold (white LED).{wakeTip}");
 
             if (!_devToggleInFlight)
             {
                 if (_dgpuWakeProcs.Count > 0)
                 {
-                    SetDevCtrlStatus($"WAKE: {_dgpuWakeProcs[0].Name}", colWarn);
+                    SetDevCtrlStatus($"AWAKE: {_dgpuWakeProcs[0].Name}", colWarn);
                 }
                 else
                 {
-                    SetDevCtrlStatus("D3 IDLE", colMuted);
+                    SetDevCtrlStatus("ASLEEP", colMuted);
                 }
             }
         }
@@ -5657,7 +5657,7 @@ internal sealed partial class MainForm : Form
         bool enterEco = !_ecoModeActive;
         _devToggleInFlight = true;
         _btnDgpuToggle.Enabled = false;
-        SetDevCtrlStatus(enterEco ? "LOCKING..." : "RESTORING...", Color.FromArgb(0xFF, 0xA8, 0x3A));
+        SetDevCtrlStatus(enterEco ? "PARKING..." : "UNLOCKING...", Color.FromArgb(0xFF, 0xA8, 0x3A));
 
         try
         {
