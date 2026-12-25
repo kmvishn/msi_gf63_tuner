@@ -4361,12 +4361,12 @@ internal sealed partial class MainForm : Form
             BackColor = ModernTheme.BackgroundDeep,
         };
         mainLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        mainLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 25F));
+        mainLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 28F));
         mainLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 23F));
-        mainLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 17F));
-        mainLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 35F));
+        mainLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 20F));
+        mainLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 29F));
 
-        Padding cardPad = new(S(14), S(8), S(14), S(8));
+        Padding cardPad = new(S(14), S(6), S(14), S(6));
         Color cardSurface = Color.FromArgb(0x0D, 0x0B, 0x10);
 
         // =====================================================================
@@ -4745,23 +4745,6 @@ internal sealed partial class MainForm : Form
         ttMain.SetToolTip(btnMpo,
             "Toggle Windows 11 DWM Multi-Plane Overlay (OverlayTestMode=5). Disabling fixes Iris Xe 144Hz Alt-Tab/video micro-stutter (requires reboot).");
 
-        btnMpo.Click += (s, e) =>
-        {
-            bool curOff = AudioDisplayControls.IsMpoDisabled();
-            DeviceToggleResult res = AudioDisplayControls.SetMpoDisabled(!curOff);
-            if (res.Success)
-            {
-                btnMpo.Text = !curOff ? "ENABLE MPO" : "DISABLE MPO";
-                lblAudioStatus.Text = res.Message;
-                lblAudioStatus.ForeColor = Color.FromArgb(0x3E, 0xE6, 0xA0);
-            }
-            else
-            {
-                lblAudioStatus.Text = res.Message;
-                lblAudioStatus.ForeColor = Color.FromArgb(0xFF, 0x4D, 0x2A);
-            }
-        };
-
         Label lblMpoHint = new()
         {
             Text = mpoOff ? "MPO: OFF" : "MPO: ON (Default)",
@@ -4771,11 +4754,25 @@ internal sealed partial class MainForm : Form
             ForeColor = mpoOff ? Color.FromArgb(0x3E, 0xE6, 0xA0) : ModernTheme.TextMuted,
             Margin = new Padding(0, S(5), 0, 0),
         };
+
         btnMpo.Click += (s, e) =>
         {
-            bool nowOff = AudioDisplayControls.IsMpoDisabled();
-            lblMpoHint.Text = nowOff ? "MPO: OFF (reboot)" : "MPO: ON (reboot)";
-            lblMpoHint.ForeColor = nowOff ? Color.FromArgb(0x3E, 0xE6, 0xA0) : ModernTheme.TextMuted;
+            bool curOff = AudioDisplayControls.IsMpoDisabled();
+            DeviceToggleResult res = AudioDisplayControls.SetMpoDisabled(!curOff);
+            if (res.Success)
+            {
+                bool nowOff = !curOff;
+                btnMpo.Text = nowOff ? "ENABLE MPO" : "DISABLE MPO";
+                lblMpoHint.Text = nowOff ? "MPO: OFF (reboot)" : "MPO: ON (reboot)";
+                lblMpoHint.ForeColor = nowOff ? Color.FromArgb(0x3E, 0xE6, 0xA0) : ModernTheme.TextMuted;
+                lblAudioStatus.Text = res.Message;
+                lblAudioStatus.ForeColor = Color.FromArgb(0x3E, 0xE6, 0xA0);
+            }
+            else
+            {
+                lblAudioStatus.Text = res.Message;
+                lblAudioStatus.ForeColor = Color.FromArgb(0xFF, 0x4D, 0x2A);
+            }
         };
 
         flwStutter.Controls.Add(btnNahimic);

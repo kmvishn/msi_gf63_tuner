@@ -120,12 +120,45 @@ internal sealed class NetTelemetryReader
     private long _prevStamp;
     private string _prevKey = "";
 
+    private static readonly string[] IgnoredNetKeywords =
+    [
+        "Bluetooth",
+        "Virtual",
+        "TAP-",
+        "Hyper-V",
+        "WAN Miniport",
+        "LightWeight Filter",
+        "QoS Packet Scheduler",
+        "Filter Driver",
+        "Tailscale",
+        "ZeroTier",
+        "Wintun",
+        "Npcap",
+        "VMware",
+        "VirtualBox",
+    ];
+
+    private static bool IsIgnoredNetInterface(string name, string desc)
+    {
+        for (int i = 0; i < IgnoredNetKeywords.Length; i++)
+        {
+            string kw = IgnoredNetKeywords[i];
+            if (desc.IndexOf(kw, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                name.IndexOf(kw, StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public NetTelemetrySnapshot Read()
     {
         long totalRx = 0;
         long totalTx = 0;
         NetworkInterface primary = null;
         string primaryKind = "NET";
+        long primarySpeedMbps = 0;
         List<string> tipLines = [];
 
         try
@@ -143,11 +176,9 @@ internal sealed class NetTelemetryReader
                     continue;
                 }
 
+                string name = ni.Name ?? "";
                 string desc = ni.Description ?? "";
-                if (desc.IndexOf("Bluetooth", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                    desc.IndexOf("Virtual", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                    desc.IndexOf("TAP-", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                    desc.IndexOf("Hyper-V", StringComparison.OrdinalIgnoreCase) >= 0)
+                if (IsIgnoredNetInterface(name, desc))
                 {
                     continue;
                 }
@@ -168,15 +199,17 @@ internal sealed class NetTelemetryReader
                     ? "WIFI"
                     : (ni.NetworkInterfaceType == NetworkInterfaceType.Ethernet ? "ETH" : "NET");
 
-                long speedMbps = ni.Speed > 0 && ni.Speed < 1_000_000_000_000L
-                    ? Math.Max(1, ni.Speed / 1_000_000L)
-                    : 0;
+                long speedMbps = GetMbps(ni.Speed);
 
-                if (primary is null || (primaryKind != "ETH" && kind == "ETH") ||
-                    (primaryKind == kind && speedMbps > GetMbps(primary.Speed)))
+                bool better = primary is null
+                    || (primarySpeedMbps == 0 && speedMbps > 0)
+                    || (speedMbps > 0 && primaryKind != "ETH" && kind == "ETH")
+                    || (primaryKind == kind && speedMbps > primarySpeedMbps);
+                if (better)
                 {
                     primary = ni;
                     primaryKind = kind;
+                    primarySpeedMbps = speedMbps;
                 }
 
                 string ip = "";
