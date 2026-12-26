@@ -66,6 +66,7 @@ internal sealed partial class MainForm
         infoLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
         infoLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 60F));
         infoLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 40F));
+        infoLayout.Paint += (s, e) => ModernTheme.DrawDotGrid(e.Graphics, infoLayout.ClientRectangle, S(26));
 
         // Card 1: Hardware & Firmware Identity
         BufferedPanel idCard = CreateCardShell(
@@ -95,7 +96,7 @@ internal sealed partial class MainForm
 
         Label idTitle = new()
         {
-            Text = "HARDWARE & FIRMWARE IDENTITY",
+            Text = "05.1 // HARDWARE & FIRMWARE IDENTITY",
             Dock = DockStyle.Fill,
             Font = new Font("Segoe UI", 8.5F, FontStyle.Bold),
             ForeColor = ModernTheme.MsiRed,
@@ -136,7 +137,7 @@ internal sealed partial class MainForm
         btnGetModel.UseVisualStyleBackColor = false;
         btnGetModel.Size = new Size(S(210), S(28));
         btnGetModel.Anchor = AnchorStyles.Left;
-        btnGetModel.BackColor = Color.FromArgb(0x16, 0x10, 0x18);
+        btnGetModel.BackColor = ModernTheme.SurfaceElevated;
         btnGetModel.ForeColor = ModernTheme.TextPrimary;
         btnGetModel.Font = new Font("Segoe UI", 8.5F, FontStyle.Bold);
         btnGetModel.FlatAppearance.BorderSize = 1;
@@ -185,7 +186,7 @@ internal sealed partial class MainForm
 
         // Card 2: Runtime & Engine Telemetry
         BufferedPanel rtCard = CreateCardShell(
-            ModernTheme.CyberEmber,
+            ModernTheme.MsiRedGlow,
             scale,
             new Padding(S(14), S(10), S(14), S(10)),
             new Padding(0));
@@ -210,10 +211,10 @@ internal sealed partial class MainForm
 
         Label rtTitle = new()
         {
-            Text = "ENGINE & RUNTIME TELEMETRY",
+            Text = "05.2 // ENGINE & RUNTIME TELEMETRY",
             Dock = DockStyle.Fill,
             Font = new Font("Segoe UI", 8.5F, FontStyle.Bold),
-            ForeColor = ModernTheme.CyberEmber,
+            ForeColor = ModernTheme.MsiRedGlow,
             TextAlign = ContentAlignment.MiddleLeft,
         };
         rtGrid.Controls.Add(rtTitle, 0, 0);
@@ -259,7 +260,7 @@ internal sealed partial class MainForm
         private readonly Font _monoBoldFont = new("Consolas", 8.25F, FontStyle.Bold);
         private readonly Font _itemFont = new("Segoe UI", 8.25F, FontStyle.Regular);
         private readonly SolidBrush _headerBg = new(Color.FromArgb(0x13, 0x0E, 0x17));
-        private readonly SolidBrush _rowEvenBg = new(Color.FromArgb(0x09, 0x07, 0x0C));
+        private readonly SolidBrush _rowEvenBg = new(Color.FromArgb(0x0A, 0x0D, 0x12));
         private readonly SolidBrush _rowOddBg = new(Color.FromArgb(0x0D, 0x0A, 0x11));
         private readonly SolidBrush _selBg = new(Color.FromArgb(0x26, 0x12, 0x1B));
         private readonly SolidBrush _accentBar = new(ModernTheme.MsiRed);
@@ -276,7 +277,7 @@ internal sealed partial class MainForm
             HeaderStyle = ColumnHeaderStyle.Nonclickable;
             BorderStyle = BorderStyle.None;
             OwnerDraw = true;
-            BackColor = Color.FromArgb(0x09, 0x07, 0x0C);
+            BackColor = Color.FromArgb(0x0A, 0x0D, 0x12);
             ForeColor = ModernTheme.TextPrimary;
             Font = _itemFont;
         }

@@ -30,38 +30,38 @@ public static class ModernTheme
 {
     #region Extended Palette
 
-    // Deeper MSI Dragon / Cyberpunk obsidian blacks
-    public static readonly Color BackgroundDeep = Color.FromArgb(0x05, 0x05, 0x08);
-    public static readonly Color SurfaceCard = Color.FromArgb(0x0D, 0x0B, 0x10);
-    public static readonly Color SurfaceCardHover = Color.FromArgb(0x19, 0x11, 0x18);
-    public static readonly Color SurfaceElevated = Color.FromArgb(0x13, 0x0F, 0x16);
-    public static readonly Color SurfaceGlass = Color.FromArgb(0x1A, 0x13, 0x1B);
+    // Flagship anodized obsidian palette (matches MS-16R7 Telemetry Deck)
+    public static readonly Color BackgroundDeep = Color.FromArgb(0x06, 0x07, 0x09);
+    public static readonly Color SurfaceCard = Color.FromArgb(0x0D, 0x10, 0x16);
+    public static readonly Color SurfaceCardHover = Color.FromArgb(0x14, 0x19, 0x23);
+    public static readonly Color SurfaceElevated = Color.FromArgb(0x11, 0x15, 0x1D);
+    public static readonly Color SurfaceGlass = Color.FromArgb(0x15, 0x1A, 0x24);
 
     // MSI Dragon Red variants
     public static readonly Color MsiRed = Color.FromArgb(0xFF, 0x00, 0x3C);       // Primary MSI red
-    public static readonly Color MsiRedGlow = Color.FromArgb(0xFF, 0x2E, 0x5B);   // Hover glow
+    public static readonly Color MsiRedGlow = Color.FromArgb(0xFF, 0x26, 0x58);   // Hover glow
     public static readonly Color MsiRedDim = Color.FromArgb(0x40, 0xFF, 0x00, 0x3C); // Subtle background tint
     public static readonly Color MsiRedPressed = Color.FromArgb(0xCC, 0x00, 0x30);
 
-    // Accent colors for different data types
-    public static readonly Color CpuCyan = Color.FromArgb(0x00, 0xF0, 0xFF);
-    public static readonly Color GpuAmber = Color.FromArgb(0xFF, 0xB8, 0x00);
-    public static readonly Color MemGreen = Color.FromArgb(0x00, 0xFF, 0x66);
-    public static readonly Color FanRed = Color.FromArgb(0xFF, 0x33, 0x44);
-    public static readonly Color BatteryBlue = Color.FromArgb(0x00, 0x99, 0xFF);
-    public static readonly Color CyberEmber = Color.FromArgb(0xFF, 0x4D, 0x2A);
-    public static readonly Color CyberRuby = Color.FromArgb(0xE0, 0x28, 0x58);
+    // Accent colors for different data types (zero green — unified blue/white/orange/amber/crimson)
+    public static readonly Color CpuCyan = Color.FromArgb(0x38, 0xB6, 0xFF);
+    public static readonly Color GpuAmber = Color.FromArgb(0xF5, 0xB8, 0x14);
+    public static readonly Color MemGreen = Color.FromArgb(0x88, 0x93, 0xA6);
+    public static readonly Color FanRed = Color.FromArgb(0xFF, 0x26, 0x58);
+    public static readonly Color BatteryBlue = Color.FromArgb(0x38, 0xB6, 0xFF);
+    public static readonly Color CyberEmber = Color.FromArgb(0xFF, 0x8C, 0x2A);
+    public static readonly Color CyberRuby = Color.FromArgb(0xFF, 0x26, 0x58);
 
     // Text hierarchy
-    public static readonly Color TextPrimary = Color.FromArgb(0xF4, 0xF6, 0xFA);
-    public static readonly Color TextSecondary = Color.FromArgb(0xC6, 0xB8, 0xC0);
-    public static readonly Color TextMuted = Color.FromArgb(0x88, 0x70, 0x7A);
-    public static readonly Color TextDisabled = Color.FromArgb(0x4A, 0x3A, 0x42);
+    public static readonly Color TextPrimary = Color.FromArgb(0xF0, 0xF3, 0xF8);
+    public static readonly Color TextSecondary = Color.FromArgb(0x9E, 0xA7, 0xB8);
+    public static readonly Color TextMuted = Color.FromArgb(0x5E, 0x67, 0x78);
+    public static readonly Color TextDisabled = Color.FromArgb(0x3B, 0x42, 0x50);
 
     // Borders
-    public static readonly Color BorderSubtle = Color.FromArgb(0x28, 0x14, 0x1C);
-    public static readonly Color BorderDefault = Color.FromArgb(0x32, 0x16, 0x20);
-    public static readonly Color BorderBright = Color.FromArgb(0x66, 0x1E, 0x32);
+    public static readonly Color BorderSubtle = Color.FromArgb(0x18, 0x1D, 0x28);
+    public static readonly Color BorderDefault = Color.FromArgb(0x20, 0x26, 0x33);
+    public static readonly Color BorderBright = Color.FromArgb(0x3A, 0x43, 0x56);
     public static readonly Color BorderAccent = Color.FromArgb(0xFF, 0x00, 0x3C);
 
     #endregion

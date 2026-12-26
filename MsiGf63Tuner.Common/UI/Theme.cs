@@ -32,26 +32,26 @@ namespace MsiGf63Tuner.Common.UI;
 public static class Theme
 {
     #region Palette
-    /// <summary>Form background. Deep stealth cyber obsidian black.</summary>
-    public static readonly Color Background = Color.FromArgb(0x05, 0x05, 0x08);
+    /// <summary>Form background. Deep stealth anodized obsidian.</summary>
+    public static readonly Color Background = Color.FromArgb(0x06, 0x07, 0x09);
 
-    /// <summary>Panels, tab pages and other raised areas. Carbon cyber deck surface.</summary>
-    public static readonly Color Surface = Color.FromArgb(0x0D, 0x0B, 0x10);
+    /// <summary>Panels, tab pages and other raised areas. Anodized card surface.</summary>
+    public static readonly Color Surface = Color.FromArgb(0x0D, 0x10, 0x16);
 
-    /// <summary>Text boxes, combo boxes and other input fields. Recessed cyber module.</summary>
-    public static readonly Color SurfaceAlt = Color.FromArgb(0x15, 0x11, 0x19);
+    /// <summary>Text boxes, combo boxes and other input fields. Recessed module.</summary>
+    public static readonly Color SurfaceAlt = Color.FromArgb(0x11, 0x15, 0x1D);
 
     /// <summary>Hovered menu/list rows and controls.</summary>
-    public static readonly Color SurfaceHover = Color.FromArgb(0x24, 0x14, 0x1C);
+    public static readonly Color SurfaceHover = Color.FromArgb(0x19, 0x1F, 0x2B);
 
-    /// <summary>Subtle crimson-tinted tech perimeter border.</summary>
-    public static readonly Color Border = Color.FromArgb(0x32, 0x16, 0x20);
+    /// <summary>Subtle perimeter border.</summary>
+    public static readonly Color Border = Color.FromArgb(0x20, 0x26, 0x33);
 
-    /// <summary>Brighter cyber crimson border for active boundaries.</summary>
-    public static readonly Color BorderBright = Color.FromArgb(0x66, 0x1E, 0x32);
+    /// <summary>Brighter border for active boundaries.</summary>
+    public static readonly Color BorderBright = Color.FromArgb(0x3A, 0x43, 0x56);
 
     /// <summary>Crisp high-contrast diamond-white text.</summary>
-    public static readonly Color Text = Color.FromArgb(0xF4, 0xF6, 0xFA);
+    public static readonly Color Text = Color.FromArgb(0xF0, 0xF3, 0xF8);
 
     /// <summary>Secondary/dimmed text in muted rose-slate.</summary>
     public static readonly Color TextMuted = Color.FromArgb(0x88, 0x70, 0x7A);

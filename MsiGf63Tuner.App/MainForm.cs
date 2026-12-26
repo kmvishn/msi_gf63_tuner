@@ -3069,7 +3069,7 @@ internal sealed partial class MainForm : Form
         {
             string spd = DeviceControls.FormatLinkSpeed(snap.LinkSpeedMbps);
             linkText = string.IsNullOrEmpty(spd) ? $"{snap.Kind} • UP" : $"{snap.Kind} • {spd}";
-            linkColor = Color.FromArgb(0x3E, 0xE6, 0xA0);
+            linkColor = ModernTheme.CpuCyan;
             MaybeRefreshPingAsync();
         }
 
@@ -3084,7 +3084,7 @@ internal sealed partial class MainForm : Form
 
         string pingText = _lastPingMs >= 0 ? $"{_lastPingMs} ms" : "-- ms";
         Color pingColor = _lastPingMs < 0 ? Color.FromArgb(0x88, 0x70, 0x7A)
-            : _lastPingMs < 50 ? Color.FromArgb(0x3E, 0xE6, 0xA0)
+            : _lastPingMs < 50 ? ModernTheme.CpuCyan
             : _lastPingMs < 120 ? Color.FromArgb(0xFF, 0xA8, 0x3A)
             : Color.FromArgb(0xFF, 0x4D, 0x2A);
 
@@ -3284,7 +3284,7 @@ internal sealed partial class MainForm : Form
         }
 
         Color colMuted = Color.FromArgb(0x88, 0x70, 0x7A);
-        Color colOk = Color.FromArgb(0x3E, 0xE6, 0xA0);
+        Color colOk = ModernTheme.CpuCyan;
         Color colWhiteLed = Color.FromArgb(0xE8, 0xEE, 0xF5);
         Color colWarn = Color.FromArgb(0xFF, 0x7A, 0x2A);
 
@@ -3329,7 +3329,7 @@ internal sealed partial class MainForm : Form
             StyleHudToggleBtn(
                 _btnDgpuToggle,
                 Color.FromArgb(0x09, 0x1F, 0x17),
-                Color.FromArgb(0x22, 0xD3, 0x8B),
+                ModernTheme.CpuCyan,
                 Color.FromArgb(0x52, 0xF2, 0xB0),
                 Color.FromArgb(0x10, 0x33, 0x26));
             ttMain.SetToolTip(_btnDgpuToggle,
@@ -3461,7 +3461,7 @@ internal sealed partial class MainForm : Form
                     Sensors.DiscreteGpuDisabled = enterEco;
                 }
                 SetDevCtrlStatus(res.Message,
-                    enterEco ? Color.FromArgb(0x3E, 0xE6, 0xA0) : Color.FromArgb(0xFF, 0x6E, 0x8A));
+                    enterEco ? ModernTheme.CpuCyan : ModernTheme.MsiRedGlow);
                 if (!enterEco)
                 {
                     // Non-intrusive reminder when unlocking for gaming while display/CPU are still capped.

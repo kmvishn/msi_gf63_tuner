@@ -53,7 +53,7 @@ internal sealed partial class MainForm
             Text = "  🛠 SYS TUNER  ",
             BackColor = ModernTheme.BackgroundDeep,
             ForeColor = ModernTheme.TextPrimary,
-            Padding = new Padding(S(8), S(6), S(8), S(6)),
+            Padding = new Padding(S(14), S(12), S(14), S(12)),
             UseVisualStyleBackColor = false,
         };
 
@@ -82,6 +82,7 @@ internal sealed partial class MainForm
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, S(104)));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+        layout.Paint += (s, e) => ModernTheme.DrawDotGrid(e.Graphics, layout.ClientRectangle, S(26));
 
         Button MakeCyberBtn(string text, int width, bool primary = false)
         {
@@ -92,7 +93,7 @@ internal sealed partial class MainForm
                 UseVisualStyleBackColor = false,
                 Size = new Size(S(width), S(26)),
                 Margin = new Padding(0, 0, S(6), 0),
-                BackColor = primary ? ModernTheme.MsiRed : Color.FromArgb(0x16, 0x10, 0x18),
+                BackColor = primary ? ModernTheme.MsiRed : ModernTheme.SurfaceElevated,
                 ForeColor = primary ? Color.White : ModernTheme.TextPrimary,
                 Font = new Font("Segoe UI", 7.8F, FontStyle.Bold),
                 Cursor = Cursors.Hand,
@@ -131,7 +132,7 @@ internal sealed partial class MainForm
 
         Label gpuTitle = new()
         {
-            Text = "[19] GPU DRIVER UPDATE PIN  •  WINDOWS UPDATE SHIELD",
+            Text = "04 // GPU DRIVER UPDATE PIN  •  WINDOWS UPDATE SHIELD",
             Dock = DockStyle.Fill,
             Font = new Font("Segoe UI", 8.2F, FontStyle.Bold),
             ForeColor = ModernTheme.MsiRed,
@@ -440,7 +441,7 @@ internal sealed partial class MainForm
     {
         if (btn is null) return;
         btn.Text = active ? $"✓ {baseText}" : baseText;
-        btn.BackColor = active ? activeBg : Color.FromArgb(0x16, 0x10, 0x18);
+        btn.BackColor = active ? activeBg : ModernTheme.SurfaceElevated;
         btn.ForeColor = active ? Color.White : (btn.Enabled ? ModernTheme.TextPrimary : ModernTheme.TextMuted);
         btn.FlatAppearance.BorderColor = active ? ModernTheme.MsiRedGlow : ModernTheme.BorderDefault;
         btn.FlatAppearance.MouseOverBackColor = active ? ModernTheme.MsiRedGlow : Theme.SurfaceHover;

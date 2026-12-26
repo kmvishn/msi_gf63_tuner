@@ -89,7 +89,7 @@ internal sealed partial class MainForm
         topRow.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
 
         Padding cardPad = new(S(18), S(12), S(18), S(12));
-        Color cardSurface = Color.FromArgb(0x0D, 0x0B, 0x10);
+        Color cardSurface = ModernTheme.SurfaceCard;
 
         // =====================================================================
         // CARD 1: BATTERY HEALTH MASTER (top-left)
@@ -170,7 +170,7 @@ internal sealed partial class MainForm
             Dock = DockStyle.Fill,
             TextAlign = ContentAlignment.MiddleLeft,
             Font = new Font("Consolas", 8.0F, FontStyle.Bold),
-            ForeColor = Color.FromArgb(0x3E, 0xE6, 0xA0),
+            ForeColor = ModernTheme.CpuCyan,
             Margin = new Padding(0),
         };
         batBarRow.Controls.Add(batLedBar, 0, 0);
@@ -207,7 +207,7 @@ internal sealed partial class MainForm
         batGrid.Controls.Add(flwBatPresets, 0, 2);
 
         ModernTheme.CyberPanel batCard = ModernTheme.CreateCyberCard(
-            "01 // BATTERY HEALTH MASTER",
+            "03.1 // BATTERY HEALTH MASTER",
             "EC charge threshold limits lithium-ion wear",
             Color.FromArgb(0xFF, 0x62, 0x42),
             batGrid,
@@ -284,7 +284,7 @@ internal sealed partial class MainForm
         inputGrid.Controls.Add(flwLight, 0, 2);
 
         ModernTheme.CyberPanel inputCard = ModernTheme.CreateCyberCard(
-            "02 // KEYBOARD & INPUT",
+            "03.2 // KEYBOARD & INPUT",
             "Hardware EC Fn/Win remap & backlight",
             ModernTheme.MsiRed,
             inputGrid,
@@ -331,7 +331,7 @@ internal sealed partial class MainForm
             Text = curHz > 0 ? $"Active: {curHz} Hz" : "Active: --",
             AutoSize = true,
             Font = new Font("Consolas", 8.0F, FontStyle.Bold),
-            ForeColor = Color.FromArgb(0x3E, 0xE6, 0xA0),
+            ForeColor = ModernTheme.CpuCyan,
             Margin = new Padding(S(4), S(6), S(10), 0),
         };
 
@@ -347,7 +347,7 @@ internal sealed partial class MainForm
                 StyleHudToggleBtn(
                     hzButtons[i],
                     active ? Color.FromArgb(0x09, 0x1F, 0x17) : Color.FromArgb(0x16, 0x11, 0x1A),
-                    active ? Color.FromArgb(0x22, 0xD3, 0x8B) : Color.FromArgb(0x3E, 0x26, 0x32),
+                    active ? ModernTheme.CpuCyan : ModernTheme.BorderBright,
                     active ? Color.FromArgb(0x52, 0xF2, 0xB0) : ModernTheme.TextSecondary,
                     Color.FromArgb(0x10, 0x33, 0x26));
             }
@@ -376,7 +376,7 @@ internal sealed partial class MainForm
                 }
                 RefreshHzButtons();
                 lblHzState.Text = res.Success ? $"Active: {targetRate} Hz" : res.Message;
-                lblHzState.ForeColor = res.Success ? Color.FromArgb(0x3E, 0xE6, 0xA0) : ModernTheme.CyberEmber;
+                lblHzState.ForeColor = res.Success ? ModernTheme.CpuCyan : ModernTheme.CyberEmber;
             };
             hzButtons.Add(btnRate);
             flwHz.Controls.Add(btnRate);
@@ -386,7 +386,7 @@ internal sealed partial class MainForm
         {
             Text = "Auto (AC/DC)",
             Checked = _dispPowerSettings.AutoHzOnPower,
-            OnColor = Color.FromArgb(0x22, 0xD3, 0x8B),
+            OnColor = ModernTheme.CpuCyan,
             BackColor = cardSurface,
             Height = S(24),
             Margin = new Padding(S(4), S(1), 0, 0),
@@ -464,7 +464,7 @@ internal sealed partial class MainForm
                     string ovTag = string.IsNullOrEmpty(snap.OverlayLabel) ? "" : $" • {snap.OverlayLabel}";
                     lblCpuState.Text = $"{(snap.IsAc ? "AC" : "DC")}: EPP {snap.PCoreEpp}/{snap.ECoreEpp}{ovTag}";
                     lblCpuState.ForeColor = snap.BoostMode == 0
-                        ? Color.FromArgb(0x3E, 0xE6, 0xA0)
+                        ? ModernTheme.CpuCyan
                         : (snap.OverlayLabel == "Perf" ? Color.FromArgb(0xFF, 0x6E, 0x8A) : ModernTheme.TextSecondary);
 
                     foreach (var (lbl, b, ov, bst) in cpuBtns)
@@ -475,7 +475,7 @@ internal sealed partial class MainForm
                             ? (lbl == "ECO" ? Color.FromArgb(0x09, 0x1F, 0x17) : (lbl == "GAME" ? Color.FromArgb(0x28, 0x0B, 0x14) : Color.FromArgb(0x0D, 0x1B, 0x26)))
                             : Color.FromArgb(0x16, 0x11, 0x1A);
                         Color brd = active
-                            ? (lbl == "ECO" ? Color.FromArgb(0x22, 0xD3, 0x8B) : (lbl == "GAME" ? Color.FromArgb(0xFF, 0x2E, 0x5B) : Color.FromArgb(0x00, 0xC8, 0xF0)))
+                            ? (lbl == "ECO" ? ModernTheme.CpuCyan : (lbl == "GAME" ? ModernTheme.MsiRedGlow : ModernTheme.GpuAmber))
                             : Color.FromArgb(0x3E, 0x26, 0x32);
                         Color fg = active
                             ? (lbl == "ECO" ? Color.FromArgb(0x52, 0xF2, 0xB0) : (lbl == "GAME" ? Color.FromArgb(0xFF, 0x7A, 0x98) : Color.FromArgb(0x6E, 0xE7, 0xFF)))
@@ -597,7 +597,7 @@ internal sealed partial class MainForm
             StyleHudToggleBtn(
                 btnMpo,
                 isOff ? Color.FromArgb(0x09, 0x1F, 0x17) : Color.FromArgb(0x22, 0x0B, 0x12),
-                isOff ? Color.FromArgb(0x22, 0xD3, 0x8B) : Color.FromArgb(0xFF, 0x2E, 0x5B),
+                isOff ? ModernTheme.CpuCyan : ModernTheme.MsiRedGlow,
                 isOff ? Color.FromArgb(0x52, 0xF2, 0xB0) : Color.FromArgb(0xFF, 0x7A, 0x98),
                 Color.FromArgb(0x10, 0x33, 0x26));
         }
@@ -610,7 +610,7 @@ internal sealed partial class MainForm
             Text = initMpoOff ? "MPO: OFF" : "MPO: ON",
             AutoSize = true,
             Font = new Font("Consolas", 8.0F, FontStyle.Bold),
-            ForeColor = initMpoOff ? Color.FromArgb(0x3E, 0xE6, 0xA0) : ModernTheme.TextMuted,
+            ForeColor = initMpoOff ? ModernTheme.CpuCyan : ModernTheme.TextMuted,
             Margin = new Padding(0, S(6), 0, 0),
         };
 
@@ -624,7 +624,7 @@ internal sealed partial class MainForm
                 btnMpo.Text = nowOff ? "ENABLE MPO" : "DISABLE MPO";
                 StyleMpoBtn(nowOff);
                 lblMpoState.Text = nowOff ? "MPO: OFF (reboot)" : "MPO: ON (reboot)";
-                lblMpoState.ForeColor = nowOff ? Color.FromArgb(0x3E, 0xE6, 0xA0) : ModernTheme.TextMuted;
+                lblMpoState.ForeColor = nowOff ? ModernTheme.CpuCyan : ModernTheme.TextMuted;
             }
             else
             {
@@ -784,7 +784,7 @@ internal sealed partial class MainForm
         leftCol.Controls.Add(MakeSectionTag("GLOBAL PERFORMANCE PROFILE", ModernTheme.CyberEmber), 0, 0);
         cboPerfMode.Width = S(260);
         leftCol.Controls.Add(cboPerfMode, 0, 1);
-        leftCol.Controls.Add(MakeSectionTag("DISPLAY REFRESH RATE", Color.FromArgb(0x3E, 0xE6, 0xA0)), 0, 2);
+        leftCol.Controls.Add(MakeSectionTag("DISPLAY REFRESH RATE", ModernTheme.CpuCyan), 0, 2);
         leftCol.Controls.Add(flwHz, 0, 3);
         leftCol.Controls.Add(MakeSectionTag("DISPLAY COMPOSITOR (MPO)", ModernTheme.TextMuted), 0, 4);
         leftCol.Controls.Add(flwMpo, 0, 5);
@@ -823,7 +823,7 @@ internal sealed partial class MainForm
         deckSplit.Controls.Add(rightCol, 1, 0);
 
         ModernTheme.CyberPanel powerCard = ModernTheme.CreateCyberCard(
-            "03 // SYSTEM POWER & GAMING DECK",
+            "03.3 // SYSTEM POWER & GAMING DECK",
             "EC profile • 60/144 Hz • P/E-core EPP & Boost • MPO • Gaming Mode & Health",
             ModernTheme.CyberEmber,
             deckSplit,

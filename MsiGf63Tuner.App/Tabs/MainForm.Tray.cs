@@ -452,7 +452,7 @@ internal sealed partial class MainForm
             pop.Items.Add(new ToolStripMenuItem($"{prefix} {it.Label}: {it.Value}")
             {
                 Enabled = false,
-                ForeColor = it.Good ? Color.FromArgb(0x3E, 0xE6, 0xA0) : Color.FromArgb(0xFF, 0xA8, 0x3A),
+                ForeColor = it.Good ? Color.FromArgb(0x38, 0xB6, 0xFF) : Color.FromArgb(0xFF, 0x8C, 0x2A),
             });
         }
 

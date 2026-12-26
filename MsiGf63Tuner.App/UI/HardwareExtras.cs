@@ -210,7 +210,7 @@ internal sealed class PillToggleSwitch : Control
         }
     }
 
-    public Color OnColor { get; set; } = Color.FromArgb(0x22, 0xD3, 0x8B);
+    public Color OnColor { get; set; } = Color.FromArgb(0x38, 0xB6, 0xFF);
     public Color OffTrackColor { get; set; } = Color.FromArgb(0x1B, 0x13, 0x1F);
     public Color OffBorderColor { get; set; } = Color.FromArgb(0x52, 0x35, 0x45);
     public Color LabelColor { get; set; } = Color.FromArgb(0xE8, 0xE2, 0xEA);
@@ -340,7 +340,7 @@ internal static class BottleneckAnalyzer
         }
         if (dgpuLoadPct.HasValue && dgpuLoadPct.Value >= 88.0)
         {
-            return ("GPU-BND", Color.FromArgb(0x3E, 0xE6, 0xA0), $"dGPU saturated ({dgpuLoadPct.Value:F0}%) — normal for gaming");
+            return ("GPU-BND", Color.FromArgb(0x38, 0xB6, 0xFF), $"dGPU saturated ({dgpuLoadPct.Value:F0}%) — normal for gaming");
         }
         if (cpuLoadPct >= 85.0 && (!dgpuLoadPct.HasValue || dgpuLoadPct.Value < 75.0))
         {

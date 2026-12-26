@@ -74,7 +74,7 @@ internal sealed class OverlayForm : Form
     private static readonly Color ColNet = Color.FromArgb(0xFF, 0x2E, 0x5B);
     private static readonly Color ColNetRx = Color.FromArgb(0x00, 0xE5, 0xFF);
     private static readonly Color ColNetTx = Color.FromArgb(0xFF, 0x8A, 0x5C);
-    private static readonly Color ColNetPing = Color.FromArgb(0x3E, 0xE6, 0xA0);
+    private static readonly Color ColNetPing = Color.FromArgb(0x38, 0xB6, 0xFF);
     private static readonly Color ColFpsLabel = Color.FromArgb(0xFF, 0x2E, 0x5B);
     private static readonly Color ColFpsLow = Color.FromArgb(0x00, 0xE5, 0xFF);
     private static readonly Color ColValue = Color.FromArgb(0xF5, 0xF5, 0xF8);

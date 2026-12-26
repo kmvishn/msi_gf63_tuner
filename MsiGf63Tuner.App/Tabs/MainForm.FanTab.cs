@@ -93,7 +93,7 @@ internal sealed partial class MainForm
 
         Label lblProf = new()
         {
-            Text = "02 // FAN PROFILE",
+            Text = "02 // THERMAL & FAN PROFILE",
             AutoSize = true,
             Anchor = AnchorStyles.Left,
             Font = new Font("Consolas", 8.6F, FontStyle.Bold),
@@ -201,7 +201,7 @@ internal sealed partial class MainForm
 
         Label turbineTitle = new()
         {
-            Text = "TURBINE DRIVE // RPM",
+            Text = "02 // TURBINE DRIVE · RPM",
             Dock = DockStyle.Fill,
             Font = new Font("Consolas", 8.0F, FontStyle.Bold),
             ForeColor = ModernTheme.MsiRed,
