@@ -66,7 +66,8 @@ internal sealed class ChassisBlueprintView : Control
         public bool OnAc { get; set; }
         public string BatWatts { get; set; } = "-- W";
         public string BatEta { get; set; } = "";
-        public string BatHealth { get; set; } = "Health: --";
+        public string BatHealth { get; set; } = "--";
+        public string BatCapacity { get; set; } = "51.3 Wh · 3-CELL";
     }
 
     // Virtual layout constants (fills 928x660 cleanly with generous padding & gutters)
@@ -109,7 +110,7 @@ internal sealed class ChassisBlueprintView : Control
     private readonly Font _fValLg = new("Consolas", 13.0f, FontStyle.Bold);
     private readonly Font _fHero = new("Consolas", 31f, FontStyle.Bold);
     private readonly Font _fRpm = new("Consolas", 19.5f, FontStyle.Bold);
-    private readonly Font _fArc = new("Consolas", 11.0f, FontStyle.Bold);
+    private readonly Font _fArc = new("Consolas", 9.6f, FontStyle.Bold);
 
     private readonly SolidBrush _bText = new(s_text);
     private readonly SolidBrush _bSub = new(s_sub);
@@ -135,9 +136,10 @@ internal sealed class ChassisBlueprintView : Control
     private readonly Pen _pDyn = new(s_crimson, 1.25f);
     private readonly Pen _pPipe = new(s_crimson, 2.4f) { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round };
 
-    private readonly StringFormat _sfCenter = new() { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
-    private readonly StringFormat _sfRight = new() { Alignment = StringAlignment.Far };
-    private readonly StringFormat _sfMidRight = new() { Alignment = StringAlignment.Far, LineAlignment = StringAlignment.Center };
+    private readonly StringFormat _sfCenter = new() { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap, Trimming = StringTrimming.EllipsisCharacter };
+    private readonly StringFormat _sfLeft = new() { Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Near, FormatFlags = StringFormatFlags.NoWrap, Trimming = StringTrimming.EllipsisCharacter };
+    private readonly StringFormat _sfRight = new() { Alignment = StringAlignment.Far, FormatFlags = StringFormatFlags.NoWrap, Trimming = StringTrimming.EllipsisCharacter };
+    private readonly StringFormat _sfMidRight = new() { Alignment = StringAlignment.Far, LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap, Trimming = StringTrimming.EllipsisCharacter };
 
     public event EventHandler TurbineClicked;
     public event EventHandler DgpuToggleClicked;
@@ -168,7 +170,7 @@ internal sealed class ChassisBlueprintView : Control
             _bDyn.Dispose();
             _pLine.Dispose(); _pLineHi.Dispose(); _pTick.Dispose(); _pBlade.Dispose();
             _pHub.Dispose(); _pShroud.Dispose(); _pArcBg.Dispose(); _pDyn.Dispose(); _pPipe.Dispose();
-            _sfCenter.Dispose(); _sfRight.Dispose(); _sfMidRight.Dispose();
+            _sfCenter.Dispose(); _sfLeft.Dispose(); _sfRight.Dispose(); _sfMidRight.Dispose();
         }
         base.Dispose(disposing);
     }
@@ -320,9 +322,9 @@ internal sealed class ChassisBlueprintView : Control
         // --- Row 3: Sleek battery strip (y=496..556, h=60) ---
         DrawCardShell(g, 44f, 496f, 812f, 60f);
         g.DrawString("07 · BATTERY", _fSec, _bSub, 64f, 505f);
-        g.DrawString("51.3 Wh · 3-CELL", _fTiny, _bDim, 64f, 523f);
-        g.DrawString("HEALTH", _fTiny, _bDim, 354f, 505f);
-        g.DrawString("POWER", _fTiny, _bDim, 506f, 505f);
+        g.DrawString("HEALTH", _fTiny, _bDim, 268f, 505f);
+        g.DrawString("CAPACITY", _fTiny, _bDim, 354f, 505f);
+        g.DrawString("POWER", _fTiny, _bDim, 520f, 505f);
     }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -364,32 +366,32 @@ internal sealed class ChassisBlueprintView : Control
         // === 01 · CPU + iGPU ===
         DrawTopAccent(g, 44f, 80f, 270f, cpuCol);
         DrawPill(g, 296f, 94f, st.Mode, s_crimsonSoft);
-        DrawGaugeArc(g, 97f, 168f, 30f, st.CpuLoadPct, cpuCol);
-        g.DrawString($"{st.CpuLoadPct}%", _fArc, _bText, new RectangleF(64f, 155f, 66f, 24f), _sfCenter);
+        DrawGaugeArc(g, 97f, 168f, 32f, st.CpuLoadPct, cpuCol);
+        g.DrawString($"{st.CpuLoadPct}%", _fArc, _bText, new RectangleF(65f, 155f, 64f, 26f), _sfCenter);
         _bDyn.Color = cpuCol;
         g.DrawString(st.CpuTempC > 0 ? $"{st.CpuTempC}°" : "--°", _fHero, _bDyn, 144f, 138f);
-        g.DrawString(st.CpuClk, _fVal, _bText, 64f, 241f);
-        g.DrawString(st.CpuPwr, _fVal, _bText, 186f, 241f);
-        g.DrawString(st.CpuPeakC > 0 ? $"{st.CpuPeakC}°C" : "--", _fVal, _bText, 64f, 279f);
-        g.DrawString($"{st.CpuLoadPct}%", _fVal, _bText, 186f, 279f);
+        g.DrawString(st.CpuClk, _fVal, _bText, new RectangleF(64f, 241f, 114f, 20f), _sfLeft);
+        g.DrawString(st.CpuPwr, _fVal, _bText, new RectangleF(186f, 241f, 110f, 20f), _sfLeft);
+        g.DrawString(st.CpuPeakC > 0 ? $"{st.CpuPeakC}°C" : "--", _fVal, _bText, new RectangleF(64f, 279f, 114f, 20f), _sfLeft);
+        g.DrawString($"{st.CpuLoadPct}%", _fVal, _bText, new RectangleF(186f, 279f, 110f, 20f), _sfLeft);
         // Integrated iGPU footer row (clean single line — no inner box)
-        g.DrawString(st.IgpuVram, _fTiny, _bDim, 64f, 333f);
-        g.DrawString($"{st.IgpuLoadPct}% LOAD", _fVal, _bText, 296f, 314f, _sfRight);
-        g.DrawString(st.IgpuPwr, _fTiny, _bSub, 296f, 333f, _sfRight);
+        g.DrawString(st.IgpuVram, _fTiny, _bDim, new RectangleF(64f, 333f, 130f, 16f), _sfLeft);
+        g.DrawString($"{st.IgpuLoadPct}% LOAD", _fVal, _bText, new RectangleF(194f, 314f, 102f, 20f), _sfRight);
+        g.DrawString(st.IgpuPwr, _fTiny, _bSub, new RectangleF(204f, 333f, 92f, 16f), _sfRight);
 
         // === 02 · dGPU ===
         DrawTopAccent(g, 334f, 80f, 250f, gpuCol);
         DrawPill(g, 566f, 94f, st.DgpuActive ? "D0 ON" : "D3 COLD", gpuCol);
-        DrawGaugeArc(g, 385f, 168f, 30f, st.DgpuActive ? st.DgpuLoadPct : 0, gpuCol);
-        g.DrawString(st.DgpuActive ? $"{st.DgpuLoadPct}%" : "D3", _fArc, _bText, new RectangleF(352f, 155f, 66f, 24f), _sfCenter);
+        DrawGaugeArc(g, 385f, 168f, 32f, st.DgpuActive ? st.DgpuLoadPct : 0, gpuCol);
+        g.DrawString(st.DgpuActive ? $"{st.DgpuLoadPct}%" : "D3", _fArc, _bText, new RectangleF(353f, 155f, 64f, 26f), _sfCenter);
         _bDyn.Color = st.DgpuActive ? s_amber : s_slate;
         g.DrawString(st.DgpuActive && st.DgpuTempC > 0 ? $"{st.DgpuTempC}°" : "OFF", _fHero, _bDyn, 430f, 138f);
-        g.DrawString(st.DgpuVram, _fVal, _bText, 354f, 241f);
-        g.DrawString(st.DgpuPwr, _fVal, _bText, 472f, 241f);
-        g.DrawString(st.DgpuActive ? $"{st.DgpuLoadPct}%" : "0%", _fVal, _bText, 354f, 279f);
-        g.DrawString(locked ? "LOCKED" : (st.DgpuActive ? "ACTIVE" : "ECO"), _fVal, _bDyn, 472f, 279f);
+        g.DrawString(st.DgpuVram, _fVal, _bText, new RectangleF(354f, 241f, 110f, 20f), _sfLeft);
+        g.DrawString(st.DgpuPwr, _fVal, _bText, new RectangleF(472f, 241f, 96f, 20f), _sfLeft);
+        g.DrawString(st.DgpuActive ? $"{st.DgpuLoadPct}%" : "0%", _fVal, _bText, new RectangleF(354f, 279f, 110f, 20f), _sfLeft);
+        g.DrawString(locked ? "LOCKED" : (st.DgpuActive ? "ACTIVE" : "ECO"), _fVal, _bDyn, new RectangleF(472f, 279f, 96f, 20f), _sfLeft);
         string gpuFoot = st.DgpuActive ? "MUX-LESS · DIRECT RENDER ACTIVE" : (locked ? "MUX-LESS · D3 ECO LOCKED" : "MUX-LESS · STANDBY READY");
-        g.DrawString(gpuFoot, _fTiny, _bDyn, 354f, 323f);
+        g.DrawString(gpuFoot, _fTiny, _bDyn, new RectangleF(354f, 323f, 214f, 16f), _sfLeft);
 
         // === 03 · TURBINE (clickable → 02 THERMAL) ===
         Color turbCol = _hoverTurbine || st.CoolerBoost ? s_crimson : s_crimsonSoft;
@@ -421,25 +423,33 @@ internal sealed class ChassisBlueprintView : Control
         DrawBar(g, 624f, 333f, 212f, 5f, st.FanDutyPct / 100f, turbCol);
 
         // === 04 · MEMORY ===
-        g.DrawString($"{st.RamPct}%", _fValLg, _bText, 294f, 394f, _sfRight);
-        g.DrawString(st.RamText, _fLabel, _bText, 64f, 434f);
+        g.DrawString($"{st.RamPct}%", _fValLg, _bText, new RectangleF(200f, 394f, 94f, 22f), _sfRight);
+        g.DrawString(st.RamText, _fLabel, _bText, new RectangleF(64f, 434f, 230f, 18f), _sfLeft);
         DrawBar(g, 64f, 456f, 230f, 4f, st.RamPct / 100f, s_slate);
 
-        // === 05 · NETWORK ===
-        g.DrawString(st.NetPing, _fVal, _bCrimson, 566f, 397f, _sfRight);
-        g.DrawString(st.NetRx, _fLabel, _bText, 354f, 444f);
-        g.DrawString(st.NetTx, _fLabel, _bSub, 566f, 444f, _sfRight);
+        // === 05 · NETWORK (bounded RX/TX halves — zero collision even at 4-digit KB/s) ===
+        g.DrawString(st.NetPing, _fVal, _bCrimson, new RectangleF(476f, 397f, 90f, 20f), _sfRight);
+        g.DrawString(st.NetRx, _fLabel, _bText, new RectangleF(354f, 444f, 105f, 18f), _sfLeft);
+        g.DrawString(st.NetTx, _fLabel, _bSub, new RectangleF(461f, 444f, 105f, 18f), _sfRight);
 
         // === 06 · STORAGE ===
-        g.DrawString(st.NvmeText, _fLabel, _bText, 624f, 444f);
+        g.DrawString(st.NvmeText, _fLabel, _bText, new RectangleF(624f, 444f, 212f, 18f), _sfLeft);
 
-        // === 07 · BATTERY STRIP (sleek bottom progress bar, zero garish red slab) ===
+        // === 07 · BATTERY STRIP (4 bounded non-overlapping columns + sleek bottom bar) ===
         string modeTag = st.OnAc ? "AC" : "ON BATT";
-        g.DrawString(st.BatHealth.Replace("Health: ", ""), _fVal, _bText, 354f, 519f);
-        string pwrTxt = string.IsNullOrEmpty(st.BatEta) ? st.BatWatts : $"{st.BatWatts}  ·  {st.BatEta}";
-        g.DrawString(pwrTxt, _fVal, _bText, 506f, 519f);
-        g.DrawString($"{st.BatPct}%", _fRpm, _bText, 836f, 505f, _sfRight);
-        g.DrawString(modeTag, _fTiny, st.OnAc ? _bCrimson : _bSub, 836f, 532f, _sfRight);
+        string shortHealth = st.BatHealth ?? "--";
+        int pIdx = shortHealth.IndexOf('(');
+        if (pIdx > 0) shortHealth = shortHealth.Substring(0, pIdx).Trim();
+        shortHealth = shortHealth.Replace("Health: ", "");
+        if (string.IsNullOrEmpty(shortHealth)) shortHealth = "--";
+
+        g.DrawString(st.OnAc ? "CHARGING / AC" : "DISCHARGING", _fTiny, _bDim, new RectangleF(64f, 523f, 186f, 16f), _sfLeft);
+        g.DrawString(shortHealth, _fVal, _bText, new RectangleF(268f, 519f, 78f, 20f), _sfLeft);
+        g.DrawString(st.BatCapacity ?? "51.3 Wh · 3-CELL", _fTiny, _bSub, new RectangleF(354f, 521f, 158f, 18f), _sfLeft);
+        string pwrTxt = string.IsNullOrEmpty(st.BatEta) ? st.BatWatts : $"{st.BatWatts} · {st.BatEta}";
+        g.DrawString(pwrTxt, _fVal, _bText, new RectangleF(520f, 519f, 232f, 20f), _sfLeft);
+        g.DrawString($"{st.BatPct}%", _fRpm, _bText, new RectangleF(752f, 505f, 84f, 28f), _sfRight);
+        g.DrawString(modeTag, _fTiny, st.OnAc ? _bCrimson : _bSub, new RectangleF(752f, 532f, 84f, 14f), _sfRight);
         Color batCol = st.BatPct <= 20 ? s_crimson : (st.OnAc ? s_crimsonSoft : s_coolBlue);
         DrawBar(g, 64f, 545f, 772f, 3.5f, st.BatPct / 100f, batCol);
     }

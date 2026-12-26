@@ -145,13 +145,19 @@ internal sealed partial class MainForm
             ? $"{_nvmeHealth.TempC}°C · {_nvmeHealth.WearPercent}% wear"
             : "512 GB · PCIe 3.0 x4";
 
+        string batHealthPct = _batHealth is { Valid: true } ? $"{_batHealth.HealthPercent:F1}%" : "--";
+        string batCapText = _batHealth is { Valid: true }
+            ? $"{_batHealth.FullChargedCapacityMWh / 1000.0:F1} / {_batHealth.DesignedCapacityMWh / 1000.0:F1} Wh" +
+              (_batHealth.CycleCount > 0 ? $" · {_batHealth.CycleCount} cyc" : "")
+            : "51.3 Wh · 3-CELL";
+
         _blueprintView.UpdateState(new ChassisBlueprintView.BlueprintState
         {
             CpuTempC = _lastCpuTempC,
             CpuPeakC = _cpuPeakTempC,
             CpuLoadPct = _cpuLoadPct,
-            CpuClk = lblCpuClock?.Text ?? "--",
-            CpuPwr = lblCpuPkgW?.Text ?? "--",
+            CpuClk = !string.IsNullOrEmpty(_prevCpuClock) ? _prevCpuClock : (lblCpuClock?.Text ?? "--"),
+            CpuPwr = !string.IsNullOrEmpty(_prevCpuPkgW) ? _prevCpuPkgW : (lblCpuPkgW?.Text ?? "--"),
             Mode = modeLabel,
             IgpuLoadPct = igpuLoad,
             IgpuPwr = igpuPwr,
@@ -166,7 +172,7 @@ internal sealed partial class MainForm
             FanDutyPct = _fanSpeedPct,
             CoolerBoost = chkFullBlast?.Checked ?? false,
             RamPct = _ramLoadPct,
-            RamText = lblRamUsed?.Text ?? "-- / 16.0 GB",
+            RamText = !string.IsNullOrEmpty(_prevRamUsed) ? _prevRamUsed : (lblRamUsed?.Text ?? "-- / 16.0 GB"),
             NetRx = (_prevNetRx ?? "↓ 0 KB/s").Replace("↓", "RX"),
             NetTx = (_prevNetTx ?? "↑ 0 KB/s").Replace("↑", "TX"),
             NetPing = _lastPingMs >= 0 ? $"{_lastPingMs} ms" : "-- ms",
@@ -175,7 +181,8 @@ internal sealed partial class MainForm
             OnAc = ps.PowerLineStatus == PowerLineStatus.Online,
             BatWatts = batWattsText,
             BatEta = batEta,
-            BatHealth = FormatBatteryHealthBadge(_batHealth),
+            BatHealth = batHealthPct,
+            BatCapacity = batCapText,
         });
     }
 

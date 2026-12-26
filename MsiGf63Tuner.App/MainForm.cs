@@ -2829,6 +2829,7 @@ internal sealed partial class MainForm : Form
         int ramPct = s.RamTotalMB > 0
             ? (int)Math.Round(Math.Max(0, Math.Min(100, s.RamUsedMB * 100.0 / s.RamTotalMB)))
             : 0;
+        string ramText = s.RamTotalMB > 0 ? $"{s.RamUsedMB / 1024:F1} / {s.RamTotalMB / 1024:F1} GB" : "--";
         if (!blueprintCovering)
         {
             UpdateLabelIfChanged(_ramLoadLabel, ref _prevRamPct, s.RamTotalMB > 0 ? $"{ramPct}%" : "--");
@@ -2837,12 +2838,12 @@ internal sealed partial class MainForm : Form
                 _ramLoadPct = ramPct;
                 _ramGaugePanel?.Invalidate();
             }
-            UpdateLabelIfChanged(lblRamUsed, ref _prevRamUsed,
-                s.RamTotalMB > 0 ? $"{s.RamUsedMB / 1024:F1} / {s.RamTotalMB / 1024:F1} GB" : "--");
+            UpdateLabelIfChanged(lblRamUsed, ref _prevRamUsed, ramText);
         }
         else
         {
             _ramLoadPct = ramPct;
+            _prevRamUsed = ramText;
         }
 
         // Battery charge % gauge + draw + power state
