@@ -28,6 +28,7 @@ internal static class AudioDisplayControls
 {
     private const string DwmKeyPath = @"SOFTWARE\Microsoft\Windows\Dwm";
     private const string MpoValueName = "OverlayTestMode";
+    private const string MpoMinFpsValueName = "OverlayMinFPS";
     private const int MpoDisableValue = 5;
 
     public static bool IsMpoDisabled()
@@ -57,10 +58,13 @@ internal static class AudioDisplayControls
             if (disable)
             {
                 k.SetValue(MpoValueName, MpoDisableValue, RegistryValueKind.DWord);
-                return new DeviceToggleResult { Success = true, RebootRequired = true, Message = "MPO OFF (reboot)" };
+                // Win11 24H2/25H2/26300 companion key: stops DWM dynamic overlay-mode swaps on Alt+Tab
+                k.SetValue(MpoMinFpsValueName, 0, RegistryValueKind.DWord);
+                return new DeviceToggleResult { Success = true, RebootRequired = true, Message = "MPO OFF + MinFPS=0 (reboot)" };
             }
 
             k.DeleteValue(MpoValueName, throwOnMissingValue: false);
+            k.DeleteValue(MpoMinFpsValueName, throwOnMissingValue: false);
             return new DeviceToggleResult { Success = true, RebootRequired = true, Message = "MPO ON (reboot)" };
         }
         catch (Exception ex)
