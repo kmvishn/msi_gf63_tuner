@@ -129,7 +129,7 @@ internal sealed class ChassisBlueprintView : Control
     private readonly Font _fHeroUnit = new("Segoe UI", 11.5f, FontStyle.Bold);
     private readonly Font _fRpm = new("Segoe UI", 21.0f, FontStyle.Bold);
     private readonly Font _fRpmUnit = new("Consolas", 8.6f, FontStyle.Bold);
-    private readonly Font _fBatHero = new("Segoe UI", 19.5f, FontStyle.Bold);
+    private readonly Font _fBatHero = new("Segoe UI", 16.5f, FontStyle.Bold);
     private readonly Font _fArc = new("Consolas", 9.6f, FontStyle.Bold);
 
     private readonly SolidBrush _bText = new(s_text);
@@ -294,11 +294,11 @@ internal sealed class ChassisBlueprintView : Control
         g.TranslateTransform(_lastOx, _lastOy);
         g.ScaleTransform(scale, scale);
 
-        // Minimalist flagship header
+        // Minimalist flagship header (dynamically spaced — zero overlap at any DPI/font)
         g.FillRectangle(_bCrimson, 24f, 18f, 3f, 14f);
-        g.DrawString("MS-16R7", _fTitle, _bText, 35f, 13f);
-        g.DrawString("LIVE HARDWARE TELEMETRY", _fTiny, _bSub, 108f, 19f);
-        g.DrawString("·  THIN GF63 12HW", _fTiny, _bDim, 260f, 19f);
+        g.DrawString("MS-16R7", _fTitle, _bText, 35f, 12f);
+        float titleEnd = 35f + g.MeasureString("MS-16R7", _fTitle).Width + 14f;
+        g.DrawString("LIVE HARDWARE TELEMETRY  ·  THIN GF63 12HW", _fTiny, _bSub, titleEnd, 18f);
 
         // Subtle anodized chassis enclosure
         RectangleF chRect = new(24f, 49f, 852f, 525f);
@@ -331,7 +331,7 @@ internal sealed class ChassisBlueprintView : Control
         DrawCardHeader(g, 354f, 95f, "02", "GRAPHICS");
         g.DrawLine(_pLine, 352f, 122f, 566f, 122f);
         g.DrawString("STATE", _fTiny, _bDim, new RectangleF(353f, 204f, 64f, 13f), _sfCenter);
-        g.DrawString("ARC A370M · 4 GB GDDR6", _fTiny, _bSub, 432f, 188f);
+        g.DrawString("ARC A370M · 4 GB", _fTiny, _bSub, new RectangleF(432f, 188f, 136f, 16f), _sfLeft);
         g.DrawString("VRAM", _fTiny, _bDim, 354f, 224f);
         g.DrawString("POWER", _fTiny, _bDim, 472f, 224f);
         g.DrawString("LOAD", _fTiny, _bDim, 354f, 261f);
@@ -433,7 +433,7 @@ internal sealed class ChassisBlueprintView : Control
         g.DrawString($"{st.CpuLoadPct}%", _fArc, _bText, new RectangleF(65f, 155f, 64f, 26f), _sfCenter);
         DrawSplitHero(g, 142f, 134f, st.CpuTempC > 0 ? st.CpuTempC.ToString(CultureInfo.InvariantCulture) : "--", "°C", cpuCol);
         // Subtle embedded live CPU load sparkline right under hero row (zero-alloc)
-        DrawCpuSparkline(g, 146f, 198f, 146f, 18f, cpuCol);
+        DrawCpuSparkline(g, 146f, 202f, 146f, 14f, cpuCol);
 
         g.DrawString(st.CpuClk, _fVal, _bText, new RectangleF(64f, 237f, 114f, 20f), _sfLeft);
         g.DrawString(st.CpuPwr, _fVal, _bText, new RectangleF(186f, 237f, 110f, 20f), _sfLeft);
@@ -496,9 +496,9 @@ internal sealed class ChassisBlueprintView : Control
         g.DrawString($"{st.FanDutyPct}% DUTY", _fTiny, _bSub, 624f, 314f);
         DrawSegmentedBar(g, 624f, 331f, 212f, 8f, 20, st.FanDutyPct / 100f, turbCol);
 
-        // === 04 · MEMORY (16-segment meter) ===
+        // === 04 · MEMORY (16-segment meter, aligned baseline with 06) ===
         g.DrawString($"{st.RamPct}%", _fValLg, _bText, new RectangleF(200f, 392f, 94f, 24f), _sfRight);
-        g.DrawString(st.RamText, _fVal, _bText, new RectangleF(64f, 434f, 230f, 18f), _sfLeft);
+        g.DrawString(st.RamText, _fVal, _bText, new RectangleF(64f, 432f, 230f, 18f), _sfLeft);
         DrawSegmentedBar(g, 64f, 456f, 230f, 5f, 16, st.RamPct / 100f, s_slate);
 
         // === 05 · NETWORK (dynamic ping dot hugged cleanly to text + RX/TX split) ===
@@ -509,11 +509,11 @@ internal sealed class ChassisBlueprintView : Control
         g.DrawString("↓ " + (st.NetRx ?? "0 KB/s").Replace("RX ", ""), _fVal, _bText, new RectangleF(354f, 442f, 108f, 18f), _sfLeft);
         g.DrawString("↑ " + (st.NetTx ?? "0 KB/s").Replace("TX ", ""), _fVal, _bSub, new RectangleF(460f, 442f, 106f, 18f), _sfRight);
 
-        // === 06 · STORAGE (clean NVMe readout + thin rail) ===
-        g.DrawString(st.NvmeText, _fVal, _bText, new RectangleF(624f, 438f, 212f, 18f), _sfLeft);
-        DrawBar(g, 624f, 458f, 212f, 3f, 0.96f, Color.FromArgb(95, s_slate));
+        // === 06 · STORAGE (aligned baseline with 04 + clean gap above rail) ===
+        g.DrawString(st.NvmeText, _fVal, _bText, new RectangleF(624f, 432f, 212f, 18f), _sfLeft);
+        DrawBar(g, 624f, 457f, 212f, 3f, 0.96f, Color.FromArgb(95, s_slate));
 
-        // === 07 · BATTERY STRIP (4 bounded non-overlapping columns + sleek bottom bar) ===
+        // === 07 · BATTERY STRIP (4 bounded non-overlapping columns + generous vertical clearance) ===
         string modeTag = st.OnAc ? "AC ONLINE" : "ON BATTERY";
         string shortHealth = st.BatHealth ?? "--";
         int pIdx = shortHealth.IndexOf('(');
@@ -525,11 +525,11 @@ internal sealed class ChassisBlueprintView : Control
         g.DrawString(shortHealth, _fVal, _bText, new RectangleF(268f, 519f, 78f, 20f), _sfLeft);
         g.DrawString(st.BatCapacity ?? "51.3 Wh · 3-CELL", _fTiny, _bSub, new RectangleF(354f, 521f, 158f, 18f), _sfLeft);
         string pwrTxt = string.IsNullOrEmpty(st.BatEta) ? st.BatWatts : $"{st.BatWatts} · {st.BatEta}";
-        g.DrawString(pwrTxt, _fVal, _bText, new RectangleF(520f, 519f, 232f, 20f), _sfLeft);
-        g.DrawString($"{st.BatPct}%", _fBatHero, _bText, new RectangleF(752f, 499f, 84f, 30f), _sfRight);
+        g.DrawString(pwrTxt, _fVal, _bText, new RectangleF(520f, 519f, 224f, 20f), _sfLeft);
+        g.DrawString($"{st.BatPct}%", _fBatHero, _bText, new RectangleF(748f, 500f, 88f, 28f), _sfRight);
         g.DrawString(modeTag, _fTiny, st.OnAc ? _bCrimson : _bSub, new RectangleF(744f, 530f, 92f, 14f), _sfRight);
         Color batCol = st.BatPct <= 20 ? s_crimson : (st.OnAc ? s_crimsonSoft : s_coolBlue);
-        DrawBar(g, 64f, 545f, 772f, 3.5f, st.BatPct / 100f, batCol);
+        DrawBar(g, 64f, 547f, 772f, 3.5f, st.BatPct / 100f, batCol);
     }
 
     private void DrawCardShell(Graphics g, float x, float y, float w, float h)

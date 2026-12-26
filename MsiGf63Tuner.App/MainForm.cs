@@ -687,7 +687,7 @@ internal sealed partial class MainForm : Form
                             string modeShort = _gamingSnap.Active
                                 ? "GAME"
                                 : (cboPerfMode?.SelectedItem?.ToString() ?? "BAL").ToUpperInvariant();
-                            if (modeShort.Length > 7) modeShort = modeShort.Substring(0, 7);
+                            if (modeShort.Length > 10) modeShort = modeShort.Substring(0, 10);
                             _cmdRail.UpdateTelemetry(cpuTemp, shownGpuTemp, dgpuOn, dgpuLbl, _cachedRailHz, _cachedMpoOff, modeShort);
                         }
                         PushBlueprintState();
