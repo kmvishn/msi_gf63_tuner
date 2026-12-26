@@ -1195,7 +1195,7 @@ internal sealed partial class MainForm : Form
 
         if (lblHeaderSubtitle != null)
         {
-            lblHeaderSubtitle.Text = "MS-16R7 // COMMAND DECK v4.0  ● ONLINE";
+            lblHeaderSubtitle.Text = "MS-16R7 // COMMAND DECK  ● ONLINE";
             lblHeaderSubtitle.ForeColor = cyberPulse;
         }
 

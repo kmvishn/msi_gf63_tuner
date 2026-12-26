@@ -125,8 +125,8 @@ internal sealed class ChassisBlueprintView : Control
     private readonly Font _fLabel = new("Consolas", 7.9f, FontStyle.Regular);
     private readonly Font _fVal = new("Consolas", 10.2f, FontStyle.Bold);
     private readonly Font _fValLg = new("Segoe UI", 12.0f, FontStyle.Bold);
-    private readonly Font _fHero = new("Segoe UI", 31.0f, FontStyle.Bold);
-    private readonly Font _fHeroUnit = new("Segoe UI", 11.5f, FontStyle.Bold);
+    private readonly Font _fHero = new("Segoe UI", 27.5f, FontStyle.Bold);
+    private readonly Font _fHeroUnit = new("Segoe UI", 10.8f, FontStyle.Bold);
     private readonly Font _fRpm = new("Segoe UI", 21.0f, FontStyle.Bold);
     private readonly Font _fRpmUnit = new("Consolas", 8.6f, FontStyle.Bold);
     private readonly Font _fBatHero = new("Segoe UI", 16.5f, FontStyle.Bold);
@@ -316,7 +316,7 @@ internal sealed class ChassisBlueprintView : Control
         DrawCardHeader(g, 64f, 95f, "01", "PROCESSOR");
         g.DrawLine(_pLine, 62f, 122f, 296f, 122f);
         g.DrawString("LOAD", _fTiny, _bDim, new RectangleF(65f, 204f, 64f, 13f), _sfCenter);
-        g.DrawString("i5-12500H · 12C / 16T", _fTiny, _bSub, 146f, 188f);
+        g.DrawString("i5-12500H · 12C / 16T", _fTiny, _bSub, 145f, 183f);
         g.DrawString("CLOCK", _fTiny, _bDim, 64f, 224f);
         g.DrawString("POWER", _fTiny, _bDim, 186f, 224f);
         g.DrawString("PEAK", _fTiny, _bDim, 64f, 261f);
@@ -331,7 +331,7 @@ internal sealed class ChassisBlueprintView : Control
         DrawCardHeader(g, 354f, 95f, "02", "GRAPHICS");
         g.DrawLine(_pLine, 352f, 122f, 566f, 122f);
         g.DrawString("STATE", _fTiny, _bDim, new RectangleF(353f, 204f, 64f, 13f), _sfCenter);
-        g.DrawString("ARC A370M · 4 GB", _fTiny, _bSub, new RectangleF(432f, 188f, 136f, 16f), _sfLeft);
+        g.DrawString("ARC A370M · 4 GB", _fTiny, _bSub, new RectangleF(431f, 183f, 136f, 16f), _sfLeft);
         g.DrawString("VRAM", _fTiny, _bDim, 354f, 224f);
         g.DrawString("POWER", _fTiny, _bDim, 472f, 224f);
         g.DrawString("LOAD", _fTiny, _bDim, 354f, 261f);
@@ -428,12 +428,12 @@ internal sealed class ChassisBlueprintView : Control
         // === 01 · CPU + iGPU ===
         DrawTopAccent(g, 44f, 80f, 270f, cpuCol);
         DrawPill(g, 296f, 94f, st.Mode, s_crimsonSoft);
-        DrawSoftHalo(g, 97f, 168f, 44f, cpuCol, st.CpuTempC >= 70 ? 22 : 12);
-        DrawGaugeArc(g, 97f, 168f, 32f, st.CpuLoadPct, cpuCol);
-        g.DrawString($"{st.CpuLoadPct}%", _fArc, _bText, new RectangleF(65f, 155f, 64f, 26f), _sfCenter);
-        DrawSplitHero(g, 142f, 134f, st.CpuTempC > 0 ? st.CpuTempC.ToString(CultureInfo.InvariantCulture) : "--", "°C", cpuCol);
+        DrawSoftHalo(g, 97f, 166f, 44f, cpuCol, st.CpuTempC >= 70 ? 22 : 12);
+        DrawGaugeArc(g, 97f, 166f, 32f, st.CpuLoadPct, cpuCol);
+        g.DrawString($"{st.CpuLoadPct}%", _fArc, _bText, new RectangleF(65f, 153f, 64f, 26f), _sfCenter);
+        DrawSplitHero(g, 142f, 130f, st.CpuTempC > 0 ? st.CpuTempC.ToString(CultureInfo.InvariantCulture) : "--", "°C", cpuCol);
         // Subtle embedded live CPU load sparkline right under hero row (zero-alloc)
-        DrawCpuSparkline(g, 146f, 202f, 146f, 14f, cpuCol);
+        DrawCpuSparkline(g, 145f, 202f, 146f, 13f, cpuCol);
 
         g.DrawString(st.CpuClk, _fVal, _bText, new RectangleF(64f, 237f, 114f, 20f), _sfLeft);
         g.DrawString(st.CpuPwr, _fVal, _bText, new RectangleF(186f, 237f, 110f, 20f), _sfLeft);
@@ -447,13 +447,13 @@ internal sealed class ChassisBlueprintView : Control
         // === 02 · dGPU ===
         DrawTopAccent(g, 334f, 80f, 250f, gpuCol);
         DrawPill(g, 566f, 94f, st.DgpuActive ? "D0 ON" : "D3 COLD", gpuCol);
-        if (st.DgpuActive) DrawSoftHalo(g, 385f, 168f, 44f, s_amber, 18);
-        DrawGaugeArc(g, 385f, 168f, 32f, st.DgpuActive ? st.DgpuLoadPct : 0, gpuCol);
-        g.DrawString(st.DgpuActive ? $"{st.DgpuLoadPct}%" : "D3", _fArc, _bText, new RectangleF(353f, 155f, 64f, 26f), _sfCenter);
+        if (st.DgpuActive) DrawSoftHalo(g, 385f, 166f, 44f, s_amber, 18);
+        DrawGaugeArc(g, 385f, 166f, 32f, st.DgpuActive ? st.DgpuLoadPct : 0, gpuCol);
+        g.DrawString(st.DgpuActive ? $"{st.DgpuLoadPct}%" : "D3", _fArc, _bText, new RectangleF(353f, 153f, 64f, 26f), _sfCenter);
         if (st.DgpuActive && st.DgpuTempC > 0)
-            DrawSplitHero(g, 428f, 134f, st.DgpuTempC.ToString(CultureInfo.InvariantCulture), "°C", s_amber);
+            DrawSplitHero(g, 428f, 130f, st.DgpuTempC.ToString(CultureInfo.InvariantCulture), "°C", s_amber);
         else
-            DrawSplitHero(g, 428f, 134f, "OFF", "", s_slate);
+            DrawSplitHero(g, 428f, 130f, "OFF", "", s_slate);
 
         g.DrawString(st.DgpuVram, _fVal, _bText, new RectangleF(354f, 237f, 110f, 20f), _sfLeft);
         g.DrawString(st.DgpuPwr, _fVal, _bText, new RectangleF(472f, 237f, 96f, 20f), _sfLeft);
@@ -571,7 +571,7 @@ internal sealed class ChassisBlueprintView : Control
         if (!string.IsNullOrEmpty(unit))
         {
             float mw = g.MeasureString(main, _fHero).Width;
-            g.DrawString(unit, _fHeroUnit, _bSub, x + mw - 6f, y + 9f);
+            g.DrawString(unit, _fHeroUnit, _bSub, x + mw - 5f, y + 7f);
         }
     }
 
