@@ -71,14 +71,8 @@ public static class Theme
     /// <summary>Subtle dark red for secondary indicators and accents.</summary>
     public static readonly Color AccentDim = Color.FromArgb(0x60, 0x0A, 0x1C);
 
-    /// <summary>Cyberpunk Electric Cyan. Real-time telemetry, CPU sensors, tech data.</summary>
-    public static readonly Color AccentCyan = Color.FromArgb(0x00, 0xF0, 0xFF);
-
-    /// <summary>Cyberpunk Neon Amber. GPU telemetry, reactor heat, performance mode.</summary>
-    public static readonly Color AccentAmber = Color.FromArgb(0xFF, 0xB8, 0x00);
-
-    /// <summary>Cyber Bio-Grid Green. Online status, battery ECO efficiency.</summary>
-    public static readonly Color AccentGreen = Color.FromArgb(0x00, 0xFF, 0x66);
+    /// <summary>Alert amber accent for warnings and dGPU active state.</summary>
+    public static readonly Color AccentAmber = Color.FromArgb(0xF5, 0xB8, 0x14);
     #endregion
 
     #region Dark title bar

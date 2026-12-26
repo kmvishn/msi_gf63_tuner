@@ -568,6 +568,8 @@ internal sealed partial class MainForm : Form
         GamingSuiteControls.SetKeepAwake(false);
         _bgCalm.RestoreAll();
         _trayIconRenderer.Dispose();
+        _trayBoldFont?.Dispose();
+        _trayBoldFont = null;
         // Disable Full Blast if it was enabled while the program
         // was running and the user wants it disabled on exit:
         if (chkFullBlast.Checked && CommonConfig.GetDisableFBOnExit())
@@ -3077,7 +3079,7 @@ internal sealed partial class MainForm : Form
         _netTxHistory.Add(snap.TxBytesPerSec);
         if (_netRxHistory.Count > MaxNetHistory) _netRxHistory.RemoveAt(0);
         if (_netTxHistory.Count > MaxNetHistory) _netTxHistory.RemoveAt(0);
-        if (tcMain.SelectedTab == TabMonitoring)
+        if (tcMain.SelectedTab == TabMonitoring && !(_blueprintView is { IsDisposed: false, Visible: true }))
         {
             _netGraphPanel?.Invalidate();
         }

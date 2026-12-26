@@ -26,17 +26,7 @@ public class DarkCheckBox : CheckBox
     private static readonly Pen s_uncheckedHoverBorderPen = new(Theme.AccentHover, 1.5f);
     private static readonly Pen s_uncheckedBorderPen = new(Theme.Border, 1.5f);
 
-    private static readonly Pen s_checkPen = CreateCheckPen(Color.White);
-    private static readonly Pen s_checkDisabledPen = CreateCheckPen(Color.FromArgb(170, 170, 170));
-
     private static readonly Color s_disabledTextColor = Color.FromArgb(90, 90, 105);
-
-    private static Pen CreateCheckPen(Color color) => new(color, 2.2f)
-    {
-        StartCap = LineCap.Round,
-        EndCap = LineCap.Round,
-        LineJoin = LineJoin.Round,
-    };
 
     private static readonly SolidBrush s_knobOn = new(Color.White);
     private static readonly SolidBrush s_knobOff = new(Color.FromArgb(0xB8, 0xAC, 0xB4));

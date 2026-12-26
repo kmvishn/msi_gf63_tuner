@@ -41,14 +41,19 @@ using MsiGf63Tuner.IPC;
 namespace MsiGf63Tuner.App;
 
 internal sealed partial class MainForm
-{    private void InitSystemTray()
+{
+    private Font _trayBoldFont;
+
+    private Font GetTrayBoldFont() => _trayBoldFont ??= new Font(Font, FontStyle.Bold);
+
+    private void InitSystemTray()
     {
         cmsTray = new ContextMenuStrip();
         Theme.Apply(cmsTray);
 
         ToolStripMenuItem tmiHeader = new("MSI GF63 Tuner")
         {
-            Font = new Font(Font, FontStyle.Bold),
+            Font = GetTrayBoldFont(),
             ForeColor = Theme.Accent,
             Enabled = false
         };
@@ -100,7 +105,7 @@ internal sealed partial class MainForm
 
         ToolStripMenuItem tmiOpen = new("Open Tuner", null, (s, e) => RestoreFromTray())
         {
-            Font = new Font(Font, FontStyle.Bold)
+            Font = GetTrayBoldFont()
         };
         cmsTray.Items.Add(tmiOpen);
 
@@ -264,12 +269,13 @@ internal sealed partial class MainForm
         if (_lblDevCtrlMsg is null || _lblDevCtrlMsg.IsDisposed) return;
 
         ContextMenuStrip pop = new();
+        pop.Closed += (s, e) => { if (!IsDisposed) BeginInvoke((Action)pop.Dispose); else pop.Dispose(); };
         Theme.Apply(pop);
 
         string headerText = _dgpuState is { Found: true }
             ? $"{_dgpuState.ShortName} — {(_dgpuPowerChain?.AllInD3 == true ? "D3 SLEEP" : "D0 ACTIVE")}"
             : "dGPU Power Chain";
-        pop.Items.Add(new ToolStripMenuItem(headerText) { Enabled = false, Font = new Font(Font, FontStyle.Bold) });
+        pop.Items.Add(new ToolStripMenuItem(headerText) { Enabled = false, Font = GetTrayBoldFont() });
         pop.Items.Add(new ToolStripSeparator());
 
         if (_dgpuPowerChain is { Nodes.Count: > 0 })
@@ -283,7 +289,7 @@ internal sealed partial class MainForm
 
         if (_dgpuWakeProcs is { Count: > 0 })
         {
-            pop.Items.Add(new ToolStripMenuItem("Holding dGPU awake:") { Enabled = false, Font = new Font(Font, FontStyle.Bold) });
+            pop.Items.Add(new ToolStripMenuItem("Holding dGPU awake:") { Enabled = false, Font = GetTrayBoldFont() });
             foreach (DgpuWakeProcess proc in _dgpuWakeProcs)
             {
                 string line = $"• {proc.Name} (PID {proc.Pid}, {proc.MemoryMB:F1} MB)";
@@ -442,8 +448,9 @@ internal sealed partial class MainForm
             _ecoModeActive, _dgpuPowerChain, _batHealth, fanName, ecName);
 
         ContextMenuStrip pop = new();
+        pop.Closed += (s, e) => { if (!IsDisposed) BeginInvoke((Action)pop.Dispose); else pop.Dispose(); };
         Theme.Apply(pop);
-        pop.Items.Add(new ToolStripMenuItem("SYSTEM READINESS (v3.1)") { Enabled = false, Font = new Font(Font, FontStyle.Bold) });
+        pop.Items.Add(new ToolStripMenuItem("SYSTEM READINESS") { Enabled = false, Font = GetTrayBoldFont() });
         pop.Items.Add(new ToolStripSeparator());
 
         foreach (ReadinessItem it in items)
