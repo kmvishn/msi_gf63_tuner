@@ -258,20 +258,22 @@ public static class ModernTheme
 
     private static readonly Pen s_cyberBorderPen = new(BorderDefault, 1f);
     private static readonly Pen s_cyberTopSpecPen = new(Color.FromArgb(26, 255, 255, 255), 1f);
-    private static readonly SolidBrush s_dotGridBrush = new(Color.FromArgb(22, 0xFF, 0x20, 0x4E));
+    private static readonly Color s_dotGridColor = Color.FromArgb(22, 0xFF, 0x20, 0x4E);
+    private static readonly Dictionary<int, TextureBrush> s_dotGridBrushes = [];
     private static readonly Dictionary<int, Pen> s_cyberAccentPens = [];
 
-    /// <summary>Draws a faint sci-fi micro-dot grid backdrop across a surface.</summary>
+    /// <summary>Draws a faint sci-fi micro-dot grid backdrop using a cached TextureBrush (1 blit).</summary>
     public static void DrawDotGrid(Graphics g, Rectangle rect, int step = 22)
     {
         if (step < 8 || rect.Width <= 0 || rect.Height <= 0) return;
-        for (int y = rect.Top + (step / 2); y < rect.Bottom; y += step)
+        if (!s_dotGridBrushes.TryGetValue(step, out TextureBrush brush))
         {
-            for (int x = rect.Left + (step / 2); x < rect.Right; x += step)
-            {
-                g.FillRectangle(s_dotGridBrush, x, y, 1, 1);
-            }
+            using Bitmap tile = new(step, step);
+            tile.SetPixel(step / 2, step / 2, s_dotGridColor);
+            brush = new TextureBrush(tile, WrapMode.Tile);
+            s_dotGridBrushes[step] = brush;
         }
+        g.FillRectangle(brush, rect);
     }
 
     private static void DrawCyberCardAccents(Graphics g, int r, int b, Color accent, int cut, int arm)

@@ -3613,20 +3613,16 @@ internal sealed partial class MainForm : Form
     private void tcMain_SelectedIndexChanged(object sender, EventArgs e)
     {
         TabPage active = tcMain.SelectedTab;
-        if (active != null)
-        {
-            active.Invalidate(true);
-            active.Update();
-        }
         if (active == TabMonitoring)
         {
             UpdateSensorsFromBackground();
         }
         else if (active == _tabTune)
         {
-            RefreshGpuPinUi();
+            // Defer HKLM registry reads off the click/paint frame for snappy tab switch
+            BeginInvoke((Action)(() => { if (!IsDisposed && tcMain.SelectedTab == _tabTune) RefreshGpuPinUi(); }));
         }
-        UpdatePolling();
+        BeginInvoke((Action)(() => { if (!IsDisposed) UpdatePolling(); }));
     }
 
     /// <summary>
