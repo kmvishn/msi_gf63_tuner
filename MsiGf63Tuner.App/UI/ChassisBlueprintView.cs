@@ -106,8 +106,10 @@ internal sealed class ChassisBlueprintView : Control
     private readonly float[] _cpuHist = new float[SparkCap];
     private int _cpuHistIdx;
     private int _cpuHistCount;
-    private readonly PointF[] _sparkPts = new PointF[SparkCap];
-    private readonly PointF[] _sparkPoly = new PointF[SparkCap + 2];
+    private PointF[] _sparkPts = Array.Empty<PointF>();
+    private PointF[] _sparkPoly = Array.Empty<PointF>();
+    private static readonly PointF[] s_cpuPipePts = [new PointF(179f, 80f), new PointF(179f, 63f), new PointF(712f, 63f), new PointF(712f, 80f)];
+    private static readonly PointF[] s_gpuPipePts = [new PointF(459f, 80f), new PointF(459f, 71f), new PointF(676f, 71f), new PointF(676f, 80f)];
 
     // Static CAD layer cache (rebuilt only on resize)
     private Bitmap _staticCache;
@@ -419,9 +421,9 @@ internal sealed class ChassisBlueprintView : Control
         g.DrawString(locked ? "UNLOCK dGPU · D3" : "LOCK dGPU · ECO", _fTiny, locked ? _bText : _bAmber,
             new RectangleF(_dgpuBtnHit.X + 18f, _dgpuBtnHit.Y, _dgpuBtnHit.Width - 22f, _dgpuBtnHit.Height), _sfCenter);
 
-        // Non-crossing thermal routing traces in open top gutter + traveling energy pulse
-        DrawHeatpipe(g, 179f, 63f, 712f, cpuCol, 2.2f, _pulseT);
-        DrawHeatpipe(g, 459f, 71f, 676f, gpuCol, 1.8f, st.DgpuActive ? ((_pulseT + 0.35f) % 1f) : -1f);
+        // Non-crossing thermal routing traces in open top gutter + traveling energy pulse (zero-alloc)
+        DrawHeatpipe(g, s_cpuPipePts, cpuCol, 2.2f, _pulseT);
+        DrawHeatpipe(g, s_gpuPipePts, gpuCol, 1.8f, st.DgpuActive ? ((_pulseT + 0.35f) % 1f) : -1f);
 
         // === 01 · CPU + iGPU ===
         DrawTopAccent(g, 44f, 80f, 270f, cpuCol);
@@ -583,11 +585,12 @@ internal sealed class ChassisBlueprintView : Control
         g.DrawString(unit, fUnit, _bSub, sx + s1.Width - 6f, y + 13f);
     }
 
-    private void DrawHeatpipe(Graphics g, float xStart, float yRail, float xEnd, Color col, float width, float pulseT)
+    private void DrawHeatpipe(Graphics g, PointF[] pts, Color col, float width, float pulseT)
     {
+        float xStart = pts[0].X, yRail = pts[1].Y, xEnd = pts[2].X;
         _pPipe.Width = width;
         _pPipe.Color = Color.FromArgb(pulseT >= 0f ? 215 : 130, col);
-        g.DrawLines(_pPipe, [new PointF(xStart, 80f), new PointF(xStart, yRail), new PointF(xEnd, yRail), new PointF(xEnd, 80f)]);
+        g.DrawLines(_pPipe, pts);
         // Anchor dots at entry/exit
         _bDyn.Color = col;
         g.FillEllipse(_bDyn, xStart - 2.6f, 77.4f, 5.2f, 5.2f);
@@ -614,6 +617,12 @@ internal sealed class ChassisBlueprintView : Control
     {
         if (_cpuHistCount < 2) return;
         int n = _cpuHistCount;
+        // Allocate only when sample count grows (steady-state is 0 heap allocations/frame)
+        if (_sparkPts.Length != n)
+        {
+            _sparkPts = new PointF[n];
+            _sparkPoly = new PointF[n + 2];
+        }
         int start = (_cpuHistIdx - n + SparkCap) % SparkCap;
         float step = w / (SparkCap - 1);
         float offsetX = x + ((SparkCap - n) * step);
@@ -628,22 +637,18 @@ internal sealed class ChassisBlueprintView : Control
         _sparkPoly[n] = new PointF(_sparkPts[n - 1].X, y + h);
         _sparkPoly[n + 1] = new PointF(_sparkPts[0].X, y + h);
 
-        PointF[] linePts = new PointF[n];
-        PointF[] polyPts = new PointF[n + 2];
-        Array.Copy(_sparkPts, linePts, n);
-        Array.Copy(_sparkPoly, polyPts, n + 2);
         _bDyn.Color = Color.FromArgb(24, col);
-        g.FillPolygon(_bDyn, polyPts);
+        g.FillPolygon(_bDyn, _sparkPoly);
         _pSpark.Color = Color.FromArgb(185, col);
-        g.DrawLines(_pSpark, linePts);
+        g.DrawLines(_pSpark, _sparkPts);
     }
 
     private void DrawPill(Graphics g, float rightX, float topY, string text, Color col)
     {
         float tw = Math.Max(46f, g.MeasureString(text, _fTiny).Width + 14f);
         RectangleF r = new(rightX - tw, topY, tw, 18f);
-        using GraphicsPath p = RoundRect(r, 4f);
-        g.FillPath(_bBadgeBg, p);
+        g.FillRectangle(_bBadgeBg, r);
+        g.DrawRectangle(_pLine, r.X, r.Y, r.Width, r.Height);
         _bDyn.Color = col;
         g.DrawString(text, _fTiny, _bDyn, r, _sfCenter);
     }
