@@ -356,6 +356,14 @@ if ($DryRun) {
             }
         }
 
+        if ($prev.PSObject.Properties["network_scoring_ui_enabled"]) {
+            if ([string]::IsNullOrWhiteSpace($prev.network_scoring_ui_enabled) -or $prev.network_scoring_ui_enabled -eq "null") {
+                $null = Invoke-AdbShell "settings delete global network_scoring_ui_enabled"
+            } else {
+                $null = Invoke-AdbShell "settings put global network_scoring_ui_enabled $($prev.network_scoring_ui_enabled)"
+            }
+        }
+
         if ($prev.PSObject.Properties["cached_apps_freezer"]) {
             if ([string]::IsNullOrWhiteSpace($prev.cached_apps_freezer) -or $prev.cached_apps_freezer -eq "null") {
                 $null = Invoke-AdbShell "settings delete global cached_apps_freezer"
@@ -432,6 +440,7 @@ if ($DryRun) {
         $null = Invoke-AdbShell "settings put global mobile_data_always_on 1"
         $null = Invoke-AdbShell "settings put global oplus_customize_wifi_smart_connect 1"
         $null = Invoke-AdbShell "settings put global auto_wifi 1"
+        $null = Invoke-AdbShell "settings put global network_scoring_ui_enabled 1"
         $null = Invoke-AdbShell "settings delete global cached_apps_freezer"
         $null = Invoke-AdbShell "settings delete global activity_starts_logging_enabled"
         $null = Invoke-AdbShell "settings delete global adaptive_battery_management_enabled"

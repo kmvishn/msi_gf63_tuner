@@ -180,7 +180,8 @@ function Get-ProtectedPackages {
         "com.oplus.statistics.rom", # Dependency of com.oplus.mediacontroller on ColorOS
         "com.oplus.aiunit",         # Needed for ColorOS Gallery AI Editor & depth-effect wallpapers
         "com.oplus.metis",          # Core context/event engine (Calendar, Wallet, SystemUI widgets)
-        "com.heytap.colorfulengine" # Needed for ColorOS 17 Wallpapers & style / Flux themes
+        "com.heytap.colorfulengine",# Needed for ColorOS 17 Wallpapers & style / Flux themes
+        "com.oplus.healthservice"   # Required for built-in step counter widget / Shelf step tracking
     ) | ForEach-Object { [void]$protected.Add($_) }
 
     # Dynamic role resolution
@@ -450,7 +451,6 @@ $telemetryPackages = @(
     "com.google.android.federatedcompute",    # On-device federated ML model training
     "com.google.android.ondevicepersonalization.services", # Privacy Sandbox ad/ML personalization
     "com.oplus.owkservice",                   # Background work/sync scheduler
-    "com.oplus.healthservice",                # Stock step counter / OHealth backend
     "com.oplus.devicehub",                    # OPPO tablet/PC multi-screen collaboration
     "com.oplus.account"                       # OPPO ID account daemon
 )
@@ -562,6 +562,7 @@ $snapshot = [ordered]@{
         mobile_data_always_on               = Get-SavedOrLiveSetting "mobile_data_always_on"               "settings get global mobile_data_always_on"
         oplus_customize_wifi_smart_connect  = Get-SavedOrLiveSetting "oplus_customize_wifi_smart_connect"  "settings get global oplus_customize_wifi_smart_connect"
         auto_wifi                           = Get-SavedOrLiveSetting "auto_wifi"                           "settings get global auto_wifi"
+        network_scoring_ui_enabled          = Get-SavedOrLiveSetting "network_scoring_ui_enabled"          "settings get global network_scoring_ui_enabled"
         cached_apps_freezer                 = Get-SavedOrLiveSetting "cached_apps_freezer"                 "settings get global cached_apps_freezer"
         activity_starts_logging_enabled     = Get-SavedOrLiveSetting "activity_starts_logging_enabled"     "settings get global activity_starts_logging_enabled"
         adaptive_battery_management_enabled = Get-SavedOrLiveSetting "adaptive_battery_management_enabled" "settings get global adaptive_battery_management_enabled"
@@ -719,6 +720,7 @@ if ($DryRun) {
     $null = Invoke-AdbShell "settings put global mobile_data_always_on 0"
     $null = Invoke-AdbShell "settings put global oplus_customize_wifi_smart_connect 0"
     $null = Invoke-AdbShell "settings put global auto_wifi 0"
+    $null = Invoke-AdbShell "settings put global network_scoring_ui_enabled 0"
     $null = Invoke-AdbShell "settings put global cached_apps_freezer enabled"
     $null = Invoke-AdbShell "settings put global activity_starts_logging_enabled 0"
     $null = Invoke-AdbShell "settings put global adaptive_battery_management_enabled 1"
